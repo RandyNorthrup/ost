@@ -297,7 +297,9 @@ pub fn from_html(html: &str, quote: bool) -> Vec<RichLine> {
                     if closing {
                         st.lists.pop();
                     } else {
-                        st.lists.push((name == "ol").then_some(1));
+                        // (From the number it starts at: TASK-1171.)
+                        let first = crate::api::messages::list_start(body).unwrap_or(1);
+                        st.lists.push((name == "ol").then_some(first));
                     }
                 }
                 "li" => {
@@ -392,6 +394,17 @@ mod tests {
                 (Kind::Item("• ".into()), "two".into()),
                 (Kind::Item("1. ".into()), "first".into()),
                 (Kind::Text, "a &<b>".into()),
+            ]
+        );
+        // A numbered list counts from the number it starts at.
+        assert_eq!(
+            kinds(&from_html(
+                "<ol start=\"3\"><li>three</li><li>four</li></ol>",
+                false
+            )),
+            vec![
+                (Kind::Item("3. ".into()), "three".into()),
+                (Kind::Item("4. ".into()), "four".into()),
             ]
         );
         let first = &lines[0].spans;

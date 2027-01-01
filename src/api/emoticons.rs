@@ -252,7 +252,12 @@ impl Catalog {
             if exact_word || f > 0.0 {
                 t += 1000.0;
             }
-            if e.keywords.iter().any(|k| k.starts_with(&g)) {
+            // (Other languages' words come with capitals and stray spaces:
+            // " Augen".)
+            if e.keywords
+                .iter()
+                .any(|k| k.trim_start().to_lowercase().starts_with(&g))
+            {
                 t += utf16_len(&g) as f64;
             }
             if recent.contains(&e.id) {
@@ -352,6 +357,28 @@ pub struct Catalog {
     by_id: HashMap<String, Emoticon>,
 }
 
+/// The six classic reactions' names, in the app language
+/// (`icons_${id}_reactions`). They need no catalogue.
+fn classic_name(id: &str) -> Option<String> {
+    use crate::i18n::tr_id;
+    Some(match id {
+        "like" | "yes" => tr_id("Like", "messaging:k4e5xa0ih"),
+        "heart" => tr_id("Heart", "messaging:kaxpfkm2m"),
+        "laugh" => tr_id("Laugh", "messaging:kbg81yub9"),
+        "surprised" => tr_id("Surprised", "messaging:k7tq6d4o3"),
+        "sad" => tr_id("Sad", "messaging:kbhybxwjq"),
+        "angry" => tr_id("Angry", "messaging:k27xecwgd"),
+        _ => return None,
+    })
+}
+
+/// A reaction's name while the catalogue isn't there: a classic one's, else
+/// the bare id.
+pub fn name_without_catalog(key: &str) -> String {
+    let (id, _) = parse_key(key);
+    classic_name(&id).unwrap_or(id)
+}
+
 impl Catalog {
     pub fn from_json(json: &[u8]) -> Result<Self> {
         let m: Metadata = serde_json::from_slice(json).context("emoticon metadata")?;
@@ -372,20 +399,12 @@ impl Catalog {
     }
 
     /// A reaction's name as Teams shows it: the six classic ones by name,
-    /// otherwise the emoticon's description (226455); the six in the app
-    /// language (`icons_${id}_reactions`).
+    /// otherwise the emoticon's description (226455).
     pub fn reaction_name(&self, key: &str) -> String {
-        use crate::i18n::tr_id;
         let (id, _) = parse_key(key);
-        match id.as_str() {
-            "like" | "yes" => tr_id("Like", "messaging:k4e5xa0ih"),
-            "heart" => tr_id("Heart", "messaging:kaxpfkm2m"),
-            "laugh" => tr_id("Laugh", "messaging:kbg81yub9"),
-            "surprised" => tr_id("Surprised", "messaging:k7tq6d4o3"),
-            "sad" => tr_id("Sad", "messaging:kbhybxwjq"),
-            "angry" => tr_id("Angry", "messaging:k27xecwgd"),
-            _ => self.get(&id).map(|e| e.description.clone()).unwrap_or(id),
-        }
+        classic_name(&id)
+            .or_else(|| self.get(&id).map(|e| e.description.clone()))
+            .unwrap_or(id)
     }
 
     /// The emoji character for a key (for text and accessibility).
@@ -474,23 +493,25 @@ pub fn note_recent(list: &[String], key: &str) -> Vec<String> {
     out
 }
 
-/// Roam the Recent list, as Teams writes it.
-pub async fn set_recent_reactions(
+/// Put `keys`, one after the other (the last one ends up first), in front of
+/// the roamed Recent list, as Teams writes it: from the list as a fresh read
+/// gives it, which another device may have changed. The list saved; nothing
+/// is written when that read fails.
+pub async fn add_recent_reactions(
     client: &super::client::TeamsClient,
-    list: &[String],
-) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=recentReactions",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "recentReactions": serde_json::to_string(list)? }),
-        )
-        .await?;
-    Ok(())
+    keys: &[impl AsRef<str>],
+) -> Result<Vec<String>> {
+    let mut saved = Vec::new();
+    super::user_props::change(client, "recentReactions", |now| {
+        saved = keys
+            .iter()
+            .fold(ReactionPrefs::from_properties(now).recent, |list, key| {
+                note_recent(&list, key.as_ref())
+            });
+        Ok(serde_json::json!({ "recentReactions": serde_json::to_string(&saved)? }))
+    })
+    .await?;
+    Ok(saved)
 }
 
 /// Save the quick reactions (Teams' Customize: `updateUserPreferences`
@@ -500,35 +521,15 @@ pub async fn set_default_reactions(
     client_ids: &[String],
 ) -> Result<()> {
     let keys: Vec<&str> = client_ids.iter().map(|k| server_key(k)).collect();
-    let url = format!(
-        "{}/v1/users/ME/properties?name=defaultMessageReactions",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "defaultMessageReactions": serde_json::to_string(&keys)? }),
-        )
-        .await?;
-    Ok(())
+    let body = serde_json::json!({ "defaultMessageReactions": serde_json::to_string(&keys)? });
+    super::user_props::write(client, "defaultMessageReactions", &body).await
 }
 
 /// Save the preferred skin tone (category `preferredSkinToneIndex`, sent as
 /// a string).
 pub async fn set_skin_tone(client: &super::client::TeamsClient, tone: u8) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=preferredSkinToneIndex",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "preferredSkinToneIndex": tone.min(MAX_TONE).to_string() }),
-        )
-        .await?;
-    Ok(())
+    let body = serde_json::json!({ "preferredSkinToneIndex": tone.min(MAX_TONE).to_string() });
+    super::user_props::write(client, "preferredSkinToneIndex", &body).await
 }
 
 /// A reaction key's emoticon and skin tone: `like-tone2` → (`like`, 2)
@@ -661,22 +662,56 @@ pub fn asset_size(named: &str, hidpi: bool) -> u32 {
     }
 }
 
-/// The catalogue, downloaded once and kept in `cache_dir`.
-pub async fn load_catalog(cache_dir: &Path, locale: &str) -> Result<Catalog> {
+/// The catalogue Teams takes when a language has none of its own.
+const DEFAULT_CATALOG: &str = "default";
+
+/// The catalogue in the app language, downloaded once per language and kept
+/// in `cache_dir`: names, search words and the picker's headings. A language
+/// Teams has none for gets its default one, which is English (317926).
+///
+/// The language is chosen here and nowhere else: the one OST's texts are in
+/// ([`crate::i18n::locale`]). It changes only with a restart.
+pub async fn load_catalog(cache_dir: &Path) -> Result<Catalog> {
+    let locale = crate::i18n::locale();
+    let locale = if locale.is_empty() { "en-us" } else { &locale };
+    load_catalog_with(cache_dir, locale, |url| async move {
+        tokio::time::timeout(
+            REMOTE_IMAGE_TIMEOUT,
+            fetch_anonymous(&url, REMOTE_IMAGE_MAX_BYTES),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("emoticon metadata took too long"))?
+    })
+    .await
+}
+
+/// [`load_catalog`] for `locale`, downloading through `fetch`. The file kept
+/// for a language is always Teams' answer for that language: its catalogue,
+/// or the default one after a 404. Without a network, or when the server is at
+/// fault, nothing is kept, so the next name asked for tries again.
+async fn load_catalog_with<F, D>(cache_dir: &Path, locale: &str, fetch: F) -> Result<Catalog>
+where
+    F: Fn(String) -> D,
+    D: Future<Output = Result<Vec<u8>>>,
+{
     let file = cache_dir.join(format!("emoticons-{ASSET_VERSION}-{locale}.json"));
     if let Ok(b) = std::fs::read(&file)
         && let Ok(c) = Catalog::from_json(&b)
     {
         return Ok(c);
     }
-    let url = format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/{locale}.json");
-    let bytes = tokio::time::timeout(
-        REMOTE_IMAGE_TIMEOUT,
-        fetch_anonymous(&url, REMOTE_IMAGE_MAX_BYTES),
-    )
-    .await
-    .map_err(|_| anyhow::anyhow!("emoticon metadata took too long"))?
-    .context("emoticon metadata")?;
+    let url = |name: &str| format!("{STATICS}{METADATA_PATH}{ASSET_VERSION}/{name}.json");
+    let mut answer = fetch(url(locale)).await;
+    let has_none = answer
+        .as_ref()
+        .err()
+        .and_then(|e| e.downcast_ref::<reqwest::Error>())
+        .is_some_and(|e| e.status() == Some(reqwest::StatusCode::NOT_FOUND));
+    if has_none {
+        tracing::info!("no emoticon names in {locale}: the default ones");
+        answer = fetch(url(DEFAULT_CATALOG)).await;
+    }
+    let bytes = answer.context("emoticon metadata")?;
     let catalog = Catalog::from_json(&bytes)?;
     crate::private_fs::write_private(&file, &bytes)?;
     Ok(catalog)
@@ -721,6 +756,15 @@ pub fn fun_media_host(url: &str) -> bool {
             && matches!(u.host(), Some(url::Host::Domain(h))
                 if (h.starts_with("media") && h.ends_with(".giphy.com"))
                     || h == "teams.public.onecdn.static.microsoft")
+    })
+}
+
+/// The address of a picture in a message box's text, an emoji or a sticker:
+/// https from the hosts that have Teams' own, by exact name; None for any
+/// other.
+pub fn box_picture_url(url: &str) -> Option<String> {
+    super::qt_picture_url(url, |h| {
+        h == "statics.teams.cdn.office.net" || h == "teams.public.onecdn.static.microsoft"
     })
 }
 
@@ -856,6 +900,68 @@ pub fn kept_remote_image(url: &str, cache_dir: &Path, svg: bool) -> Option<PathB
         &picture_base(cache_dir, "card-images", url),
         svg || microsoft_static(url),
     )
+}
+
+/// Where Teams' cards take a Fluent icon's drawings from (`{Name}/{Name}.json`:
+/// SVG paths per style and size).
+const FLUENT_ICONS: &str = "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226";
+/// The most an icon's drawings may take (Settings' are 12 KB).
+const FLUENT_ICON_MAX_BYTES: usize = 1024 * 1024;
+
+/// The address of the Fluent icon a card names (its letters, digits and `_`
+/// only, as Teams' names are); None when nothing is left.
+pub fn fluent_icon_url(name: &str) -> Option<String> {
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    (!name.is_empty()).then(|| format!("{FLUENT_ICONS}/{name}/{name}.json"))
+}
+
+/// Where [`fluent_icon`] keeps the drawings from `url`: beside the cards'
+/// pictures.
+fn fluent_icon_path(url: &str, cache_dir: &Path) -> PathBuf {
+    picture_base(cache_dir, "card-images", url).with_extension("json")
+}
+
+/// The drawings from `url` that [`fluent_icon`] kept already, without
+/// fetching anything.
+pub fn kept_fluent_icon(url: &str, cache_dir: &Path) -> Option<String> {
+    std::fs::read_to_string(fluent_icon_path(url, cache_dir)).ok()
+}
+
+/// A Fluent icon's drawings ([`fluent_icon_url`]) as the CDN's JSON text,
+/// through the pictures' checked fetch the first time, then from the cache.
+pub async fn fluent_icon(url: &str, cache_dir: &Path) -> Result<String> {
+    let fetch = fetch_limited(url, None, FLUENT_ICON_MAX_BYTES, REMOTE_IMAGE_TIMEOUT);
+    fluent_icon_with(url, cache_dir, fetch).await
+}
+
+/// `fluent_icon` with its download (tests give one of their own).
+async fn fluent_icon_with(
+    url: &str,
+    cache_dir: &Path,
+    fetch: impl std::future::Future<Output = Result<(Vec<u8>, Option<url::Url>)>>,
+) -> Result<String> {
+    if let Some(text) = kept_fluent_icon(url, cache_dir) {
+        return Ok(text);
+    }
+    let (bytes, landed) = fetch.await?;
+    anyhow::ensure!(
+        landed.is_some_and(|u| microsoft_static(u.as_str())),
+        "The icon came from another site"
+    );
+    let text = String::from_utf8(bytes).context("Not an icon's drawings")?;
+    anyhow::ensure!(
+        serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| v.is_object()),
+        "Not an icon's drawings"
+    );
+    let path = fluent_icon_path(url, cache_dir);
+    if let Some(dir) = path.parent() {
+        crate::private_fs::create_private_dir(dir)?;
+    }
+    crate::private_fs::write_private(&path, text.as_bytes())?;
+    Ok(text)
 }
 
 /// A message's GIF or sticker on disk, downloading it the first time, as
@@ -1394,6 +1500,33 @@ mod tests {
         assert!(c.shortcode_search("  ", false, &[]).is_empty());
     }
 
+    /// Teams' catalogues in other languages have search words with capitals
+    /// and stray spaces; the shortcuts are the same everywhere.
+    #[test]
+    fn shortcode_search_finds_words_of_the_app_language() {
+        let c = Catalog::from_json(
+            serde_json::json!({"categories": [{"id": "f", "title": "F", "emoticons": [
+                {"id": "smile", "description": "Lachen", "shortcuts": [":)", "(smile)"],
+                 "keywords": [" Augen", "Fröhlich", "Mund"]},
+                {"id": "dog", "description": "Hund", "shortcuts": ["(dogface)"],
+                 "keywords": ["Haustier", "tier"]}]}]})
+            .to_string()
+            .as_bytes(),
+        )
+        .unwrap();
+        for (typed, id) in [
+            ("aug", "smile"),
+            ("FRÖ", "smile"),
+            ("mund", "smile"),
+            ("haus", "dog"),
+            ("smi", "smile"),
+            ("dogf", "dog"),
+        ] {
+            assert_eq!(ids(&c.shortcode_search(typed, false, &[])), [id], "{typed}");
+        }
+        assert!(c.shortcode_search("katze", false, &[]).is_empty());
+    }
+
     #[test]
     fn exact_shortcodes_match_as_listed() {
         let c = Catalog::from_json(SHORTCODE_FIXTURE.as_bytes()).unwrap();
@@ -1795,6 +1928,27 @@ mod tests {
             assert!(fetch_anonymous(&u, 1024).await.is_err(), "{u}");
         }
         assert!(hit.try_recv().is_err(), "a private address was contacted");
+    }
+
+    /// Before the catalogue is there, the six classic reactions have their
+    /// names all the same; any other has its bare id until then (TASK-1385).
+    #[test]
+    fn the_classic_reactions_have_names_without_the_catalogue() {
+        let c = catalog();
+        for (key, name) in [
+            ("yes", "Like"),
+            ("yes-tone3", "Like"),
+            ("like", "Like"),
+            ("heart", "Heart"),
+            ("laugh", "Laugh"),
+            ("surprised", "Surprised"),
+            ("sad", "Sad"),
+            ("angry", "Angry"),
+        ] {
+            assert_eq!(name_without_catalog(key), name, "{key}");
+            assert_eq!(c.reaction_name(key), name, "{key}, with the catalogue");
+        }
+        assert_eq!(name_without_catalog("1f680_rocket"), "1f680_rocket");
     }
 
     #[test]

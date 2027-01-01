@@ -14,12 +14,15 @@ test("each lobby pick is the option's value", () => {
     assert.equal(O.lobbyValue("People who were invited"), "InvitedUsers");
     assert.equal(O.lobbyValue("People in my org"), "EveryoneInCompanyExcludingGuests");
     assert.equal(O.lobbyValue("People in my org and guests"), "EveryoneInCompany");
+    assert.equal(O.lobbyValue("People in my org, trusted orgs, and guests"), "EveryoneInSameAndFederatedCompany");
     assert.equal(O.lobbyValue("Everyone"), "Everyone");
     assert.equal(O.lobbyValue("nope"), "");
 });
 
-test("record on and off, and the organization's default sends nothing", () => {
-    assert.equal(O.recordValue("On"), "AutoRecordingAndTranscription");
+test("each recording pick is the option's value, and the organization's default sends nothing", () => {
+    assert.equal(O.recordValue("Record and transcribe"), "AutoRecordingAndTranscription");
+    assert.equal(O.recordValue("Transcribe only"), "AutoTranscriptionOnly");
+    assert.equal(O.recordValue("Record only"), "AutoRecordingOnly");
     assert.equal(O.recordValue("Off"), "Off");
     assert.equal(O.recordValue(O.ORG_DEFAULT), "");
     assert.equal(O.lobbyValue(O.ORG_DEFAULT), "");
@@ -109,4 +112,41 @@ test("nothing kept any more at a Try again: said as nothing left, nothing to try
     assert.equal(left[0].state, "nothingLeft");
     assert.equal(left[0].subject, "Plan", "the line's subject kept");
     assert.equal(O.retryArgs(left[0]), null);
+});
+
+// TASK-1094: the pane shows what the meeting made at More options has.
+test("a value's entry in the lists, and the default only for none", () => {
+    assert.equal(O.lobbyLabel("EveryoneInCompany"), "People in my org and guests");
+    assert.equal(O.recordLabel("Off"), "Off");
+    for (const value of ["OrganizerOnly", "InvitedUsers", "Everyone"])
+        assert.equal(O.lobbyValue(O.lobbyLabel(value)), value);
+    for (const value of ["AutoRecordingOnly", "AutoTranscriptionOnly"])
+        assert.equal(O.recordValue(O.recordLabel(value)), value);
+    for (const none of ["", undefined]) {
+        assert.equal(O.lobbyLabel(none), O.ORG_DEFAULT);
+        assert.equal(O.recordLabel(none), O.ORG_DEFAULT);
+    }
+    // One the lists don't have isn't said as the default.
+    assert.equal(O.lobbyLabel("SomeNewValue"), "SomeNewValue");
+});
+
+// TASK-1094: what is applied in the whole dialog goes along to another
+// place's meeting, people too.
+test("an option's value is whom a people picker names, else its value", () => {
+    const ann = { mri: "8:orgid:ann", upn: "ann@example.test", objectId: "ann", tenantId: "t" };
+    for (const type of ["PeopleSelection", "PresenterSelection"]) {
+        assert.deepEqual(O.optionValue({ type, selectedPeople: [{ ...ann, displayName: "Ann" }] }), [ann]);
+        assert.deepEqual(O.optionValue({ type }), [], "nobody");
+    }
+    assert.equal(O.optionValue({ type: "List", currentValue: "Everyone" }), "Everyone");
+    assert.equal(O.optionValue({ type: "Boolean", currentValue: false }), false);
+});
+
+test("two values are the same: people whatever their order", () => {
+    const a = { mri: "8:orgid:A" }, b = { mri: "8:orgid:b", upn: "b@example.test" };
+    assert.ok(O.sameValue([a, b], [{ mri: "8:orgid:b" }, { mri: "8:orgid:a" }]));
+    assert.ok(!O.sameValue([a, b], [a]));
+    assert.ok(O.sameValue([], []));
+    assert.ok(O.sameValue("Off", "Off") && O.sameValue(false, false));
+    assert.ok(!O.sameValue(false, true) && !O.sameValue([a], undefined) && !O.sameValue(undefined, "Off"));
 });

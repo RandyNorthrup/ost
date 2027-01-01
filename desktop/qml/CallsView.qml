@@ -726,7 +726,7 @@ Item {
                     visible: row.unread
                     x: 9; anchors.verticalCenter: parent.verticalCenter
                     width: 4; height: 4; radius: 2
-                    color: root.th.redForeground1
+                    color: root.th.onFill(row, root.th.redForeground1)
                 }
                 CallFaces {
                     x: 18; anchors.verticalCenter: parent.verticalCenter
@@ -816,7 +816,7 @@ Item {
                         width: 32; height: 32; radius: root.th.radius
                         anchors.verticalCenter: parent.verticalCenter
                         color: mah.hovered || rowMenu.opened ? root.th.selected : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill8, mah.hovered || rowMenu.opened ? root.th.brand : root.th.textStrong) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill8, row], mah.hovered || rowMenu.opened ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rowMenu.open() }
                         Accessible.role: Accessible.Button
@@ -1273,13 +1273,13 @@ Item {
                                     Text {
                                         textFormat: Text.PlainText
                                         text: qsTr("Recording")
-                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(recTile, root.th.text)
                                     }
                                     Text {
                                         width: parent.width; elide: Text.ElideRight
                                         textFormat: Text.PlainText
                                         text: details.recorderName(recapPane.rec)
-                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(recTile, root.th.textSecondary)
                                     }
                                 }
                                 HoverHandler { id: recTileHover; cursorShape: Qt.PointingHandCursor }
@@ -1485,13 +1485,13 @@ Item {
                                     x: vmSlider.leftPadding; y: (vmSlider.height - height) / 2
                                     width: vmSlider.availableWidth; height: 4; radius: 2
                                     color: root.th.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
-                                    Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: root.th.brandFill }
+                                    Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: root.th.hc(root.th.brandFill, root.th.hcHighlight) }
                                 }
                                 handle: Rectangle {
                                     x: vmSlider.leftPadding + vmSlider.visualPosition * (vmSlider.availableWidth - width)
                                     y: (vmSlider.height - height) / 2
                                     width: 20; height: 20; radius: 10
-                                    color: root.th.brandFill
+                                    color: root.th.hc(root.th.brandFill, root.th.hcHighlight)
                                     border.width: 4; border.color: root.th.surface
                                 }
                             }
@@ -1511,8 +1511,8 @@ Item {
                                 color: vrH.hovered ? root.th.rowHover : "transparent"
                                 Row {
                                     anchors.centerIn: parent; spacing: 4
-                                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textStrong }
-                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.textStrong }
+                                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(vmRate, root.th.textStrong) }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.onFill(vmRate, root.th.textStrong) }
                                 }
                                 HoverHandler { id: vrH; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: rateMenu.open() }
@@ -1655,7 +1655,7 @@ Item {
                             required property var modelData
                             width: 32; height: 32; radius: root.th.radius
                             color: sbh.hovered ? root.th.selected : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: parent.modelData.icon === "dismiss-12" ? 12 : 20; color: root.th.onFill(hcFill12, root.th.textStrong) }
+                            FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: parent.modelData.icon === "dismiss-12" ? 12 : 20; color: root.th.onFill([hcFill12, sd], root.th.textStrong) }
                             HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
                                 // (a phone number from the history is dialled)

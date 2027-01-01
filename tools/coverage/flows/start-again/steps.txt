@@ -1,0 +1,39 @@
+# The next starts of a profile (TASK-0909): the Quick views' counts of the
+# last run show at once, before anything answers, and are announced to
+# nobody; 48:saved is read only when its row in the chat list moved on, each
+# other stream once a start.
+timeout 240
+like start-fresh
+log teams_cli::api::chat_sync=info
+# [saved, followed, of them unread, mentions unread, reminders due]
+expect 40 [chatList.savedCount, chatList.followedCount, chatList.followedUnread, chatList.mentionsUnread, chatList.reminders.filter(r => r.is_due).length] == [2,3,1,2,1]
+# Kept with the list, at most every 30 s.
+expect 50 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/config/teams-cli/profiles/flow/chat-list.json", false); x.send(); return JSON.parse(x.responseText || "{}").quick || null })() == {"followed":3,"followed_unread":1,"mentions_unread":2,"reminders_due":1,"saved":2,"saved_row":{"id":"48:saved","version":"1797200000500"}}
+# A start whose chat list the service doesn't answer: nobody is signed in
+# for the window, no stream is asked for, and the counts show.
+phase unanswered
+restart
+expect 30 [backend.signedIn, chatList.savedCount, chatList.followedCount, chatList.followedUnread, chatList.mentionsUnread, chatList.reminders.filter(r => r.is_due).length] == [false,2,3,1,2,1]
+# The next, with the list: 48:saved's row is as it was, so its count stands;
+# the others are read. The reminder due since before is no news.
+phase unchanged
+restart
+wait 40 48:saved is as it was listed: not read
+expect 30 [!!chatList.followedItems, mentionsView.loaded, JSON.parse(chatBackend.remindersJson || "[]").length] == [true,true,1]
+expect 10 [chatList.savedCount, chatList.followedCount, chatList.followedUnread, chatList.mentionsUnread, chatList.reminders.filter(r => r.is_due).length] == [2,3,1,2,1]
+# One message un-saved and two saved elsewhere while OST was closed: the row
+# has another version, and 48:saved is read.
+phase moved
+restart
+expect 40 [chatList.savedCount, !!chatList.followedItems, mentionsView.loaded, JSON.parse(chatBackend.remindersJson || "[]").length] == [3,true,true,1]
+# Nothing kept was announced: offscreen a banner is a desktop notification,
+# which has no session bus to go to in a flow.
+nolog notification failed
+# Over the three starts that had a list: 48:saved for the first and the
+# last, each other stream once a start.
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:saved/messages == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:threads/messages == 3
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:mentions/messages == 3
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:reminders/messages == 3
+# (The older slice with that row: read once, by the first start.)
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-older == 1

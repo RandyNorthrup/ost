@@ -8,10 +8,15 @@
 //! StatusNotifierItem with a DBus menu (ksni), which Plasma, waybar and
 //! GNOME's AppIndicator host all show.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use ksni::menu::{StandardItem, SubMenu};
-use ksni::{Icon, MenuItem, ToolTip, Tray, TrayMethods};
+use ksni::{Icon, MenuItem, OfflineReason, ToolTip, Tray, TrayMethods};
 use teams_cli::api::presence;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::{Notify, watch};
+use tokio::time::Instant;
 
 use crate::backend::tr;
 
@@ -97,6 +102,16 @@ pub struct OstTray {
     /// Your status as the menu names it ("Available", "In a meeting"…).
     pub status_label: String,
     actions: UnboundedSender<Action>,
+    /// This tray item is over ([`Tray::watcher_offline`]).
+    over: Arc<Notify>,
+}
+
+/// What the tray shows ([`OstTray`]'s fields).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shown {
+    pub name_line: String,
+    pub kind: String,
+    pub status_label: String,
 }
 
 impl OstTray {
@@ -106,7 +121,14 @@ impl OstTray {
             kind: "unknown".into(),
             status_label: String::new(),
             actions,
+            over: Arc::default(),
         }
+    }
+
+    fn show(&mut self, shown: Shown) {
+        self.name_line = shown.name_line;
+        self.kind = shown.kind;
+        self.status_label = shown.status_label;
     }
 
     fn send(&self, a: Action) {
@@ -147,6 +169,20 @@ impl Tray for OstTray {
 
     fn activate(&mut self, _x: i32, _y: i32) {
         self.send(Action::Show);
+    }
+
+    /// The bar that shows the tray went away: this item waits for the next
+    /// one. With an error (the connection to the message bus was lost, or a
+    /// new bar refused the item) it's over, and [`keep`] starts another.
+    fn watcher_offline(&self, reason: OfflineReason) -> bool {
+        match reason {
+            OfflineReason::Error(e) => {
+                tracing::info!("The tray icon is gone ({e}), starting it again");
+                self.over.notify_one();
+                false
+            }
+            _ => true,
+        }
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
@@ -204,22 +240,73 @@ impl Tray for OstTray {
     }
 }
 
-/// Start the tray; it lives until the process ends. Inside the Flatpak it
+/// The pause before a lost tray is started again. It doubles up to the
+/// longest one, while none comes up or each is soon lost again.
+const FIRST_PAUSE: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+
+/// Keeps the tray, showing what `shown` says, for as long as OST runs, also
+/// over a restart of the message bus (TASK-1307). `missing` hears whether
+/// there is one: without it, closing the window quits instead. With no tray
+/// at the start (no bar that shows one) none is looked for later either.
+pub async fn keep(
+    mut shown: watch::Receiver<Shown>,
+    actions: UnboundedSender<Action>,
+    missing: impl Fn(bool),
+) {
+    let mut had_one = false;
+    let mut pause = FIRST_PAUSE;
+    loop {
+        let mut tray = OstTray::new(actions.clone());
+        tray.show(shown.borrow_and_update().clone());
+        let over = tray.over.clone();
+        let since = Instant::now();
+        match spawn(tray).await {
+            Ok(handle) => {
+                if had_one {
+                    tracing::info!("The tray icon is back");
+                }
+                had_one = true;
+                missing(false);
+                loop {
+                    tokio::select! {
+                        () = over.notified() => break,
+                        changed = shown.changed() => {
+                            if changed.is_err() {
+                                return;
+                            }
+                            let now = shown.borrow_and_update().clone();
+                            handle.update(|t| t.show(now)).await;
+                        }
+                    }
+                }
+                if since.elapsed() > LONGEST_PAUSE {
+                    pause = FIRST_PAUSE;
+                }
+            }
+            Err(e) if had_one => {
+                tracing::debug!("No system tray: {e}");
+                missing(true);
+            }
+            Err(e) => {
+                tracing::warn!("No system tray: {e}");
+                missing(true);
+                return;
+            }
+        }
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(LONGEST_PAUSE);
+    }
+}
+
+/// Start the tray item. Inside the Flatpak it
 /// registers under its connection's unique name: the sandbox may not own
 /// an `org.kde.StatusNotifierItem-<pid>-<n>` name (the request failed with
 /// ServiceUnknown and OST had no tray there; TASK-0516).
-pub async fn spawn(tray: OstTray) -> Option<ksni::Handle<OstTray>> {
-    match tray
-        .disable_dbus_name(crate::backend::in_flatpak())
+async fn spawn(tray: OstTray) -> Result<ksni::Handle<OstTray>, ksni::Error> {
+    tray.disable_dbus_name(crate::backend::in_flatpak())
         .spawn()
         .await
-    {
-        Ok(h) => Some(h),
-        Err(e) => {
-            tracing::warn!("No system tray: {e}");
-            None
-        }
-    }
 }
 
 #[cfg(test)]
@@ -304,3 +391,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tray_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "tray_bus_tests.rs"]
+mod bus_tests;

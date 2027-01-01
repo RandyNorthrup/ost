@@ -56,8 +56,12 @@ The bar is 48 tall. Its glyphs and text are #F3F2F1.
 - Images are shown fitted to the window, on the dark layer.
 - **Office files.** OST doesn't embed web viewers. It asks Graph for the
   file as a PDF (`/drives/{d}/items/{i}/content?format=pdf`) and draws its
-  pages natively with QtQuick.Pdf, under the same status line ("PAGE {n} OF
-  {count}", the zoom). PDFs are drawn the same way.
+  pages natively with Qt's PDF image plugin, under the same status line
+  ("PAGE {n} OF {count}", the zoom). PDFs are drawn the same way. The pages
+  are drawn by a process of their own (`ost-desktop --pdf-pages`,
+  `desktop/src/pdf_child.rs`) with limits on memory, time and what it may
+  touch; a page it can't draw shows "No preview available" in its place, and
+  so does the whole preview when nothing of the document can be drawn.
 - Files with no preview show "No preview available" (OST's wording, not yet
   captured from Teams), with Open ▾ and Download.
 - The bar works as Teams':

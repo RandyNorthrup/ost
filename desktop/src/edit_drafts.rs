@@ -7,7 +7,7 @@
 //! (each account runs in its own process), so one account's text never
 //! shows for another, nor in another chat or for another message.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 /// What an edit box held: its own HTML, its quote and pictures as the box
@@ -36,6 +36,37 @@ pub(crate) struct EditBack {
 fn kept() -> &'static Mutex<HashMap<(String, String), EditBack>> {
     static KEPT: OnceLock<Mutex<HashMap<(String, String), EditBack>>> = OnceLock::new();
     KEPT.get_or_init(Default::default)
+}
+
+/// The messages (chat, message) an edit of this run was saved or refused
+/// on: what an earlier run left of one is older ([`restore`]).
+fn settled() -> &'static Mutex<HashSet<(String, String)>> {
+    static SETTLED: OnceLock<Mutex<HashSet<(String, String)>>> = OnceLock::new();
+    SETTLED.get_or_init(Default::default)
+}
+
+/// `message` in `chat` was edited in this run. Before its draft changes,
+/// so a [`restore`] that comes between the two is replaced or dropped by
+/// what follows, never the other way round.
+fn mark_settled(chat: &str, message: &str) {
+    if let Ok(mut s) = settled().lock() {
+        s.insert((chat.into(), message.into()));
+    }
+}
+
+/// Put back the text an earlier run's edit of `message` in `chat` left
+/// (read at this start, which can take a while), unless this run edited
+/// the message meanwhile: false then, and its draft, if any, stays
+/// (TASK-1179; Codex on #1155).
+pub(crate) fn restore(chat: &str, message: &str, back: EditBack) -> bool {
+    let Ok(s) = settled().lock() else {
+        return false;
+    };
+    if s.contains(&(chat.to_string(), message.to_string())) {
+        return false;
+    }
+    keep(chat, message, back);
+    true
 }
 
 /// Keep `back` as the edit draft of `message` in `chat`, in place of any
@@ -103,12 +134,16 @@ pub(crate) fn settle(
 ) -> bool {
     match result {
         Ok(()) => {
+            mark_settled(chat, message);
             drop_draft(chat, message);
             false
         }
         Err(_) => {
             let session = back.session;
-            teams_cli::auth::save_in_session(session, || keep(chat, message, back))
+            teams_cli::auth::save_in_session(session, || {
+                mark_settled(chat, message);
+                keep(chat, message, back);
+            })
         }
     }
 }
@@ -258,6 +293,9 @@ pub(crate) fn as_box_draft(back: &EditBack) -> serde_json::Value {
 pub(crate) fn clear() {
     if let Ok(mut k) = kept().lock() {
         k.clear();
+    }
+    if let Ok(mut s) = settled().lock() {
+        s.clear();
     }
 }
 

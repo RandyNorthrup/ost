@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-26T03:41:00Z'
+updated_date: '2026-12-28T10:58:00Z'
 labels:
   - performance
   - 0.6.1
@@ -28,7 +28,7 @@ TASK-0849's AC run (2026-12-19 09:25 UTC): OST's start read 48:saved, 48:threads
 - [x] #1 Teams' source for the Activity badge and the Quick views counts at start is found in its bundle and written in the task (with the module)
 - [ ] #2 OST's start reads no 48: stream that Teams' start doesn't; each is read when its view is shown, or kept up to date from pushes
 - [ ] #3 The Activity badge and the Quick views counts show at start as in Teams (not blank, not later), checked side by side
-- [ ] #4 A test or coverage flow counts the start's stream reads
+- [x] #4 A test or coverage flow counts the start's stream reads
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -84,4 +84,15 @@ A refused sign-in: what each compose box keeps at draftsDue, before the drafts a
 
 - The box's own draft (it took it, or an earlier refusal kept it as its own, and the draft is still the text it had) is replaced as a whole, its options with it: a quote or time taken and then removed doesn't come back. A channel window's new post never owns the channel's draft. A box that doesn't own the draft never replaces it: the draft is left as it is only when it holds all of the box (its text whole or as the first or last part, each picture, its formatting, its post fields, no option set otherwise; an option it lacks is taken from the box), else both are kept whole, the box's first.
 - Two posts' fields (the main window's box and the channel's window, both with a title): the kept ones stay and the box's title goes before its text; the box's theme, picture, reply permission and cross-post don't.
+
+Built so far (#1267): part 2, 48:saved and the Quick views' counts.
+- The start file (chat-list.json) also keeps the Quick views' counts as last shown: saved, followed and of them unread, unread mentions, reminders due. Numbers alone, for their account only, with the id and version 48:saved's row had. They show at once at the next start, each until its own read, and nothing is announced for them.
+- #2 for Saved: 48:saved is read at a start only when its row in the chat list has another id or version than the kept one, or when that can't be told (no row, no version, no list read yet, slices older than a day, a push or a write here since). 48:threads, 48:mentions and 48:reminders are read once per start on purpose: their rows weren't measured with a change. So #2 stays open for those three.
+- #4: the flow start-again counts the reads over four starts (first, list unanswered, row unchanged, version moved).
+- Limits: with more than about 50 chats changed while OST was closed, the row can be missed until the slices are a day old (TASK-0908's limit); Saved shows no number, so one row at most is there or not. While chats and channels are listed separately, kept channel mentions count under Chat until the mentions are read.
+- Run in the cloud on the code before its rebase (2026-12-28): 6894 tests, both clippys, the start-up guard and the 21 flows green; nine drills each turned the tests red that were named before.
+Still open: #2 for the three streams above, and #3's live look, side by side with Teams:
+- the counts at once after a start, no banner and no sound for them;
+- a message un-saved on another device while OST is closed: does 48:saved's row come onto the list's first page, and is Saved right after the start;
+- optional, for a later task: note 48:threads', 48:mentions' and 48:reminders' rows (id, version) before and after each change: a reply in a followed thread, read, edited, deleted, unfollowed; a mention, read, unread, edited out, deleted; a reminder set, due, completed, removed (does it get a row at all?). First five minutes with nothing done. If each change moves the version, those three reads at the start could go too.
 <!-- SECTION:NOTES:END -->

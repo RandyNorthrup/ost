@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-21T14:10:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-28T06:35:00Z'
 labels:
   - desktop
   - chat
@@ -66,4 +66,6 @@ Live check 2026-12-22 13:14-13:26 UTC (linuxlt, test3 profile meetx3, test1 send
 Built so far (PR #891, 064a2af40): the socket starts alongside the chat list's load. Boxes: the full suite on testpc2, e4e3fabea: 4045 passed; 1 failed (the port-9 test, fixed in 064a2af40); both clippys green. net::timing_tests 5/5 on macmini with the fix, both clippys green. CI green, Codex clean. AC #1 and #3 hold. AC #2 holds against main (12-round ABBA above). Still open: the Teams leg, i.e. OST's check-to-socket time against Teams desktop's 184 ms. OST's log doesn't time its Trouter check request, so this needs one more start with the net timing on (the check request and the socket's open in one log).
 
 - 2026-12-25: the v4/c check's log (8cc07c286, branch task-0944-check-log) is not on main; the slot that measures criterion #3 reads it. Its PR comes after the P2P video subscription's.
+
+2026-12-28: what is still missing for #2's Teams leg, the log lines for the v4/c check request and its answer (src/trouter/v4c.rs, 8 lines), is kept in the local branch parked/task-0944-check-log (987ce2987a, not rebased).
 <!-- SECTION:NOTES:END -->

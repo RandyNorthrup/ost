@@ -504,6 +504,77 @@ async fn file_facts_say_who_may_change_the_recording() {
 }
 
 #[tokio::test]
+async fn a_recording_is_yours_to_change_only_when_onedrive_says_so() {
+    let (server, client) = signed_in();
+    // Not on SharePoint: nobody there to ask for its rights or expiration,
+    // and no token goes there.
+    let web = "https://example.com/personal/o/a.mp4";
+    server.json(
+        "GET",
+        &format!("{GRAPH}/drives/b!D/items/REC?"),
+        200,
+        json!({ "id": "REC", "name": "a.mp4", "webUrl": web }),
+    );
+    server.sequence(
+        "GET",
+        &format!("{GRAPH}/me/drive?"),
+        vec![
+            Reply::status(403),
+            Reply::text(200, "<html>"),
+            Reply::json(200, json!({})),
+            Reply::json(200, json!({ "webUrl": "" })),
+            Reply::json(200, json!({ "webUrl": "https://example.com/personal/o" })),
+        ],
+    );
+    for yours in [false, false, false, false, true] {
+        let got = file_info(&client, "b!D", "REC").await.unwrap();
+        assert_eq!(got["canEdit"], yours);
+        assert_eq!((&got["expiration"], &got["site"]), (&json!(""), &json!("")));
+    }
+    assert_eq!(server.requests_to(&format!("{GRAPH}/me/drive?")).len(), 5);
+    assert!(scopes_asked(&server).is_empty());
+    assert!(server.requests_to("https://example.com/").is_empty());
+}
+
+#[tokio::test]
+async fn an_address_that_names_no_file_asks_nothing() {
+    let (server, client) = signed_in();
+    for (drive, item) in [
+        ("", "REC"),
+        ("b!D", ""),
+        ("b!D/items/X", "REC"),
+        ("b!D", "REC/content?a"),
+    ] {
+        for e in [
+            player_url(&client, drive, item).await.unwrap_err(),
+            transcript(&client, drive, item).await.unwrap_err(),
+            file_info(&client, drive, item).await.unwrap_err(),
+        ] {
+            assert_eq!(e.to_string(), "Not a recording", "{drive:?} {item:?}");
+        }
+    }
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
+async fn a_renamed_template_keeps_its_text() {
+    let (server, client) = signed_in();
+    server.json(
+        "PATCH",
+        &format!("{GRAPH}/me/drive/items/01T"),
+        200,
+        json!({}),
+    );
+    update_template(&client, "01T", Some("Renamed"), None)
+        .await
+        .unwrap();
+    let sent = server.requests();
+    assert_eq!(sent.len(), 1, "no text sent");
+    assert_eq!(sent[0].method, "PATCH");
+    assert_eq!(sent[0].json(), json!({ "name": "Renamed" }));
+}
+
+#[tokio::test]
 async fn manage_sets_and_removes_the_expiration() {
     let (server, _client) = signed_in();
     let set = format!(

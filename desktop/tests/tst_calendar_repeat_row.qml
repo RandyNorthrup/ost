@@ -9,8 +9,9 @@ import "../qml" as Ost
 // time panel is too narrow for the row on one line, and Remove end date lay
 // outside it: Teams 26334 puts the row on two lines there (T1, testpc2,
 // 2026-12-25), and so does OST, every control inside the panel and clicked
-// with the mouse. Interval, the unit, each weekday and Remove end date are
-// Tab stops with Fluent's outline; Space or Enter act on them. Offscreen
+// with the mouse. Interval, the unit, the weekdays (one stop, arrows inside
+// it) and Remove end date are Tab stops with Fluent's outline; Space or
+// Enter act on them. Offscreen
 // (tools/ci/qml-tests.sh).
 Item {
     id: root
@@ -197,7 +198,7 @@ Item {
             tryVerify(() => named(form, "Occurs every Friday. Choose an end date.") !== null, 2000, "Choose an end date")
         }
 
-        // The row from the keyboard: Interval, the unit, each weekday and
+        // The row from the keyboard: Interval, the unit, the weekdays and
         // Remove end date in turn, each outlined; Space or Enter acts.
         function test_the_repeat_row_works_from_the_keyboard() {
             const form = view.needForm()
@@ -233,12 +234,28 @@ Item {
             verify(form.recurrence.days.indexOf(1) >= 0, "Space puts Monday on")
             keyClick(Qt.Key_Return)
             compare(form.recurrence.days.indexOf(1), -1, "Enter takes it off again")
-            for (const d of ["Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]) {
-                keyClick(Qt.Key_Tab)
-                verify(named(form, d).activeFocus, d + " next")
+            verify(named(form, "Monday").activeFocus, "the focus still on Monday")
+            // One stop, as Teams' (read 2026-12-27): Right and Left go from
+            // day to day and switch none, Tab leaves the row, and Shift+Tab
+            // comes back to the day it left.
+            const days = form.recurrence.days.join()
+            for (const d of ["Tuesday", "Wednesday", "Thursday", "Friday"]) {
+                keyClick(Qt.Key_Right)
+                verify(named(form, d).activeFocus, d + " by Right")
+                verify(outlined(named(form, d)), d + " outlined")
             }
+            keyClick(Qt.Key_Left)
+            verify(named(form, "Thursday").activeFocus, "Thursday by Left")
+            compare(form.recurrence.days.join(), days, "the arrows switch no day")
             keyClick(Qt.Key_Tab)
             verify(named(form, "Occurs every Friday until Jun 18, 2027").activeFocus, "then Until")
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+            verify(named(form, "Thursday").activeFocus, "Shift+Tab: back on Thursday")
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+            verify(unit.activeFocus, "Shift+Tab again leaves the row for the unit")
+            keyClick(Qt.Key_Tab)
+            verify(named(form, "Thursday").activeFocus, "Tab: on Thursday, the day left")
+            keyClick(Qt.Key_Tab)
             keyClick(Qt.Key_Tab)
             const remove = named(form, "Remove end date")
             verify(remove.activeFocus, "then Remove end date")

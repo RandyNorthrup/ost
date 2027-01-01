@@ -69,7 +69,7 @@ Item {
             Keys.onReturnPressed: go()
             Keys.onEnterPressed: go()
             Keys.onSpacePressed: go()
-            FluentIcon { anchors.centerIn: parent; size: 16; name: chev.modelData.icon; color: !chev.can ? cr.th.disabled : cr.th.highContrast ? "#FFFFFF" : cr.th.brand }
+            FluentIcon { anchors.centerIn: parent; size: 16; name: chev.modelData.icon; color: cr.th.onFill(chev, !chev.can ? cr.th.disabled : cr.th.highContrast ? "#FFFFFF" : cr.th.brand) }
             KeyRing { visible: chev.activeFocus; radius: 6; ringColor: cr.ring }
             HoverHandler { id: chh; enabled: chev.can; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: chev.can; onTapped: chev.go() }
@@ -100,7 +100,7 @@ Item {
                     Avatar { x: 16; y: 16; size: 48; name: pt.modelData.name; photoId: pt.modelData.mri; presence: cr.view.presenceOf(pt.modelData.mri); opensProfile: true }
                     Text {
                         x: 72; y: 17.5; width: pt.width - 88; height: 20; elide: Text.ElideRight; textFormat: Text.StyledText
-                        text: cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y")).arg(cr.view.bold(pt.modelData.name)) : cr.view.bold(pt.modelData.name)
+                        text: cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(cr.view.bold(pt.modelData.name)) : cr.view.bold(pt.modelData.name)
                         font.family: cr.th.font; font.pixelSize: 14; color: cr.th.text
                     }
                     Text { x: 72; y: 40; width: pt.width - 88; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.modelData.mail || pt.modelData.title || ""; font.family: cr.th.font; font.pixelSize: 12; color: cr.th.textSecondary }
@@ -113,7 +113,7 @@ Item {
                     required property var modelData
                     onActivated: cr.view.openChat(modelData.thread, modelData.name, "", [])
                     Accessible.name: qsTr("Group chat %1").arg(modelData.name)
-                    Avatar { x: 16; y: 20; size: 40; name: ct.modelData.name; group: true; meeting: String(ct.modelData.thread).indexOf("meeting_") >= 0 }
+                    Avatar { x: 16; y: 20; size: 40; name: ct.modelData.name; photoId: String(ct.modelData.thread).indexOf("meeting_") >= 0 ? "" : "chat:" + ct.modelData.thread; group: true; meeting: String(ct.modelData.thread).indexOf("meeting_") >= 0 }
                     Text { x: 68; y: 18; width: ct.width - 84; height: 20; elide: Text.ElideRight; textFormat: Text.StyledText; text: cr.view.bold(ct.modelData.name); font.family: cr.th.font; font.pixelSize: 14; color: cr.th.text }
                     Text { x: 68; y: 43; width: ct.width - 84 - dateText.implicitWidth - 8; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: cr.view.membersLine(ct.modelData); font.family: cr.th.font; font.pixelSize: 12; color: cr.th.textSecondary }
                     Text { id: dateText; x: ct.width - 16 - implicitWidth; y: 43; height: 16; textFormat: Text.PlainText; text: cr.view.chatDate(ct.modelData.last_message); font.family: cr.th.font; font.pixelSize: 12; color: cr.th.textSecondary }

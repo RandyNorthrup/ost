@@ -65,5 +65,20 @@ Item {
             verify(texts(t).indexOf("Document") >= 0 && texts(t).indexOf("Video") >= 0)
             t.close()
         }
+
+        // A meeting that called us in takes the screen, a window and the
+        // content camera; presenter modes, Whiteboard and live files go over
+        // a join only (Codex on #1131).
+        function test_a_meeting_that_called_us_in_shares_screens_only() {
+            const t = createTemporaryObject(trayC, top, { screensOnly: true })
+            verify(t)
+            t.open()
+            tryVerify(() => t.opened, 2000)
+            const shown = texts(t)
+            for (const kept of ["Screen", "Window", "Content from camera"]) verify(shown.indexOf(kept) >= 0, kept)
+            for (const gone of ["Presenter mode", "Standout", "Microsoft Whiteboard", "PowerPoint Live", "Quarterly review.pptx", "Excel Live", "Browse OneDrive", "Browse my computer"])
+                verify(shown.indexOf(gone) < 0, gone)
+            t.close()
+        }
     }
 }

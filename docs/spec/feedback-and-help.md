@@ -58,10 +58,16 @@ the same form with nothing filled in (`?template=…` only).
 
 Everything else stays on the device until the reporter attaches it: OST
 writes **OST report details.txt** (0600) into the report's folder
-(`~/.cache/ost/feedback/<time>/`, 0700) with the area it came from, what OST
+(`~/.cache/ost/accounts/<account>/feedback/<time>/`, 0700) with the area it came from, what OST
 knows about it, OST's version, the OS, the names of the files added and, when
 the reporter chose **Yes, share**, the support log's recent lines with names,
 addresses, ids and tokens masked. The folder opens with the issue page.
+
+A screenshot or pasted picture taken off the report (×) is deleted from that
+folder, and a report closed or left open at a quit without being sent leaves
+none of its files there, nor the folder. A file attached from elsewhere is
+only taken off the list. A sent report's files stay until the account signs
+out (TASK-1259).
 
 GitHub can't take attachments in a URL. So with the filled-in form OST copies
 the first screenshot to the clipboard (with the blank form the clipboard

@@ -36,6 +36,7 @@ pub mod compose_copilot;
 pub mod contacts;
 pub mod copy_jobs;
 pub mod create_files;
+pub mod cross_post;
 pub mod custom_emoji;
 pub mod ddv;
 pub mod devices;
@@ -43,13 +44,16 @@ pub mod directory;
 pub mod discover;
 pub mod disk_cache;
 pub mod downloads;
+pub mod draft_quote;
 pub mod drafts;
+pub mod drafts_kept;
 pub mod drive;
 pub mod drive_speed;
 pub mod ecs;
 pub mod editor;
 pub mod emoticons;
 pub mod engagement;
+pub mod event_access;
 pub mod event_form;
 pub mod event_highlights;
 pub mod events;
@@ -88,11 +92,13 @@ pub mod podcast;
 pub mod preferences;
 pub mod premium;
 pub mod presence;
+pub mod preview_text;
 pub mod profile;
 pub mod project_agent;
 pub mod quick_access;
 pub mod quick_views;
 pub mod quiet_chats;
+pub mod read_marks;
 pub mod reader_text;
 pub mod recaps;
 pub mod receipts_policy;
@@ -106,6 +112,7 @@ pub mod scheduled;
 pub mod search;
 pub mod share_members;
 pub mod shared_files;
+pub mod shared_link;
 pub mod sharing;
 pub mod smart_replies;
 pub mod store;
@@ -130,11 +137,14 @@ pub mod zip_download;
 use anyhow::Result;
 
 // Re-export data types for TUI integration
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use chat::note_skype_group;
 pub use chat::{
     ChatInfo, ChatRefused, MeetingChatCard, MessageInfo, RsvpMode, RsvpSettings, bot_chat,
-    cfet_threads, is_chat_refused, known_bot_chat, known_one_on_one_thread, meeting_chat_card,
-    meeting_chat_card_json, meeting_chat_muted_in, note_chat_opened, rsvp_mode, rsvp_settings,
-    rsvp_settings_changed_since_list, rsvp_settings_json, set_messaging_disabled,
+    cfet_threads, is_channel_thread, is_chat_refused, is_group_chat_id, known_bot_chat,
+    known_one_on_one_thread, meeting_chat_card, meeting_chat_card_json, meeting_chat_muted_in,
+    note_chat_opened, rsvp_mode, rsvp_settings, rsvp_settings_changed_since_list,
+    rsvp_settings_json, set_messaging_disabled,
 };
 pub use chat_sync::{
     Community, chat_recovered, community_link, community_link_text, community_unfollow_or_leave,
@@ -184,6 +194,71 @@ pub fn path_segment(s: &str) -> String {
         }
     }
     out
+}
+
+/// Where each tag of one text ends, read in order (sanitising, pictures,
+/// clips): the index of its `>`, read as [`tag_attr`] reads attributes,
+/// so a `>` inside a quoted value (`alt="a > b"`) doesn't end it. A quote
+/// counts only as a value's (right after `=`). A comment or declaration
+/// (`<!…`) ends at its first `>`, as before. Linear on any text: once a
+/// quote is never closed, every later tag ends at its first `>` too (no
+/// closing quote is left to find), so nothing is read to the end again
+/// and again (`<a=">"` repeated with no unquoted `>` after it: each
+/// call would read to the end and fall back).
+#[derive(Default)]
+pub struct TagEnds {
+    plain: bool,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Bytes read by [`TagEnds::end`] on this thread (tests count them).
+    pub static TAG_END_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+impl TagEnds {
+    /// The end of the tag `html` begins with; None without a `>`.
+    pub fn end(&mut self, html: &str) -> Option<usize> {
+        if self.plain || html.starts_with("<!") {
+            return html.find('>');
+        }
+        let b = html.as_bytes();
+        let mut quote: Option<u8> = None;
+        let mut after_eq = false;
+        let mut found = None;
+        let mut read = 0usize;
+        for (i, &c) in b.iter().enumerate().skip(1) {
+            read = i;
+            if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+                continue;
+            }
+            if c == b'>' {
+                found = Some(i);
+                break;
+            }
+            if after_eq && (c == b'"' || c == b'\'') {
+                quote = Some(c);
+            }
+            if c == b'=' {
+                after_eq = true;
+            } else if !c.is_ascii_whitespace() {
+                after_eq = false;
+            }
+        }
+        #[cfg(test)]
+        TAG_END_STEPS.with(|n| n.set(n.get() + read as u64 + 1));
+        #[cfg(not(test))]
+        let _ = read;
+        if found.is_none() {
+            // (A quote never closed: the first `>`, here and from now on.)
+            self.plain = true;
+            return html.find('>');
+        }
+        found
+    }
 }
 
 /// The value of attribute `name` in one tag (`<img ...>`, `<a ...>`), as

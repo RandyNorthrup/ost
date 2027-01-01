@@ -421,6 +421,56 @@ mod tests {
         assert!(after <= 0.85 * 800_000.0 * 1.02, "{after}");
     }
 
+    /// TASK-0858 #2, ramp-up: the sender starts small and sends more, with
+    /// no queue: the estimate climbs with it, by GROWTH_START a second, up
+    /// to 1.5 x what arrives now.
+    #[test]
+    fn the_estimate_ramps_up_when_more_arrives() {
+        let (mut b, t0) = (RecvBwe::new(), Instant::now());
+        // 250 bytes every 10 ms: 200 kbit/s, which holds the estimate at
+        // 1.5 x that (+ 10 kbit/s).
+        feed(&mut b, t0, 0, 5000, 10, 250, |_| 20.0);
+        let small = b.estimate_bps().unwrap();
+        assert!((300_000.0..=320_000.0).contains(&small), "{small}");
+        // Four times as much: a second later it has risen, not jumped.
+        feed(&mut b, t0, 5000, 6000, 10, 1000, |_| 20.0);
+        let rising = b.estimate_bps().unwrap();
+        assert!(rising > 1.3 * small, "{rising} after {small}");
+        assert!(rising <= 1.55 * small, "{rising} after {small}");
+        // And on, past what arrives, to its cap.
+        feed(&mut b, t0, 6000, 12_000, 10, 1000, |_| 20.0);
+        let full = b.estimate_bps().unwrap();
+        assert!(full > 1.4 * 800_000.0, "{full}");
+        assert!(full <= 1.5 * 800_000.0 * 1.05 + 10_000.0, "{full}");
+        assert!(!b.ever_over);
+    }
+
+    /// TASK-0858 #2, after a cut: once the queue has stopped growing the
+    /// estimate climbs again, more slowly than from the start (GROWTH a
+    /// second), as more arrives.
+    #[test]
+    fn after_a_cut_the_estimate_rises_again_but_slower() {
+        let (mut b, t0) = (RecvBwe::new(), Instant::now());
+        feed(&mut b, t0, 0, 3000, 10, 1000, |_| 20.0);
+        // The link slows: each packet waits 3 ms more than the last.
+        feed(&mut b, t0, 3000, 4000, 10, 1000, |t| {
+            20.0 + (t - 3000) as f64 / 10.0 * 3.0
+        });
+        // The queue stays as long as it got (320 ms) and settles.
+        feed(&mut b, t0, 4000, 5000, 10, 1000, |_| 320.0);
+        assert!(b.ever_over);
+        let cut = b.estimate_bps().unwrap();
+        assert!(cut < 800_000.0, "{cut}");
+        // Twice as much arrives, without a queue of its own, for 10 s.
+        feed(&mut b, t0, 5000, 15_000, 10, 2000, |_| 320.0);
+        let after = b.estimate_bps().unwrap();
+        assert!(after > 1.9 * cut, "{after} after a cut to {cut}");
+        assert!(
+            after <= GROWTH.powi(10) * 1.02 * cut,
+            "{after} after a cut to {cut}"
+        );
+    }
+
     #[test]
     fn lost_packets_leave_the_rate_under_what_arrives() {
         let (mut b, t0) = (RecvBwe::new(), Instant::now());

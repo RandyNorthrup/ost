@@ -853,6 +853,13 @@ fn ostify_value(v: Value, locale: &str) -> Value {
 
 // ------------------------------------------------------------ catalogue
 
+/// Whether `text` lacks one of `source`'s placeholders (`%1`…`%9`).
+fn lacks_a_placeholder(text: &str, source: &str) -> bool {
+    (1..=9)
+        .map(|n| format!("%{n}"))
+        .any(|p| source.contains(&p) && !text.contains(&p))
+}
+
 /// The catalogue for `locale`: each id's translation in Qt's form.
 pub fn build(ids: &[IdRow], strings: &Strings, locale: &str) -> Map<String, Value> {
     let mut out = Map::new();
@@ -871,6 +878,12 @@ pub fn build(ids: &[IdRow], strings: &Strings, locale: &str) -> Map<String, Valu
             continue;
         }
         let Some(q) = to_qt(text, args) else { continue };
+        // … and needs all of them: one Teams' translators lost ("<0> and
+        // </0>" where a name belongs) would show the tag, and no name. (A
+        // plural's forms may leave some out: "You and %1".)
+        if q.as_str().is_some_and(|q| lacks_a_placeholder(q, source)) {
+            continue;
+        }
         out.insert(
             id.clone(),
             if source.contains("OST") {
@@ -1379,6 +1392,52 @@ mod tests {
         assert_eq!(ostify("Teams를 다시 시작", "ko-kr"), "OST를 다시 시작");
         assert_eq!(ostify("tat-Teams", "mt-mt"), "tat-OST");
         assert_eq!(ostify("Steams", "en-us"), "Steams");
+    }
+
+    /// A translation that lost a name stays out (OST's English shows); one
+    /// with all of them in another order, and a plural whose forms leave
+    /// some out, are used.
+    #[test]
+    fn a_translation_without_one_of_the_names_isnt_used() {
+        let ids: Vec<IdRow> = serde_json::from_str(r#"[["%1 and %2 joined.","","m:ka",["<0>","<1>"]],["%1 left %2.","","m:kb",["<0>","<1>"]],["You, %1, %2%3","","m:kc",["a","b","rest"],{"=1":"You and %1","other":"You, %1, %2%3"}]]"#).unwrap();
+        let table = [
+            ("ka", "<0> mit </0> mit <1></1> da."),
+            ("kb", "<1></1>: ohne <0></0>."),
+            (
+                "kc",
+                "{n, plural, =1{Du mit {a}} other{Du, {a}, {b}{rest}}}",
+            ),
+        ];
+        let mut s = Strings::new();
+        s.entry("m".into())
+            .or_default()
+            .extend(table.map(|(k, v)| (k.to_string(), v.to_string())));
+        let cat = build(&ids, &s, "de-de");
+        assert!(!cat.contains_key("m:ka"), "{:?}", cat.get("m:ka"));
+        assert_eq!(cat["m:kb"], "%2: ohne %1.");
+        assert_eq!(cat["m:kc"]["=1"], "Du mit %1");
+        assert_eq!(cat["m:kc"]["other"], "Du, %1, %2%3");
+    }
+
+    /// Every text of ids.json writes its arguments as `%1`, `%2`…, as each
+    /// translation has them: one written "{{duration}}" stayed "%1" on
+    /// screen in every language but English.
+    #[test]
+    fn ids_texts_write_their_arguments_as_the_translations_do() {
+        let ids: Vec<IdRow> = serde_json::from_str(crate::i18n::IDS).unwrap();
+        assert!(ids.len() > 5000, "{} rows", ids.len());
+        let odd: Vec<_> = ids
+            .iter()
+            .filter(|r| {
+                r.4.is_none()
+                    && r.3
+                        .iter()
+                        .enumerate()
+                        .any(|(i, _)| !r.0.contains(&format!("%{}", i + 1)))
+            })
+            .map(|r| &r.0)
+            .collect();
+        assert!(odd.is_empty(), "{odd:?}");
     }
 
     #[test]

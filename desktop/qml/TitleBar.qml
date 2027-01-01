@@ -6,14 +6,20 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 import "mention_query.mjs" as MentionQuery
 import "title_nav.mjs" as TitleNav
+import "focus_within.mjs" as FocusWithin
 
 // Top bar, laid out as Teams desktop's (measured from its DOM at 1x):
 // sidebar toggle, back/forward, search, settings-and-more, profile, and the
 // window buttons. Empty areas drag the window; double-click maximises.
 Rectangle {
     id: root
+    // Over the window's views; while the search suggestions show, over what
+    // covers those too (Main.qml: an open file, a picture, a call that
+    // failed, all at z 50), or a click couldn't reach them.
+    z: suggestions.visible ? 60 : 10
     property string userName
     /// Your own availability (from the presence service; "" until it
     /// answers).
@@ -60,6 +66,9 @@ Rectangle {
     /// Enter in search: Teams' results page for the text (with any
     /// "is:Messages" style tab in it).
     signal searchSubmitted(string text, var filters)
+    /// What was picked or searched for in the box opens now, in the window:
+    /// Main.qml closes what covers its views.
+    signal opening()
     /// Copilot in search (Teams' Serp catalyst, a licensed user with ECS
     /// autosuggest.enableSerpCatalystEntrySuggestion): the placeholders
     /// name Copilot and a query of two words or more is offered as "Ask
@@ -74,9 +83,10 @@ Rectangle {
     // the box (`left`: the results page was the one left). Between other
     // apps a box you're typing in keeps its words.
     function leaveResults(left) {
-        if ((field.activeFocus && !left) || root.slashCmd || root.slashDone || root.gotoOn) return
+        if (((field.activeFocus || root.suggestionsFocused) && !left) || root.slashCmd || root.slashDone || root.gotoOn) return
         field.text = ""; root.kqlPicks = []; root.searchOpen = false
         field.focus = false
+        if (root.suggestionsFocused && root.Window.activeFocusItem) root.Window.activeFocusItem.focus = false
     }
     function boxForTest() { return field.text }
     // The box and its popup in window coordinates, and the popup's pills
@@ -258,7 +268,9 @@ Rectangle {
         readonly property bool hovered: hover.hovered
         // Tab reaches it and Enter or Space presses it, as Teams' title bar
         // buttons (tabIndex 0).
-        activeFocusOnTab: btn.usable
+        // (|| activeFocus: Qt won't end the focused item's Tab stop, and one
+        // turned off with the focus would stay one after it: TASK-1223.)
+        activeFocusOnTab: btn.usable || btn.activeFocus
         Keys.onPressed: e => { if (btn.usable && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { btn.clicked(); e.accepted = true } }
         Accessible.role: Accessible.Button
         Accessible.onPressAction: if (btn.usable) btn.clicked()
@@ -379,7 +391,7 @@ Rectangle {
         height: 32; radius: root.th.radius
         anchors.verticalCenter: parent.verticalCenter
         color: root.th.titleSearchFill
-        border.color: field.activeFocus || slashMessage.activeFocus ? root.th.brand : "transparent"
+        border.color: field.activeFocus || slashMessage.activeFocus || root.suggestionsFocused ? root.th.brand : "transparent"
         FluentIcon { visible: !root.gotoOn && !root.slashCmd && !root.slashDone; name: "search-20"; size: 16; x: 25; anchors.verticalCenter: parent.verticalCenter; color: root.th.onFill(search, root.th.titleSearchIcon) }
         // A status command's line: the status's badge and "Your status is
         // being set to …" (bold), in the box until it's left.
@@ -469,6 +481,7 @@ Rectangle {
             x: root.slashCmd ? gotoChip.width + 36 : root.gotoOn ? gotoChip.width + 10 : 60
             width: root.slashCmd === "chat" ? 104 : parent.width - x - (clearButton.visible ? 42 : 10)
             visible: !root.slashDone && !root.slashPerson
+            activeFocusOnTab: true
             anchors.verticalCenter: parent.verticalCenter
             font.family: root.th.font; font.pixelSize: root.th.base
             // A scope and the picked filters show in the brand colour
@@ -489,7 +502,7 @@ Rectangle {
                 if (root.gotoOn && !root.keepSuggestionsOpen) root.leaveGoto()
                 // (/chat keeps its person while the message box has it.)
                 if (root.slashCmd && !slashMessage.activeFocus && !root.keepSuggestionsOpen) Qt.callLater(() => { if (!field.activeFocus && !slashMessage.activeFocus) root.leaveSlash() })
-                if (text.length === 0 && !root.slashCmd) root.searchOpen = false
+                if (text.length === 0 && !root.slashCmd && !root.suggestionsFocused) root.searchOpen = false
             }
             // The arrows move through the suggestions; Enter opens the one
             // picked, else the results.
@@ -539,7 +552,7 @@ Rectangle {
             Text {
                 visible: !field.text
                 textFormat: Text.PlainText
-                text: root.slashCmd ? qsTr("Person") : root.gotoOn ? qsTr("Type a chat or channel")
+                text: root.slashCmd ? qsTr("Person") : root.gotoOn ? qsTr("Type a chat or channel", "autosuggest:k96lbvm4g")
                     : root.copilotSearch
                     ? (field.activeFocus ? qsTr("Look for people, messages, files and more or ask Copilot") : qsTr("Search or ask Copilot (%1)").arg("Ctrl+E"))
                     : field.activeFocus ? qsTr("Press %1 to go right to a chat or channel").arg("Ctrl+G") : qsTr("Search (%1)").arg("Ctrl+E")
@@ -744,13 +757,13 @@ Rectangle {
     // then for a message, sent as a quick message.
     readonly property var slashBuiltins: [
         { kind: "slash", name: "goto", desc: qsTr("Go right to a chat or channel %1").arg("(Ctrl+G)") },
-        { kind: "slash", name: "available", status: "Available", desc: qsTr("Set your status to available"), done: qsTr("Your status is being set to available") },
+        { kind: "slash", name: "available", status: "Available", desc: qsTr("Set your status to available", "autosuggest:k963hmr6t"), done: qsTr("Your status is being set to available") },
         { kind: "slash", name: "chat", desc: qsTr("Send quick message to a person") },
         { kind: "slash", name: "call", desc: qsTr("Call someone") },
-        { kind: "slash", name: "away", status: "Away", desc: qsTr("Set your status to away"), done: qsTr("Your status is being set to away") },
-        { kind: "slash", name: "busy", status: "Busy", desc: qsTr("Set your status to busy"), done: qsTr("Your status is being set to busy") },
-        { kind: "slash", name: "dnd", status: "DoNotDisturb", desc: qsTr("Set your status to do not disturb"), done: qsTr("Your status is being set to do not disturb") },
-        { kind: "slash", name: "brb", status: "BeRightBack", desc: qsTr("Set your status to be right back"), done: qsTr("Your status is being set to be right back") },
+        { kind: "slash", name: "away", status: "Away", desc: qsTr("Set your status to away", "autosuggest:ka40wqd40"), done: qsTr("Your status is being set to away") },
+        { kind: "slash", name: "busy", status: "Busy", desc: qsTr("Set your status to busy", "autosuggest:k9gkm95tb"), done: qsTr("Your status is being set to busy") },
+        { kind: "slash", name: "dnd", status: "DoNotDisturb", desc: qsTr("Set your status to do not disturb", "autosuggest:k6lw5kurq"), done: qsTr("Your status is being set to do not disturb") },
+        { kind: "slash", name: "brb", status: "BeRightBack", desc: qsTr("Set your status to be right back", "autosuggest:k68ekj1ha"), done: qsTr("Your status is being set to be right back") },
         { kind: "slash", name: "offline", status: "Offline", desc: qsTr("Set your status to appear offline"), done: qsTr("Your status is being set to offline") }
     ]
     /// The apps the / list offers: yours, then the ones your organization
@@ -805,6 +818,7 @@ Rectangle {
     signal startCallWith(string mri, string name)
     function runSlash(c) {
         if (c.kind === "moreapps" || c.app) {
+            root.opening()
             root.keepSuggestionsOpen = false; field.text = ""; field.focus = false
             root.openAppStore(c.app ? c.app.id : "")
             return
@@ -992,9 +1006,10 @@ Rectangle {
 
     // Search suggestions (Teams' powerbar, SearchSuggest.qml): asked as the
     // box gets focus with nothing typed, and as you type.
+    readonly property bool suggestionsFocused: FocusWithin.within(root.Window.activeFocusItem, suggestions)
     SearchSuggest {
         id: suggestions
-        visible: field.activeFocus || root.keepSuggestionsOpen
+        visible: field.activeFocus || root.suggestionsFocused || root.keepSuggestionsOpen
         z: 100
         x: search.x; y: search.y + search.height + 2
         width: search.width
@@ -1029,6 +1044,7 @@ Rectangle {
         }
         onAction: (item, act) => root.rowAction(item, act)
         onFeedback: kind => root.searchFeedback(kind, root.searchWords)
+        onDismiss: field.forceActiveFocus()
     }
     // Put text in the box (a pill, a pick) and ask for its suggestions.
     function setBox(t) {
@@ -1088,10 +1104,15 @@ Rectangle {
         root.setBox((t.trim() ? t + " " : "") + k.token + " ")
     }
     function submit(text, filters) {
-        root.keepSuggestionsOpen = false
         field.text = text
+        root.submitWords(text, filters || null)
+    }
+    // The results for `words`, the box as it is (its filters stay in it).
+    function submitWords(words, filters) {
+        root.opening()
+        root.keepSuggestionsOpen = false
         field.focus = false
-        root.searchSubmitted(text, filters || null)
+        root.searchSubmitted(words, filters)
     }
     // The results page's filters for the picked KQL filters (Person ▾,
     // In ▾, File Type ▾, More ▾).
@@ -1135,9 +1156,7 @@ Rectangle {
             const f = root.resultFilters()
             if (!root.searchWords && !f) return
             const words = root.searchWords + (root.searchScope ? " is:" + root.scopeKeys[root.searchScope] : "")
-            root.keepSuggestionsOpen = false
-            field.focus = false
-            root.searchSubmitted(words.trim(), f)
+            root.submitWords(words.trim(), f)
             return
         }
         if (!root.searchWords) return
@@ -1166,6 +1185,7 @@ Rectangle {
             break
         case "card": root.showContactCard(item.mri || ("8:orgid:" + item.oid)); break
         case "pcs":
+            root.opening()
             close(); field.text = item.plain_name || item.name
             root.searchPerson({ name: item.plain_name || item.name, mail: item.mail || item.upn || "", mri: item.mri || "", from: false })
             return
@@ -1173,7 +1193,7 @@ Rectangle {
             if (item.kind === "file") Backends.core.copyText(item.url)
             else Backends.core.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(item.thread) + "/" + encodeURIComponent(item.title) + "?groupId=" + (item.group || ""))
             return
-        case "meetingchat": root.openChat(item.thread, item.title); break
+        case "meetingchat": root.opening(); root.openChat(item.thread, item.title); break
         case "join": root.joinMeeting(item.join, item.title); break
         case "recap": root.openMeetingRecap(item.thread, item.title, item.uid || "", item.start || "", item.end || ""); break
         default: return
@@ -1193,6 +1213,9 @@ Rectangle {
         if (item.kind === "filetype") { root.addPick({ kw: "filetype", token: "filetype:" + item.label, label: "filetype:" + item.value, value: item.value, icon: suggestions.fileIcon(item.ext) }, false); return }
         const done = () => { root.keepSuggestionsOpen = false; field.text = ""; root.kqlPicks = []; root.gotoOn = false; field.focus = false }
         const terms = root.searchWords.split(/\s+/).filter(w => !!w)
+        // (A file may open in the browser or its own app: Main.qml closes
+        // what covers its views when Office shows it in the window.)
+        if (["copilot", "person", "chat", "team", "channel", "event", "message", "image", "pcs"].indexOf(item.kind) >= 0) root.opening()
         switch (item.kind) {
         case "copilot": root.keepSuggestionsOpen = false; field.focus = false; root.askCopilot(item.title); return
         case "person": if (item.chat) root.openChat(item.chat, item.plain_name || item.name); else root.openPerson(item.oid, item.plain_name || item.name); break
@@ -1211,7 +1234,7 @@ Rectangle {
             return
         case "seemore":
             // (With the box's filters: a person's or a place's messages.)
-            if (item.from || root.kqlMode) { root.keepSuggestionsOpen = false; field.focus = false; root.searchSubmitted((item.query + " is:Messages").trim(), root.resultFilters()); return }
+            if (item.from || root.kqlMode) { root.submitWords((item.query + " is:Messages").trim(), root.resultFilters()); return }
             root.submit(item.query + " is:Messages"); return
         case "enter": root.submitResults(); return
         case "tip": root.gotoMode(); return
@@ -1439,7 +1462,7 @@ Rectangle {
                 // this one, started by restarting.
                 MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: root.be.restartApp() }
                 MenuDivider { visible: updateRow.visible }
-                        MenuRow { visible: Backends.core.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
+                        MenuRow { visible: Backends.core.personalAccount; icon: "premium-24"; label: qsTr("Upgrade", "framework:k1bcnngye"); onPicked: root.openUpgrade() }
                         MenuDivider { visible: Backends.core.personalAccount }
                         MenuRow { visible: root.premiumMenu === "unlock" && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
                         MenuRow { visible: root.premiumMenu === "get" && !Backends.core.personalAccount; icon: "premium-20"; label: qsTr("Get Teams Premium"); onPicked: root.openPremium("get") }
@@ -1601,7 +1624,7 @@ Rectangle {
             textFormat: Text.PlainText
             text: root.orgName
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: root.th.textStrong
+            color: root.th.onFill(profile, root.th.textStrong)
         }
         Avatar {
             id: avatar
@@ -2135,7 +2158,7 @@ Rectangle {
                                 x: 26; y: 1.3 + (65 - 32) / 2; width: 32; height: 32; radius: 16
                                 color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                                 border.color: root.th.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
-                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: root.th.onFill(addAcct, root.th.textSecondary) }
+                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: root.th.textSecondary }
                             }
                             Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(addAcct, root.th.text) }
                             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
@@ -2177,7 +2200,7 @@ Rectangle {
                         activeFocusOnTab: true
                         Rectangle {
                             anchors.bottom: parent.bottom; width: parent.width; height: 1; radius: 0
-                            color: root.th.brand; visible: dd.activeFocus
+                            color: root.th.onFill(dd, root.th.brand); visible: dd.activeFocus
                         }
                         FluentIcon { visible: !!dd.leadIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: dd.leadIcon; size: 16; color: root.th.onFill(dd, dd.leadColor || root.th.text) }
                         Text {
@@ -2410,7 +2433,22 @@ Rectangle {
                                 // "Suggestions", 47.3 px person rows), left of the editor.
                                 Popup {
                                     id: notePicker
-                                    property int current: 0
+                                    /// The person Up and Down went to, by MRI ("": none, the
+                                    /// first is current): the answer for the same words can
+                                    /// come again, and Enter mentions the one marked, not
+                                    /// whoever took their row (TASK-1272).
+                                    property string marked: ""
+                                    readonly property int current: marked ? MarkKey.at(people, marked, p => p.mri) : 0
+                                    function move(step) { if (people.length) marked = people[Math.max(0, Math.min(current + step, people.length - 1))].mri }
+                                    /// Gone from a new answer, Enter only marks the first
+                                    /// (announced); a second Enter mentions them.
+                                    function pick() {
+                                        const e = MarkKey.enter(people, marked, p => p.mri)
+                                        if (!e) return
+                                        if (e.take !== undefined) { notePage.pickMention(people[e.take]); return }
+                                        marked = people[0].mri
+                                        noteText.Accessible.announce(people[0].name)
+                                    }
                                     /// The queries asked since the page opened (an answer to
                                     /// an earlier visit's query isn't shown).
                                     property var asked: ({})
@@ -2446,7 +2484,6 @@ Rectangle {
                                     // (Only while the note page is up, for the query being
                                     // typed.)
                                     onPeopleChanged: {
-                                        current = 0
                                         if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
                                         else if (opened) close()
                                     }
@@ -2500,6 +2537,8 @@ Rectangle {
                                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand; visible: noteText.activeFocus }
                                     TextEdit {
                                         id: noteText
+                                        // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                                        function ostPicture(url) { return Backends.core.boxPicture(url) }
                                         x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
                                         wrapMode: TextEdit.Wrap
                                         // Rich text: @mentions are tokens, as in Teams' editor.
@@ -2518,6 +2557,7 @@ Rectangle {
                                         // out ("s OST Test 2" is 12, winpc 2026-12-02).
                                         readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
                                         onTextChanged: {
+                                            notePicker.marked = ""
                                             if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
                                             const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
                                             if (found) {
@@ -2548,9 +2588,9 @@ Rectangle {
                                                 if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
                                             }
                                             if (!notePicker.opened) return
-                                            if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
-                                            else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
-                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
+                                            if (e.key === Qt.Key_Down) { notePicker.move(1); e.accepted = true }
+                                            else if (e.key === Qt.Key_Up) { notePicker.move(-1); e.accepted = true }
+                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePicker.pick(); e.accepted = true }
                                             else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
                                         }
                                         Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: root.th.textSecondary }

@@ -1,0 +1,250 @@
+[
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+  "json": {
+   "conversations": [
+    {
+     "id": "19:shared0967@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "topic": "Shared chat",
+      "version": 2,
+      "rosterVersion": "2",
+      "createdat": "1797000000000"
+     },
+     "properties": {
+      "consumptionhorizon": "1797210000000;1797210000000;0"
+     },
+     "lastMessage": {
+      "id": "1797210000000",
+      "clientmessageid": "c1797210000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: B message</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "conversationid": "19:shared0967@thread.v2",
+      "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:shared0967@thread.v2",
+      "version": "1797210000000",
+      "originalarrivaltime": "2026-12-13T10:05:00.000Z",
+      "composetime": "2026-12-13T10:05:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:req0967@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "topic": "External request",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000000"
+     },
+     "properties": {
+      "conversationstatus": "AcceptPendingRecipient",
+      "consumptionhorizon": "0;0;0"
+     },
+     "memberProperties": {
+      "relationshipState": {
+       "inQuarantine": true
+      }
+     },
+     "lastMessage": {
+      "id": "1797200000000",
+      "clientmessageid": "c179720000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>External hello</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:66666666-0000-4000-8000-000000000006",
+      "imdisplayname": "External Person",
+      "conversationid": "19:req0967@thread.v2",
+      "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:req0967@thread.v2",
+      "version": "1797200000000",
+      "originalarrivaltime": "2026-12-13T10:00:00.000Z",
+      "composetime": "2026-12-13T10:00:00.000Z",
+      "type": "Message"
+     }
+    }
+   ],
+   "_metadata": {
+    "syncState": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-0967"
+   }
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=msnp24Equivalent",
+  "json": {
+   "conversations": [
+    {
+     "id": "19:shared0967@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "topic": "Shared chat",
+      "version": 2,
+      "rosterVersion": "2",
+      "createdat": "1797000000000"
+     },
+     "properties": {
+      "consumptionhorizon": "1797210000000;1797210000000;0"
+     },
+     "lastMessage": {
+      "id": "1797210000000",
+      "clientmessageid": "c1797210000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>Flow check: B message</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+      "imdisplayname": "Flow Colleague",
+      "conversationid": "19:shared0967@thread.v2",
+      "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:shared0967@thread.v2",
+      "version": "1797210000000",
+      "originalarrivaltime": "2026-12-13T10:05:00.000Z",
+      "composetime": "2026-12-13T10:05:00.000Z",
+      "type": "Message"
+     }
+    },
+    {
+     "id": "19:req0967@thread.v2",
+     "threadProperties": {
+      "threadType": "chat",
+      "topic": "External request",
+      "version": 1,
+      "rosterVersion": "1",
+      "createdat": "1797000000000"
+     },
+     "properties": {
+      "conversationstatus": "AcceptPendingRecipient",
+      "consumptionhorizon": "0;0;0"
+     },
+     "memberProperties": {
+      "relationshipState": {
+       "inQuarantine": true
+      }
+     },
+     "lastMessage": {
+      "id": "1797200000000",
+      "clientmessageid": "c179720000000",
+      "messagetype": "RichText/Html",
+      "contenttype": "Text",
+      "content": "<p>External hello</p>",
+      "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:66666666-0000-4000-8000-000000000006",
+      "imdisplayname": "External Person",
+      "conversationid": "19:req0967@thread.v2",
+      "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:req0967@thread.v2",
+      "version": "1797200000000",
+      "originalarrivaltime": "2026-12-13T10:00:00.000Z",
+      "composetime": "2026-12-13T10:00:00.000Z",
+      "type": "Message"
+     }
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2?",
+  "json": {
+   "id": "19:shared0967@thread.v2",
+   "threadProperties": {
+    "threadType": "chat",
+    "topic": "Shared chat",
+    "version": 2,
+    "rosterVersion": "2",
+    "createdat": "1797000000000"
+   },
+   "properties": {
+    "consumptionhorizon": "1797210000000;1797210000000;0"
+   },
+   "members": [
+    {
+     "id": "8:orgid:11111111-2222-3333-4444-555555555555"
+    },
+    {
+     "id": "8:orgid:55555555-0000-4000-8000-000000000002"
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/messages",
+  "json": {
+   "messages": [
+    {
+     "id": "1797210000000",
+     "clientmessageid": "c1797210000000",
+     "messagetype": "RichText/Html",
+     "contenttype": "Text",
+     "content": "<p>Flow check: B message</p>",
+     "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:55555555-0000-4000-8000-000000000002",
+     "imdisplayname": "Flow Colleague",
+     "conversationid": "19:shared0967@thread.v2",
+     "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:shared0967@thread.v2",
+     "version": "1797210000000",
+     "originalarrivaltime": "2026-12-13T10:05:00.000Z",
+     "composetime": "2026-12-13T10:05:00.000Z",
+     "type": "Message"
+    }
+   ],
+   "_metadata": {}
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Ashared0967%40thread.v2/consumptionhorizons",
+  "json": {
+   "id": "19:shared0967@thread.v2",
+   "version": "1",
+   "consumptionhorizons": []
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/rcmetadata",
+  "json": {
+   "rcMetadataList": []
+  }
+ },
+ {
+  "method": "PUT",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/properties",
+  "json": {}
+ },
+ {
+  "method": "POST",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/messages",
+  "status": 201,
+  "location": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/messages/1797210000999",
+  "json": {
+   "OriginalArrivalTime": 1797210000999
+  }
+ },
+ {
+  "method": "PUT",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/messages",
+  "status": 200,
+  "json": {}
+ },
+ {
+  "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/mt/amer/beta/users/favorites",
+  "json": []
+ },
+ {
+  "method": "GET",
+  "prefix": "https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me",
+  "json": {
+   "chats": [],
+   "teams": []
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48%3Anotifications/messages",
+  "json": {
+   "messages": []
+  }
+ }
+]

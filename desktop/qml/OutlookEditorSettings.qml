@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // The body's Editor button: Outlook's "Microsoft Editor Settings" (Teams
 // desktop on winpc, 2026-11-24, CSS px): 600 wide and the page's height,
@@ -32,7 +33,7 @@ Popup {
     /// The event page (its calendarCall).
     property var form: null
     parent: Overlay.overlay
-    modal: true; padding: 0
+    modal: true; focus: true; padding: 0
     x: (parent.width - width) / 2; y: 0
     width: 600; height: Math.min(632, parent ? parent.height : 632)
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
@@ -64,15 +65,49 @@ Popup {
         form.calendarCall("setEditorOptions", { options: opts })
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
+        visible: parent.activeFocus
+        onVisibleChanged: if (visible) dlg.reveal(parent)
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: dlg.th.focusRing(over)
+    }
+    // (A switch that gets the focus is scrolled into view.)
+    function reveal(it: Item) {
+        let p = it
+        while (p && p !== body) p = p.parent
+        if (!p) return
+        const y = it.mapToItem(body, 0, 0).y
+        if (y - 8 < flick.contentY) flick.contentY = Math.max(0, y - 8)
+        else if (y + it.height + 8 > flick.contentY + flick.height) flick.contentY = y + it.height + 8 - flick.height
+    }
+    function reset() { dlg.opts = Object.assign({}, dlg.defaults) }
+
     Text { x: 24.67; y: 24.67; height: 31.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Microsoft Editor Settings"); font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text; Accessible.role: Accessible.Heading }
     Rectangle {
+        id: closeButton
         x: 543.33; y: 24.67; width: 32; height: 31.33; radius: 4; color: xHover.hovered ? dlg.th.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: dlg.th.onFill(closeButton, dlg.th.textStrong) }
         HoverHandler { id: xHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.close() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.close() }
+        Accessible.onPressAction: dlg.close()
+        Ring {}
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
     }
     Flickable {
+        id: flick
         x: 0; y: 74; width: 600; height: dlg.height - 74 - 78
         clip: true; contentHeight: body.height + 12
         boundsBehavior: Flickable.StopAtBounds
@@ -97,8 +132,9 @@ Popup {
                 color: dlg.th.surface; border.width: 0.67; border.color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF")
                 Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: dlg.lang ? dlg.nameOf(dlg.lang) : ""; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text }
                 FluentIcon { x: 276; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: dlg.th.textSecondary }
-                Accessible.role: Accessible.ComboBox
-                Accessible.name: qsTr("Proofing language")
+                // (Shown only: OST has no way to change it here.)
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Proofing language") + ", " + (dlg.lang ? dlg.nameOf(dlg.lang) : "")
             }
             Rectangle {
                 x: 26.67; y: 206; width: 520.67; height: 457.33; radius: 4
@@ -117,8 +153,6 @@ Popup {
                         FluentIcon { x: 10; y: 10; name: "chevron-right-16"; size: 12; color: dlg.th.textStrong }
                         Text { x: 34; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: trow.modelData[1]; font.family: dlg.th.font; font.pixelSize: 14; color: trow.live ? dlg.th.text : dlg.th.disabled }
                         EdSwitch { x: 433.33; y: 8; on: trow.live && !!dlg.opts[trow.modelData[0]]; enabledState: trow.live; label: trow.modelData[1]; onToggled: if (trow.live) dlg.set(trow.modelData[0], !dlg.opts[trow.modelData[0]]) }
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.name: trow.modelData[1]
                     }
                 }
                 Text { x: 24.67; y: 114.67; height: 30; verticalAlignment: Text.AlignVCenter; text: qsTr("Refinements"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.disabled }
@@ -134,27 +168,48 @@ Popup {
         }
     }
     Rectangle {
+        id: resetButton
         x: 24.67; y: dlg.height - 54.67; width: resetText.implicitWidth + 24; height: 31.33; radius: 4
         color: resetHover.hovered ? dlg.th.rowHover : dlg.th.surface; border.width: 0.67; border.color: dlg.th.stroke
-        Text { id: resetText; anchors.centerIn: parent; text: qsTr("Reset to default"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
+        Text { id: resetText; anchors.centerIn: parent; text: qsTr("Reset to default"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(resetButton, dlg.th.text) }
         HoverHandler { id: resetHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: dlg.opts = Object.assign({}, dlg.defaults) }
+        TapHandler { onTapped: dlg.reset() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.reset() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.reset() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.reset() }
+        Accessible.onPressAction: dlg.reset()
+        Ring {}
         Accessible.role: Accessible.Button; Accessible.name: resetText.text
     }
     Rectangle {
+        id: okButton
         x: 375.33; y: dlg.height - 54.67; width: 96; height: 31.33; radius: 4
         color: okHover.hovered ? dlg.th.brandHover : dlg.th.brandFill
-        Text { anchors.centerIn: parent; text: qsTr("OK"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
+        Text { anchors.centerIn: parent; text: qsTr("OK"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(okButton, "white") }
         HoverHandler { id: okHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.accept() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.accept() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.accept() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.accept() }
+        Accessible.onPressAction: dlg.accept()
+        Ring {}
         Accessible.role: Accessible.Button; Accessible.name: qsTr("OK")
     }
     Rectangle {
+        id: cancelButton
         x: 479.33; y: dlg.height - 54.67; width: 96; height: 31.33; radius: 4
         color: canHover.hovered ? dlg.th.rowHover : dlg.th.surface; border.width: 0.67; border.color: dlg.th.stroke
-        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
+        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(cancelButton, dlg.th.text) }
         HoverHandler { id: canHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.close() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dlg.close() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dlg.close() }
+        Accessible.onPressAction: dlg.close()
+        Ring {}
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
     }
 
@@ -170,8 +225,14 @@ Popup {
         color: on ? dlg.th.checkedFill : "transparent"
         border.width: on ? 0 : 0.67
         border.color: enabledState ? dlg.th.textSecondary : dlg.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-        Rectangle { x: es.on ? 23 : 3; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; radius: 7; color: !es.enabledState ? dlg.th.disabled : es.on ? "white" : dlg.th.textSecondary }
+        Rectangle { x: es.on ? 23 : 3; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; radius: 7; color: !es.enabledState ? dlg.th.disabled : es.on ? dlg.th.onFill(es, "white") : dlg.th.textSecondary }
         TapHandler { enabled: es.enabledState; onTapped: es.toggled() }
+        activeFocusOnTab: es.enabledState || es.activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) if (es.enabledState) es.toggled() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) if (es.enabledState) es.toggled() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) if (es.enabledState) es.toggled() }
+        Accessible.onPressAction: if (es.enabledState) es.toggled()
+        Ring { corner: 10; out: 3 }
         Accessible.role: Accessible.CheckBox
         Accessible.name: es.label
         Accessible.checked: es.on

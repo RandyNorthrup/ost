@@ -5,7 +5,7 @@ import QtQuick
 import QtTest
 import "../qml" as Ost
 
-// Theme.qml's colour helpers hc() and onFill(), typed `color` so that the
+// Theme.qml's colour helpers hc(), onFill() and focusRing(), typed `color` so that the
 // views' compiled bindings call them directly: they give the same colours
 // as before in light, dark and High contrast, whatever form the colours
 // come in (#RRGGBB, #AARRGGBB, a name, Qt.rgba, another Theme colour).
@@ -29,6 +29,9 @@ Item {
     Rectangle { id: clearFill; color: "transparent" }
     Rectangle { id: hiddenFill; color: "#FFFFFF"; visible: false }
     Item { id: noFill }
+    Text { id: whiteText; color: "#FFFFFF" }
+    component Pill: Rectangle { color: "#FFFFFF" }
+    Pill { id: pill }
 
     TestCase {
         name: "ThemeHelpers"
@@ -71,6 +74,20 @@ Item {
             same(theme.onFill(noFill, "#FFFFFF"), "#FFFFFF", "an Item without a colour doesn't count")
             same(theme.onFill([noFill, darkFill, highlightFill], "#FFFFFF"), "#000000", "the first light fill of a list")
             same(theme.onFill(null, theme.text), theme.text, "no fill")
+        }
+
+        function test_focusRing() {
+            same(theme.focusRing(darkFill), "#000000", "light: black")
+            theme.dark = true
+            same(theme.focusRing(lightFill), "#FFFFFF", "dark: white")
+            theme.highContrast = true
+            same(theme.focusRing(darkFill), "#FFFFFF", "High contrast: white")
+            same(theme.focusRing(lightFill), "#000000", "black on a white button")
+            same(theme.focusRing(pill), "#000000", "of a component of its own too")
+            same(theme.focusRing([darkFill, highlightFill]), "#000000", "black on the highlight")
+            same(theme.focusRing(whiteText), "#FFFFFF", "a Text's colour is no fill")
+            same(theme.focusRing([noFill, hiddenFill, clearFill]), "#FFFFFF", "nothing filled")
+            same(theme.focusRing(null), "#FFFFFF", "around the item, on the page")
         }
     }
 }

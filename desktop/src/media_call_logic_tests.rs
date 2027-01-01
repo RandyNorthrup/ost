@@ -87,6 +87,24 @@ async fn an_answered_calls_reoffer_needs_its_auth() {
     }
 }
 
+/// Sharing and Hold go on to the engine's call, answered or placed alike: one
+/// with no media refuses the share, saying why, and nothing of it is held.
+/// (That it takes the hold shows only with media, in the engine's tests.)
+#[test]
+fn share_and_hold_go_on_to_the_call_itself() {
+    use teams_cli::calling::screencast::ScreenCapture;
+    let _server = MockServer::start();
+    let (mut a, mut p) = (answered(), test_call::call());
+    for mut call in [MediaCall::Answered(&mut a), MediaCall::Placed(&mut p)] {
+        let (capture, frames, _stopped) = ScreenCapture::for_tests();
+        let refused = call.start_share(capture, frames).unwrap_err();
+        assert_eq!(refused.to_string(), "No media to share on");
+        assert!(!call.is_held());
+        call.set_held(true);
+        assert!(!call.is_held(), "no media of ours to hold");
+    }
+}
+
 #[test]
 fn only_a_reoffer_that_goes_out_awaits_an_answer() {
     let fail = || anyhow::anyhow!("no");

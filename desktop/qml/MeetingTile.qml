@@ -183,7 +183,7 @@ Item {
         component StreamOutline: Rectangle {
             id: streamOutline
             /// The window's theme, typed: read it as streamOutline.th.<token> (TASK-0666).
-            readonly property Theme th: theme
+            readonly property Theme th: mt.th
             anchors.fill: parent
             radius: 6; color: "transparent"
             border.width: 4

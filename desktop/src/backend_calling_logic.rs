@@ -14,6 +14,10 @@ use teams_cli::calling::webrtc_audio::Reoffer;
 pub(crate) enum ReofferStep<S> {
     /// Our screen: start the share that waited; sharing shows on.
     StartShare(S),
+    /// The call takes our screen, but the share that waited is gone (our
+    /// hold ended it, TASK-1220): nothing starts, sharing shows off, and
+    /// the call is told, or its sharing line stays open with nothing on it.
+    ShareGone,
     /// Our camera: start it; camera shows on (one that doesn't start counts
     /// as Teams counts a busy camera: `camera_start_failed`).
     StartCamera,
@@ -31,7 +35,13 @@ pub(crate) enum ReofferStep<S> {
 pub(crate) fn reoffer_step<S>(reoffer: Reoffer, taken: bool, share: Option<S>) -> ReofferStep<S> {
     match (reoffer, taken, share) {
         (Reoffer::Share(true), true, Some(share)) => ReofferStep::StartShare(share),
-        (Reoffer::Share(true), _, _) => ReofferStep::Refused("The call didn't take your screen"),
+        (Reoffer::Share(true), true, None) => ReofferStep::ShareGone,
+        (Reoffer::Share(true), false, Some(_)) => {
+            ReofferStep::Refused("The call didn't take your screen")
+        }
+        // We ended it ourselves meanwhile (Hold, Stop sharing): nothing to
+        // tell us (TASK-1369).
+        (Reoffer::Share(true), false, None) => ReofferStep::Show(None, Some(false)),
         (Reoffer::Share(false), _, _) => ReofferStep::Show(None, Some(false)),
         (Reoffer::Camera(true), true, _) => ReofferStep::StartCamera,
         (Reoffer::Camera(true), false, _) => {
@@ -40,6 +50,52 @@ pub(crate) fn reoffer_step<S>(reoffer: Reoffer, taken: bool, share: Option<S>) -
         (Reoffer::Camera(false), _, _) => ReofferStep::Show(Some(false), None),
         (Reoffer::Unmixed(asked), taken, _) => ReofferStep::Unmixed { asked, taken },
     }
+}
+
+impl<S> ReofferStep<S> {
+    /// The call took our screen: its sharing line is open from now on,
+    /// whether or not anything of ours runs on it.
+    pub(crate) fn opens_share_line(&self) -> bool {
+        matches!(self, ReofferStep::StartShare(_) | ReofferStep::ShareGone)
+    }
+}
+
+/// What becomes of a call's sharing line that opened with nothing of ours on
+/// it (TASK-1369).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IdleLine {
+    /// The call is told now that we don't share.
+    Closes,
+    /// Still to be told: a re-offer of ours is out. It may be a newer
+    /// share's, which takes the line over only once it runs.
+    Waits,
+    /// Nothing to tell: a newer share runs on it.
+    Settled,
+}
+
+/// [`IdleLine`] for a call that a share of ours runs on (`sharing`) or that
+/// a re-offer of ours is out on (`waits`).
+pub(crate) fn idle_line(sharing: bool, waits: bool) -> IdleLine {
+    match (sharing, waits) {
+        (true, _) => IdleLine::Settled,
+        (false, true) => IdleLine::Waits,
+        (false, false) => IdleLine::Closes,
+    }
+}
+
+/// A re-offer of ours that failed with an error, `failed` what it asked for
+/// and `waited` whether a share still waited for it: our screen's, for a
+/// share we ended ourselves meanwhile, says nothing (TASK-1369); any other
+/// is its error.
+pub(crate) fn reoffer_error<S>(
+    failed: Option<Reoffer>,
+    waited: bool,
+    e: anyhow::Error,
+) -> anyhow::Result<ReofferStep<S>> {
+    if failed == Some(Reoffer::Share(true)) && !waited {
+        return Ok(ReofferStep::Show(None, Some(false)));
+    }
+    Err(e)
 }
 
 /// Whether a re-offer of ours that came to nothing (`failed`, when known)
@@ -213,11 +269,12 @@ pub(crate) fn same_lobby_meeting(switch: &str, call: &[&str]) -> bool {
     !switch.is_empty() && call.contains(&switch)
 }
 
-/// What the admission tells the meeting of our mute: muted, told again
-/// (TASK-1131); after the lobby's switch changed it, as it is either way
-/// (Codex on #979); else nothing (the join told it).
-pub(crate) fn admission_tell(muted: bool, lobby_switched: bool) -> Option<bool> {
-    (muted || lobby_switched).then_some(muted)
+/// What the admission tells the meeting of our mute: as it is, on or off,
+/// whatever changed it in the lobby (TASK-1131, TASK-1320). Not an open mic
+/// while the meeting has us muted (`server_muted`): that would ask the
+/// meeting to unmute us, which only a click does.
+pub(crate) fn admission_tell(muted: bool, server_muted: bool) -> Option<bool> {
+    (muted || !server_muted).then_some(muted)
 }
 
 /// [`LobbyMic`] for the lobby's switch of the meeting `switch` set to
@@ -466,14 +523,23 @@ mod tests {
     fn a_reoffers_answer_starts_what_the_call_took_and_shows_the_rest() {
         use ReofferStep::*;
         // Our screen: the share that waited starts only when the call took
-        // it; without one waiting, or not taken, it's refused.
+        // it; not taken, it's refused. Taken with none waiting any more (our
+        // hold ended it), nothing starts and the call is told; not taken
+        // then, there's nothing to say (TASK-1369).
         assert_eq!(
             reoffer_step(Reoffer::Share(true), true, Some(7)),
             StartShare(7)
         );
         let screen = Refused("The call didn't take your screen");
-        assert_eq!(reoffer_step(Reoffer::Share(true), true, None::<u8>), screen);
+        assert_eq!(
+            reoffer_step(Reoffer::Share(true), true, None::<u8>),
+            ShareGone
+        );
         assert_eq!(reoffer_step(Reoffer::Share(true), false, Some(7)), screen);
+        assert_eq!(
+            reoffer_step(Reoffer::Share(true), false, None::<u8>),
+            Show(None, Some(false))
+        );
         // Sharing off shows off, taken or not (a share waiting is let go).
         assert_eq!(
             reoffer_step(Reoffer::Share(false), false, Some(7)),
@@ -511,6 +577,73 @@ mod tests {
                 taken: true
             }
         );
+    }
+
+    /// TASK-1369: the call that took our screen has its sharing line open,
+    /// whether the share still waited or not; nothing else opens one.
+    #[test]
+    fn only_a_taken_screen_opens_a_sharing_line() {
+        let all = [
+            Reoffer::Share(true),
+            Reoffer::Share(false),
+            Reoffer::Camera(true),
+            Reoffer::Camera(false),
+            Reoffer::Unmixed(true),
+        ];
+        for change in all {
+            for (taken, share) in [
+                (true, Some(7)),
+                (true, None),
+                (false, Some(7)),
+                (false, None),
+            ] {
+                assert_eq!(
+                    reoffer_step(change, taken, share).opens_share_line(),
+                    taken && change == Reoffer::Share(true),
+                    "{change:?} {taken} {share:?}"
+                );
+            }
+        }
+    }
+
+    /// TASK-1369: a line left open is closed unless a newer share runs on
+    /// it; while a re-offer is out, that waits.
+    #[test]
+    fn an_idle_line_closes_unless_a_newer_share_runs() {
+        let says = [(false, false), (false, true), (true, false), (true, true)]
+            .map(|(sharing, waits)| idle_line(sharing, waits));
+        assert_eq!(
+            says,
+            [
+                IdleLine::Closes,
+                IdleLine::Waits,
+                IdleLine::Settled,
+                IdleLine::Settled
+            ]
+        );
+    }
+
+    /// TASK-1369: a re-offer that fails outright says so, but not our
+    /// screen's when we ended that share ourselves meanwhile.
+    #[test]
+    fn a_failed_offer_of_a_share_we_ended_says_nothing() {
+        let step = |failed, waited| {
+            reoffer_error::<u8>(failed, waited, anyhow::anyhow!("refused"))
+                .map_err(|e| e.to_string())
+        };
+        let refused = Err("refused".to_string());
+        assert_eq!(
+            step(Some(Reoffer::Share(true)), false),
+            Ok(ReofferStep::Show(None, Some(false)))
+        );
+        assert_eq!(step(Some(Reoffer::Share(true)), true), refused);
+        for other in [
+            None,
+            Some(Reoffer::Share(false)),
+            Some(Reoffer::Camera(true)),
+        ] {
+            assert_eq!(step(other, false), refused, "{other:?}");
+        }
     }
     use serde_json::json;
 
@@ -774,15 +907,143 @@ mod tests {
         }
     }
 
-    // TASK-1131 told a muted join again at its admission; after the lobby's
-    // switch changed the mute, it is told as it is, unmuted too, else the
-    // others could keep the join's "muted" (Codex on #979).
+    // TASK-1131 told a muted join again at its admission. TASK-1320: the
+    // mute is told as it is, unmuted too, whatever changed it in the lobby
+    // (its switch, a shortcut, a Yes to the recording question), else the
+    // others could keep the lobby's. An open mic isn't told while the
+    // meeting has us muted: that request asks it to unmute us.
     #[test]
-    fn the_admission_tells_the_mute_the_lobby_switch_left() {
+    fn the_admission_tells_the_mute_as_it_is() {
         assert_eq!(admission_tell(true, false), Some(true));
-        assert_eq!(admission_tell(false, false), None);
-        assert_eq!(admission_tell(false, true), Some(false));
+        assert_eq!(admission_tell(false, false), Some(false));
         assert_eq!(admission_tell(true, true), Some(true));
+        assert_eq!(admission_tell(false, true), None);
+        // The call's own two, asked where it is let in.
+        let backend = include_str!("backend.rs");
+        let admitted = &backend[backend
+            .find("call.admit_from_lobby(&update);\n                // The meeting's own facts")
+            .unwrap()..];
+        let admitted = &admitted[..admitted.find("            _ => None,").unwrap()];
+        assert!(
+            admitted.contains("admission_tell(call.is_muted(), call.is_server_muted())")
+                && admitted.contains("call.publish_mute_request(muted)"),
+            "{admitted}"
+        );
+    }
+
+    // Wherever OST wants the mic shut it mutes (`mute_mic`), whatever the
+    // window shows: an unmute may be on its way, or wait for the meeting.
+    // "Turn it over if it shows on" skipped the mute then.
+    #[test]
+    fn a_mute_never_asks_what_the_window_shows() {
+        let calling = include_str!("backend_calling.rs");
+        let backend = include_str!("backend.rs");
+        let part = |src: &'static str, from: &str, to: &str| {
+            let at = src.find(from).unwrap_or_else(|| panic!("no {from}"));
+            &src[at..at + src[at..].find(to).unwrap_or_else(|| panic!("no {to}"))]
+        };
+        let mut sometimes = Vec::new();
+        for (place, text, mutes) in [
+            (
+                "the screen's lock",
+                part(backend, "\npub fn machine_lock_changed(", "\n}\n"),
+                "        }\n        this.as_mut().mute_mic();",
+            ),
+            (
+                "the phone that joined",
+                part(backend, "\"call me: the phone joined\"", "use_no_audio();"),
+                "if connected {\n                    this.as_mut().mute_mic();",
+            ),
+            (
+                "a room's remote",
+                part(calling, "    pub fn room_remote_set_muted(", "\n    }\n"),
+                "if mute {\n            self.mute_mic();",
+            ),
+            (
+                "a room's remote where it shows muted",
+                part(
+                    include_str!("room_remote.rs"),
+                    "\nasync fn run_command(",
+                    "let act = act?;",
+                ),
+                "matches!(act, Err((\"STATE_ALREADY_SET\", _))) {\n        \
+                 h.act(RoomAct::Mute(true)).await;",
+            ),
+            (
+                "a headset",
+                part(
+                    calling,
+                    "Action::SetMuted(muted) => {",
+                    "headset_prejoin_mute(",
+                ),
+                "if muted {\n                        self.mute_mic();",
+            ),
+            (
+                "a join with the mic off",
+                part(
+                    include_str!("../qml/Main.qml"),
+                    "window.muteOnJoin) {",
+                    "window.speakerOffOnJoin) {",
+                ),
+                "callBackend.muteMic()",
+            ),
+        ] {
+            if !text.contains(mutes) {
+                sometimes.push(place);
+            }
+        }
+        assert!(sometimes.is_empty(), "mute only sometimes: {sometimes:?}");
+        // A hands-free headset's own gain at zero is its mute, but not the
+        // zero OST set for the call's: nobody pressed then.
+        let gain = part(
+            include_str!("backend_qobject.rs"),
+            "teams_cli::calling::hfp::start(Box::new(",
+            "Action::SetMuted(",
+        );
+        let ours = gain
+            .find("if muted && teams_cli::calling::hfp::zeroed_by_ost(&mic) {\n                return;")
+            .expect("OST's own zero comes back as a press");
+        assert!(ours < gain.find("CALL.queue(").unwrap());
+    }
+
+    // And no "mute if the window shows the mic on" is left anywhere (the
+    // harness's own steps aside).
+    #[test]
+    fn no_mute_waits_for_the_window_to_show_the_mic_on() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut turns = 0;
+        for dir in ["src", "qml"] {
+            for f in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+                let name = f.file_name().to_string_lossy().to_string();
+                if name.starts_with("Harness") || !(name.ends_with(".rs") || name.ends_with(".qml"))
+                {
+                    continue;
+                }
+                let src = std::fs::read_to_string(f.path()).unwrap();
+                for call in ["toggle_mute()", "toggleMute()"] {
+                    for (at, _) in src.match_indices(call) {
+                        turns += 1;
+                        let from = src[..at].rfind([';', '}']).map_or(0, |i| i + 1);
+                        let step = &src[from..at];
+                        for shown in ["call_muted()", "callMuted", "win.muted"] {
+                            let asks = step.find("if ").is_some_and(|i| {
+                                let test = &step[i..];
+                                let turned = test.find(shown).is_some_and(|m| {
+                                    let at = test[..m].rfind([' ', '(']).map_or(0, |s| s + 1);
+                                    test[at..m].starts_with('!')
+                                });
+                                turned || test.contains(&format!("{shown} != "))
+                            });
+                            assert!(
+                                !asks,
+                                "{name}: mutes only if the window shows it on: {step}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(turns >= 8, "only {turns} turns of the mic seen");
     }
 
     // The lobby's switch takes a click's own work (recording consent, the
@@ -865,16 +1126,13 @@ mod tests {
             switched.contains("if (step === \"taken\") window.muteOnJoin = !p.micOn"),
             "{switched}"
         );
-        // The admission mutes only a call not muted already, so a switch
-        // the call has taken isn't toggled a second time.
+        // The admission mutes whatever the call shows; a switch turned on in
+        // the lobby has cleared `muteOnJoin` (above).
         let admitted = &main[main
             .find(r#"if (callBackend.callState === "connected" && window.muteOnJoin) {"#)
             .unwrap()..];
         let admitted = &admitted[..admitted.find("\n            }\n").unwrap()];
-        assert!(
-            admitted.contains("if (!callBackend.callMuted) callBackend.toggleMute()"),
-            "{admitted}"
-        );
+        assert!(admitted.contains("callBackend.muteMic()"), "{admitted}");
     }
 
     // Codex on #981: a call that takes over (a transfer's new call, a
@@ -901,16 +1159,25 @@ mod tests {
             shown.contains("self.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a transfer from a placed call: {shown}"
         );
-        let carry = &backend[backend.find("let hold = slot.own_hold_counts();").unwrap()..];
-        let carry = &carry[..carry.find(".then(").unwrap()];
+        let handover = include_str!("call_handover_logic.rs");
+        let carry = &handover[handover.find("let hold = slot.own_hold_counts();").unwrap()..];
+        let carry = &carry[..carry.find("\n}\n").unwrap()];
         assert!(
-            carry.contains("replaced_active.as_ref().map(|c| c.mic_shut(hold))"),
+            carry.contains("replaced.active.as_ref().map(|c| c.mic_shut(hold))"),
             "a replacement of an answered call: {carry}"
         );
         assert!(
-            carry.contains("replaced_outgoing.as_ref().map(|c| c.mic_shut(hold))"),
+            carry.contains("replaced.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
             "a replacement of a placed call: {carry}"
         );
+        // The replacement applies it as it takes the call's place, before
+        // on_call_event lets it ring.
+        let logic = include_str!("call_replacement_logic.rs");
+        assert!(logic.contains("call_handover_logic::carry_over(slot, &replaced, call);"));
+        let at = backend
+            .find("call_replacement::replacement(&mut slot, &call, ")
+            .expect("the replacement is decided");
+        assert!(backend[at..].contains("call_handover_logic::ring_replacement(&mut slot, call);"));
         let own = &backend[backend
             .find("    fn own_hold_counts(&self) -> bool {")
             .unwrap()..];
@@ -922,9 +1189,12 @@ mod tests {
         // The transfer's new call takes it from its first frame and again at
         // the hand-over.
         let calling = include_str!("backend_calling.rs");
-        let take = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        let take = &calling[calling.find("pub(super) async fn take_transfer(").unwrap()..];
         let take = &take[..take.find("\n}\n").unwrap()];
-        assert!(take.contains("begin_mute(slot.shown_mute())"));
+        assert!(
+            include_str!("call_transfer_logic.rs")
+                .contains("let mute = begin_mute(slot.shown_mute());")
+        );
         assert!(
             take.contains("transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst))"),
             "take_transfer keeps a mute clicked while the new call was placed"

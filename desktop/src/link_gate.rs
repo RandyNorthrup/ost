@@ -107,13 +107,15 @@ pub const OFFICE_EXTENSIONS: &[&str] = &[
 ];
 
 /// What else a downloaded file may be opened with locally for a Preview:
-/// viewers' kinds (PDF, pictures, plain text, sound and video), never
-/// anything the desktop could run or render as a page (programs, scripts,
-/// `.desktop` entries, HTML, SVG).
+/// viewers' kinds (PDF, pictures, sound and video) and other documents
+/// ([`EDITOR_EXTENSIONS`]), never anything the desktop could run or render
+/// as a page (programs, scripts, `.desktop` entries, HTML, SVG).
 const VIEWER_EXTENSIONS: &[&str] = &[
-    "pdf", "png", "jpg", "jpeg", "gif", "bmp", "webp", "txt", "csv", "rtf", "odt", "ods", "odp",
-    "mp4", "m4a", "mp3", "wav", "webm", "mov",
+    "pdf", "png", "jpg", "jpeg", "gif", "bmp", "webp", "mp4", "m4a", "mp3", "wav", "webm", "mov",
 ];
+
+/// Documents besides Office's that open in an app which edits them.
+const EDITOR_EXTENSIONS: &[&str] = &["txt", "csv", "rtf", "odt", "ods", "odp"];
 
 /// Whether a file named `name` that someone else put in Teams and OST
 /// fetched (a meeting's attachment on Preview, a OneDrive or SharePoint
@@ -122,12 +124,20 @@ const VIEWER_EXTENSIONS: &[&str] = &[
 /// else is only downloaded, so a shared `.desktop` entry, script or page
 /// never reaches `xdg-open` from a click in OST.
 pub fn previewable_locally(name: &str) -> bool {
-    let Some((stem, ext)) = name.rsplit_once('.') else {
-        return false;
-    };
-    let ext = ext.to_ascii_lowercase();
-    !stem.is_empty()
-        && (OFFICE_EXTENSIONS.contains(&ext.as_str()) || VIEWER_EXTENSIONS.contains(&ext.as_str()))
+    edited_locally(name) || is_one_of(name, VIEWER_EXTENSIONS)
+}
+
+/// Whether the desktop's app for a [`previewable_locally`] file edits it, so
+/// that a change saved there stays in OST's copy (TASK-0998): a document,
+/// not a picture or a PDF.
+pub fn edited_locally(name: &str) -> bool {
+    is_one_of(name, OFFICE_EXTENSIONS) || is_one_of(name, EDITOR_EXTENSIONS)
+}
+
+fn is_one_of(name: &str, extensions: &[&str]) -> bool {
+    name.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty() && extensions.contains(&ext.to_ascii_lowercase().as_str())
+    })
 }
 
 /// A local path from QML: a `file://` URL (a FileDialog's choice, a
@@ -141,7 +151,8 @@ pub fn file_url_to_path(path_or_url: &str) -> PathBuf {
     let Some(rest) = path_or_url.strip_prefix("file://") else {
         return PathBuf::from(path_or_url);
     };
-    let decoded = reqwest::Url::parse(path_or_url)
+    // (A URL's own reading drops a space at its end: it's the name's here.)
+    let decoded = reqwest::Url::parse(&path_or_url.replace(' ', "%20"))
         .ok()
         .filter(|u| u.query().is_none() && u.fragment().is_none())
         .and_then(|u| u.to_file_path().ok());
@@ -151,6 +162,14 @@ pub fn file_url_to_path(path_or_url: &str) -> PathBuf {
 /// [`file_url_to_path`] as a string (lossy for a non-UTF-8 name).
 pub fn file_url_to_path_string(path_or_url: &str) -> String {
     file_url_to_path(path_or_url).to_string_lossy().into_owned()
+}
+
+/// The files of a box or a picker, one a line (a path, or "cloud:" and the
+/// like), each exactly as it was written: a name may begin or end with a
+/// space, and without it the line names another file. Empty lines are left
+/// out.
+pub fn file_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n').filter(|l| !l.trim().is_empty())
 }
 
 /// A local file or folder OST saved, as a path or a `file://` URL: its
@@ -388,6 +407,37 @@ mod tests {
         }
     }
 
+    /// TASK-0998: a document is edited in its app, a viewer's kind isn't,
+    /// and what isn't opened is neither.
+    #[test]
+    fn documents_are_edited_and_viewers_kinds_are_not() {
+        for name in ["Agenda.docx", "budget.XLSX", "a.b.txt", "plan.odt"] {
+            assert!(edited_locally(name), "{name}");
+        }
+        for name in [
+            "notes.pdf",
+            "map.png",
+            "talk.mp4",
+            "run.sh",
+            ".docx",
+            "docx",
+        ] {
+            assert!(!edited_locally(name), "{name}");
+        }
+    }
+
+    /// Each file's line is its path to the letter: "report " isn't "report".
+    #[test]
+    fn a_files_line_keeps_the_spaces_of_its_name() {
+        let lines = |t: &'static str| file_lines(t).collect::<Vec<_>>();
+        assert_eq!(
+            lines("/x/report \n /y\n\n  \n/x/a b\t\ncloud:{}\n"),
+            ["/x/report ", " /y", "/x/a b\t", "cloud:{}"]
+        );
+        assert_eq!(lines("/x/report\r\n/x/b"), ["/x/report\r", "/x/b"]);
+        assert!(lines("").is_empty());
+    }
+
     #[test]
     fn file_urls_become_decoded_paths() {
         use std::path::PathBuf;
@@ -412,6 +462,10 @@ mod tests {
             file_url_to_path("file:///tmp/ost-no-such?x.png"),
             PathBuf::from("/tmp/ost-no-such?x.png")
         );
+        // A space at the end is the name's, encoded or not.
+        for url in ["file:///home/u/report%20", "file:///home/u/report "] {
+            assert_eq!(file_url_to_path(url), PathBuf::from("/home/u/report "));
+        }
         // A Save As choice is decoded even when a file with the undecoded
         // name exists (it is not the one chosen).
         let dir = std::env::temp_dir().join(format!("ost-file-url-{}", std::process::id()));

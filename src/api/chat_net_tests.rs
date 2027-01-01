@@ -670,11 +670,12 @@ async fn a_chats_members_get_their_names_and_addresses() {
             Reply::json(200, json!({"resolvedUsers": [{"skypeId": "live:.cid.531c0000c", "displayName": "Cee Consumer", "emailsInfo": []}]}))
         }
     });
-    server.json(
-        "GET",
-        &format!("https://graph.microsoft.com/v1.0/users/{b_oid}"),
-        200,
-        json!({"displayName": "Bee Beta", "userPrincipalName": "bee@example.test"}),
+    mock_graph_people(
+        &server,
+        vec![(
+            b_oid,
+            json!({"displayName": "Bee Beta", "userPrincipalName": "bee@example.test"}),
+        )],
     );
     let got = chat_members(&client, thread).await.unwrap();
     let rows: Vec<(String, String, String, bool, bool)> = got
@@ -720,6 +721,8 @@ async fn a_chats_members_get_their_names_and_addresses() {
                 false,
                 true
             ),
+            // (No lookup knows them: listed all the same, TASK-1350.)
+            (d.to_string(), String::new(), String::new(), false, false),
         ]
     );
     // One short profile request for the work members, with the middle
@@ -742,8 +745,9 @@ async fn a_chats_members_get_their_names_and_addresses() {
     let graph = server.requests_to("https://graph.microsoft.com/");
     assert_eq!(graph.len(), 1);
     assert_eq!(
-        graph[0].query("$select").as_deref(),
-        Some("displayName,mail,userPrincipalName")
+        graph[0].json()["requests"],
+        json!([{"id": "0", "method": "GET",
+            "url": format!("/users/{b_oid}?$select=displayName,mail,userPrincipalName")}])
     );
     assert_eq!(graph[0].header("authorization"), Some("Bearer test-graph"));
 
@@ -754,23 +758,251 @@ async fn a_chats_members_get_their_names_and_addresses() {
     assert!(format!("{e:#}").contains("HTTP 404"), "{e:#}");
 }
 
+/// Graph answering a `$batch` of `GET /users/{oid}` with these users ((oid,
+/// record)); it has no other.
+fn mock_graph_people(server: &MockServer, people: Vec<(&'static str, serde_json::Value)>) {
+    server.on("POST", GRAPH_BATCH, move |req| {
+        let body = req.json();
+        let answers: Vec<serde_json::Value> = body["requests"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                let url = r["url"].as_str().unwrap_or_default();
+                match people.iter().find(|(oid, _)| url.contains(oid)) {
+                    Some((_, user)) => json!({"id": r["id"], "status": 200, "body": user}),
+                    None => json!({"id": r["id"], "status": 404, "body": {"error": {}}}),
+                }
+            })
+            .collect();
+        Reply::json(200, json!({ "responses": answers }))
+    });
+}
+const GRAPH_BATCH: &str = "https://graph.microsoft.com/v1.0/$batch";
+
+/// The names of `thread`'s members, you left out: (MRI, name) in the roster's
+/// order.
+async fn names_of(client: &TeamsClient, thread: &str) -> Vec<(String, String)> {
+    let got = chat_members(client, thread).await.unwrap();
+    assert!(got.iter().any(|m| m.me), "you are always listed");
+    got.into_iter()
+        .filter(|m| !m.me)
+        .map(|m| (m.mri, m.name))
+        .collect()
+}
+
+/// The profile service refuses: everyone stays in the list (TASK-1350; they
+/// were left out, so a group chat showed only you). Those Graph names have
+/// their name, asked for together, and nobody is asked for again at once.
 #[tokio::test]
-async fn a_chats_members_still_list_when_profiles_fail() {
+async fn a_chats_members_all_list_when_profiles_are_refused() {
     let server = MockServer::start();
     let client = server.sign_in();
     mock_aad(&server, "test-mt");
-    let thread = "19:members-noprofile-net0531@thread.v2";
+    let thread = "19:members-refused1350@thread.v2";
+    let known = "13500000-0000-0000-0000-0000000000a1";
+    let others: Vec<String> = (0..24)
+        .map(|n| format!("8:orgid:13500000-0000-0000-0000-0000000001{n:02}"))
+        .collect();
+    let mut members = vec![
+        json!({"id": me_mri()}),
+        json!({"id": format!("8:orgid:{known}")}),
+    ];
+    members.extend(others.iter().map(|m| json!({"id": m})));
     server.json(
         "GET",
         &thread_url(thread),
         200,
-        json!({"members": [{"id": me_mri()}, {"id": "8:orgid:bogus"}]}),
+        json!({ "members": members }),
     );
     server.json("POST", SHORT_PROFILE, 503, json!({}));
+    mock_graph_people(&server, vec![(known, json!({"displayName": "Kay Known"}))]);
+
+    let got = names_of(&client, thread).await;
+    let mut want = vec![(format!("8:orgid:{known}"), "Kay Known".to_string())];
+    want.extend(others.iter().map(|m| (m.clone(), String::new())));
+    assert_eq!(got, want);
+    // 26 people, 20 to a request (one each before).
+    let graph = || server.requests_to("https://graph.microsoft.com/");
+    assert_eq!(graph().len(), 2);
+    // The chat opened again: its profiles are asked for again, and Graph for
+    // who it knew, not for the people it has no name for.
+    assert_eq!(names_of(&client, thread).await, want);
+    assert_eq!(server.requests_to(SHORT_PROFILE).len(), 2);
+    assert_eq!(graph().len(), 3);
+    let again = graph()[2].json()["requests"].to_string();
+    assert!(again.contains(known));
+    assert!(!again.contains("13500000-0000-0000-0000-0000000001"));
+}
+
+/// The answer names all but one: they are listed without a name, and with
+/// it once a later look finds them (TASK-1350).
+#[tokio::test]
+async fn a_member_missing_from_the_profiles_is_listed_and_named_later() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let thread = "19:members-one-missing1350@thread.v2";
+    let ann = "8:orgid:13500000-0000-0000-0000-0000000000b1";
+    let lost = "8:orgid:13500000-0000-0000-0000-0000000000b2";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": lost}, {"id": ann}]}),
+    );
+    let person = |mri: &str, name: &str| json!({"mri": mri, "displayName": name});
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![person(&me_mri(), "Test User"), person(ann, "Ann Alpha")],
+    );
+    mock_graph_people(&server, vec![]);
+    let row = |mri: &str, name: &str| (mri.to_string(), name.to_string());
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(lost, ""), row(ann, "Ann Alpha")]
+    );
+    // The profile service knows them now.
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![
+            person(&me_mri(), "Test User"),
+            person(ann, "Ann Alpha"),
+            person(lost, "Lou Lost"),
+        ],
+    );
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(lost, "Lou Lost"), row(ann, "Ann Alpha")]
+    );
+    // And they keep it when the next look fails.
+    server.json("POST", SHORT_PROFILE, 503, json!({}));
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(lost, "Lou Lost"), row(ann, "Ann Alpha")]
+    );
+}
+
+/// Someone on Teams free: listed without a name when their service refuses,
+/// and named when only the work users' service does (TASK-1350).
+#[tokio::test]
+async fn a_teams_free_member_lists_whichever_service_refuses() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let thread = "19:members-free1350@thread.v2";
+    let free = "8:live:.cid.1350c1";
+    let work = "8:orgid:13500000-0000-0000-0000-0000000000c2";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": free}, {"id": work}]}),
+    );
+    mock_graph_people(&server, vec![]);
+    let row = |mri: &str, name: &str| (mri.to_string(), name.to_string());
+    server.json("POST", TFL_PROFILES, 503, json!({}));
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![json!({"mri": work, "displayName": "Wes Work"})],
+    );
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(free, ""), row(work, "Wes Work")]
+    );
     let got = chat_members(&client, thread).await.unwrap();
-    // You are listed even with no name; nameless others are not.
-    assert_eq!(got.len(), 1);
-    assert!(got[0].me && got[0].name.is_empty());
+    assert!(got[1].external, "still marked as from outside");
+
+    let thread = "19:members-free-only1350@thread.v2";
+    let lost = "8:orgid:13500000-0000-0000-0000-0000000000c3";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": free}, {"id": lost}]}),
+    );
+    server.json("POST", SHORT_PROFILE, 503, json!({}));
+    server.json(
+        "POST",
+        TFL_PROFILES,
+        200,
+        json!({"resolvedUsers": [{"mri": free, "displayName": "Fred Free",
+            "emailsInfo": [{"address": "fred@example.test"}]}]}),
+    );
+    assert_eq!(
+        names_of(&client, thread).await,
+        [row(free, "Fred Free"), row(lost, "")]
+    );
+}
+
+/// A chat with a bot has the bot as its other member (TASK-1350: it was left
+/// out, so "You cannot send messages to this bot" never showed); a larger
+/// chat's people list has no bots, as in Teams.
+#[tokio::test]
+async fn a_bot_is_a_member_of_a_chat_of_two_only() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let bot = "28:13500000-0000-0000-0000-0000000000e1";
+    let ann = "8:orgid:13500000-0000-0000-0000-0000000000e2";
+    let thread = "19:members-bot1350@unq.gbl.spaces";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": bot}]}),
+    );
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![
+            json!({"mri": me_mri(), "displayName": "Test User"}),
+            json!({"mri": ann, "displayName": "Ann Alpha"}),
+        ],
+    );
+    let row = |mri: &str, name: &str| (mri.to_string(), name.to_string());
+    assert_eq!(names_of(&client, thread).await, [row(bot, "")]);
+    // (Nobody looks a bot's name up as a person's.)
+    assert!(
+        server
+            .requests_to("https://graph.microsoft.com/")
+            .is_empty()
+    );
+    let group = "19:members-bots1350@thread.v2";
+    server.json(
+        "GET",
+        &thread_url(group),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": bot}, {"id": ann}]}),
+    );
+    assert_eq!(names_of(&client, group).await, [row(ann, "Ann Alpha")]);
+}
+
+/// A name learnt elsewhere (a message of theirs) names a member no lookup
+/// does.
+#[tokio::test]
+async fn a_member_no_lookup_names_keeps_the_name_already_known() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let thread = "19:members-known1350@thread.v2";
+    let left = "8:orgid:13500000-0000-0000-0000-0000000000d1";
+    super::super::messages::remember_name(left, "Lee Left");
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": left}]}),
+    );
+    mock_short_profiles(&server, SHORT_PROFILE, vec![]);
+    mock_graph_people(&server, vec![]);
+    assert_eq!(
+        names_of(&client, thread).await,
+        [(left.to_string(), "Lee Left".to_string())]
+    );
 }
 
 #[tokio::test]
@@ -1347,17 +1579,13 @@ async fn a_bots_chat_is_found_either_way_round() {
     // TASK-0893: once the chat list was read, it says which chat exists: the
     // listed one's thread alone is read (for the block), and a bot with no
     // listed chat reads nothing.
-    let listed_chat = |id: &str| ChatInfo {
-        id: id.into(),
-        ..Default::default()
-    };
     server.json(
         "GET",
         &thread_url(&second),
         200,
         json!({"id": second, "properties": {"messagingdisabled": "true"}}),
     );
-    note_listed(&client, Some(&[listed_chat(&second)]));
+    note_listed(&client, Some([(second.clone(), false)].into()));
     let before = server.requests().len();
     assert_eq!(bot_chat(&client, bot).await, Some((second.clone(), true)));
     let sent: Vec<String> = server.requests()[before..]
@@ -2829,4 +3057,114 @@ async fn a_quick_message_throttled_or_without_a_network_is_an_error() {
         .await
         .unwrap_err();
     assert!(!format!("{e:#}").contains("HTTP "), "{e:#}");
+}
+
+/// Where a chat is read to (read_marks, TASK-1402), through the chat list, a
+/// read, a refused read and "Mark as unread", as the service is asked for
+/// them.
+#[tokio::test]
+async fn the_chat_list_and_the_writes_say_what_is_read() {
+    use crate::api::{messages::mark_read, msgactions::mark_unread, read_marks::to_write};
+    const SVC: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations";
+    let _turn = chat_list_turn().await;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let row = |id: &str, horizon: &str, bookmark: &str| {
+        json!({ "id": id, "threadProperties": { "topic": "Plan" },
+            "properties": { "consumptionhorizon": horizon, "consumptionHorizonBookmark": bookmark },
+            "lastMessage": { "id": "100", "messagetype": "Text", "content": "x",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:someone" } })
+    };
+    let list = json!({ "conversations": [
+        row("19:rm-read@thread.v2", "100;5000;c100", ""),
+        row("19:rm-behind@thread.v2", "99;5000;c99", ""),
+        row("19:rm-marked@thread.v2", "100;5000;c100", "99;6000;c100"),
+    ]});
+    server.json("GET", &format!("{SVC}?view=mychats"), 200, list);
+    let asked = |chat: &str| to_write(chat, &("100".to_string(), "c100".to_string()), true);
+    assert!(asked("19:rm-read@thread.v2").is_some(), "before the list");
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(asked("19:rm-read@thread.v2"), None);
+    assert!(asked("19:rm-behind@thread.v2").is_some());
+    assert!(asked("19:rm-marked@thread.v2").is_some());
+
+    let status = std::sync::Arc::new(std::sync::atomic::AtomicU16::new(200));
+    let answer = status.clone();
+    server.on("PUT", SVC, move |_| {
+        Reply::json(answer.load(std::sync::atomic::Ordering::SeqCst), json!({}))
+    });
+    for chat in ["19:rm-behind@thread.v2", "19:rm-marked@thread.v2"] {
+        mark_read(&client, chat, "100", "c100").await.unwrap();
+        assert_eq!(asked(chat), None, "{chat}");
+    }
+    mark_unread(&client, "19:rm-read@thread.v2", 100, "c100", 7000)
+        .await
+        .unwrap();
+    assert!(asked("19:rm-read@thread.v2").is_some());
+    status.store(400, std::sync::atomic::Ordering::SeqCst);
+    mark_read(&client, "19:rm-behind@thread.v2", "100", "c100")
+        .await
+        .unwrap_err();
+    assert!(asked("19:rm-behind@thread.v2").is_some());
+    mark_unread(&client, "19:rm-marked@thread.v2", 100, "c100", 7000)
+        .await
+        .unwrap_err();
+    assert!(asked("19:rm-marked@thread.v2").is_some());
+}
+
+/// Two accounts of one run with a chat in common: the second one's "Last
+/// read" line is where its own chat list says, not where the first one had
+/// read to. A chat it hasn't listed has none yet.
+#[tokio::test]
+async fn the_last_read_line_starts_fresh_after_a_sign_out() {
+    use crate::api::messages::{known_read_position, opening_read_position};
+    use crate::auth::oauth::{forget_account_caches, sign_out_on_this_thread};
+    const SVC: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations";
+    const SHARED: &str = "19:lr-shared@thread.v2";
+    const FIRSTS: &str = "19:lr-first@thread.v2";
+    let _turn = chat_list_turn().await;
+    let server = MockServer::start();
+    let list = |rows: &[(&str, &str)]| {
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(id, horizon)| {
+                json!({ "id": id, "threadProperties": { "topic": "Plan" },
+                    "properties": { "consumptionhorizon": horizon },
+                    "lastMessage": { "id": "300", "messagetype": "Text", "content": "x",
+                        "from": "https://x/v1/users/ME/contacts/8:orgid:someone" } })
+            })
+            .collect();
+        Reply::json(200, json!({ "conversations": rows }))
+    };
+    server.sequence(
+        "GET",
+        &format!("{SVC}?view=mychats"),
+        vec![
+            list(&[(SHARED, "300;5000;c300"), (FIRSTS, "300;5000;c300")]),
+            list(&[(SHARED, "100;5000;c100")]),
+        ],
+    );
+    let first = server.sign_in();
+    list_chats_data(&first, 30).await.unwrap();
+    assert_eq!(known_read_position(SHARED), Some(300));
+    assert_eq!(known_read_position(FIRSTS), Some(300));
+
+    sign_out_on_this_thread();
+    forget_account_caches();
+    assert_eq!(known_read_position(SHARED), None);
+
+    let mut config = crate::test_support::signed_in_config();
+    config.set_identity(crate::identity::AccountIdentity::work(
+        "00000000-0000-0000-0000-0000000000b2",
+        config.tenant_id.clone(),
+        Some("Second User".into()),
+        Some("second.user@example.test".into()),
+    ));
+    let second = server.sign_in_with(config);
+    list_chats_data(&second, 30).await.unwrap();
+    assert_eq!(known_read_position(SHARED), Some(100));
+    assert_eq!(known_read_position(FIRSTS), None);
+    // (Read on to 200 elsewhere since: the line stays after 100.)
+    let opens_at = opening_read_position(Some(200), known_read_position(SHARED));
+    assert_eq!(opens_at, Some(100));
 }

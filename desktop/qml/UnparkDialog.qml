@@ -27,7 +27,7 @@ Popup {
     function start() { field.text = ""; open(); Qt.callLater(() => field.forceActiveFocus()) }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 360; padding: 24
+    modal: true; focus: true; width: 360; padding: 24
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
     contentItem: Column {
@@ -69,7 +69,7 @@ Popup {
                 Text {
                     id: lbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.label
                     font.family: dlg.th.font; font.pixelSize: dlg.th.base; font.weight: Font.DemiBold
-                    color: btn.primary ? "white" : dlg.th.text
+                    color: dlg.th.onFill(btn, btn.primary ? "white" : dlg.th.text)
                 }
                 HoverHandler { id: bh; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: btn.enabled; onTapped: btn.go() }

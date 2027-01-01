@@ -10,10 +10,9 @@
 // (TASK-0492). So build.rs builds this as a plugin of its own,
 // libost-websso.so, which the packages install in their private library
 // folder (lib/ost-desktop beside bin). src/webengine.cpp loads it by path
-// only once the broker has answered with a cookie (src/web_sso.rs), by
-// which time Qt WebEngine is loaded and the plugin's Qt libraries resolve
-// to the ones already in the process. Without the broker it is never
-// loaded.
+// only once there is a cookie to set (src/web_sso.rs): the broker's, or
+// SharePoint's for OST's own token (src/sp_session.rs, issue #402).
+// Without either it is never loaded.
 //
 // The broker's PRT SSO cookie (x-ms-RefreshTokenCredential, as Microsoft's
 // acquirePrtSsoCookie names it) is a credential, so it must reach
@@ -67,6 +66,14 @@ constexpr int afterUseMs = 3000;
 // (ost_websso_plugin_take_used): it fetches the next one at once, so the
 // next sign-in has one too (Codex). Read from the refresher's thread.
 std::atomic<int> used {0};
+
+// SharePoint's cookies now, each with its site (UI thread only).
+struct SiteCookie
+{
+    QNetworkCookie cookie;
+    QUrl site;
+};
+QList<SiteCookie> siteCookies;
 
 // The credential's one destination, exactly.
 bool signInHost(const QUrl &url)
@@ -186,6 +193,8 @@ OST_WEBSSO_EXPORT bool ost_websso_plugin_attach(QObject *profile) noexcept
         p->setUrlRequestInterceptor(watch);
         // (Its cookie policy was set as OST held it, before any page
         // loaded: ost_websso_hold, src/webengine.cpp.)
+        for (const SiteCookie &c : std::as_const(siteCookies))
+            p->cookieStore()->setCookie(c.cookie, c.site);
     }
     apply(p, QByteArray());
     return true;
@@ -222,4 +231,49 @@ OST_WEBSSO_EXPORT void ost_websso_plugin_set(const char *name, const char *value
 OST_WEBSSO_EXPORT int ost_websso_plugin_take_used() noexcept
 {
     return used.exchange(0);
+}
+
+// SharePoint's sign-in for a session that has no Microsoft web session
+// (issue #402; src/sp_session.rs): the SPOIDCRL cookie that SharePoint's
+// NativeClient/Authenticate gave for OST's own token, kept for
+// https://`host` in every profile, those attached later too. As SharePoint
+// sets it: host-only, Secure, SameSite=None, for the session. Only that
+// cookie, and only for a <name>.sharepoint.com host. False when it isn't
+// one, or no profile has it yet.
+OST_WEBSSO_EXPORT bool ost_websso_plugin_set_site(const char *name, const char *value, const char *host,
+                                                  const char *path, bool httpOnly) noexcept
+{
+    const QByteArray n(name ? name : "");
+    const QByteArray v(value ? value : "");
+    const QString h = QString::fromUtf8(host ? host : "").toLower();
+    const QString at = QString::fromUtf8(path ? path : "");
+    if (n != "SPOIDCRL" || !cookieSafe(v) || v.contains('"') || v.contains('\\') || !at.startsWith(u'/')
+        || !h.endsWith(QLatin1String(".sharepoint.com")) || h.startsWith(u'.') || h.count(u'.') != 2)
+        return false;
+    QUrl site;
+    site.setScheme(QStringLiteral("https"));
+    site.setHost(h);
+    if (!site.isValid() || site.host() != h)
+        return false;
+    QNetworkCookie cookie(n, v);
+    cookie.setPath(at);
+    cookie.setSecure(true);
+    cookie.setHttpOnly(httpOnly);
+    cookie.setSameSitePolicy(QNetworkCookie::SameSite::None);
+    profiles.removeAll(QPointer<QQuickWebEngineProfile>());
+    siteCookies.removeIf([&site, &at](const SiteCookie &c) { return c.site == site && c.cookie.path() == at; });
+    siteCookies.append({cookie, site});
+    for (const QPointer<QQuickWebEngineProfile> &p : std::as_const(profiles))
+        p->cookieStore()->setCookie(cookie, site);
+    return !profiles.isEmpty();
+}
+
+// SharePoint's cookies out of every profile, and none for a later one.
+OST_WEBSSO_EXPORT void ost_websso_plugin_clear_sites() noexcept
+{
+    profiles.removeAll(QPointer<QQuickWebEngineProfile>());
+    for (const SiteCookie &c : std::as_const(siteCookies))
+        for (const QPointer<QQuickWebEngineProfile> &p : std::as_const(profiles))
+            p->cookieStore()->deleteCookie(c.cookie, c.site);
+    siteCookies.clear();
 }

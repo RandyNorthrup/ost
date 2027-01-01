@@ -149,10 +149,10 @@ pub fn srtp(data: &[u8]) {
         return;
     };
     let (a, b) = srtp_keys();
-    let mut rx = SrtpStreams::new(&b, &a).expect("keys");
+    let mut rx = SrtpStreams::new(b, a).expect("keys");
     let rtcp = mode & 2 != 0;
     if mode & 1 == 0 {
-        let mut ctx = create_context(&b, &a).expect("keys");
+        let mut ctx = create_context(b, a).expect("keys");
         for p in packets(rest) {
             if rtcp {
                 let _ = rx.unprotect_rtcp(p);
@@ -182,7 +182,7 @@ pub fn srtp(data: &[u8]) {
         };
         let tx = senders
             .entry(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
-            .or_insert_with(|| SrtpStreams::new(&a, &b).expect("keys"));
+            .or_insert_with(|| SrtpStreams::new(a, b).expect("keys"));
         let sealed = if rtcp {
             tx.protect_rtcp(p)
         } else {
@@ -320,21 +320,35 @@ pub fn rtcp(data: &[u8]) {
 
 /// REMB and receiver reports from the peer (RTCP), and the send-side
 /// estimator they bound. The first byte is the call's shape: bit 0 with
-/// transport-wide feedback, bit 1 with REMB negotiated. Whatever arrives,
-/// a REMB round-trips within its precision and the estimate is 0 or
-/// within the estimator's bounds.
+/// transport-wide feedback, bit 1 with REMB negotiated, bits 2 to 7 how
+/// much media we send all along (pairs of packets between two of the
+/// peer's; 0: only the first 20). Whatever arrives, a REMB round-trips
+/// within its precision and the estimate stays within the estimator's
+/// bounds.
 pub fn remb(data: &[u8]) {
+    let _ = remb_held(data);
+}
+
+/// [`remb`]'s body: whether a REMB held (`SendSide::remb_holds`) after any
+/// of the input's packets. The replay checks that a seed gets there.
+pub fn remb_held(data: &[u8]) -> bool {
     use calling::{remb, rtp, send_bwe};
+    /// Between two of the peer's packets.
+    const STEP: Duration = Duration::from_millis(300);
     let Some((&shape, rest)) = data.split_first() else {
-        return;
+        return false;
     };
+    let media = u16::from(shape >> 2) * 2;
     let mut side = send_bwe::SendSide::with((shape & 1 != 0).then_some(3), Some(1), shape & 2 != 0);
     let start = Instant::now();
     for seq in 0..20u16 {
         let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 100]);
         side.stamp(&mut p, start + Duration::from_millis(u64::from(seq) * 5));
     }
-    for (i, p) in packets(rest).into_iter().enumerate() {
+    let mut held = false;
+    let mut at = start + Duration::from_millis(200);
+    let mut seq = 20u16;
+    for p in packets(rest) {
         for r in remb::parse(p) {
             let again = remb::parse(&remb::build(r.sender_ssrc, r.bitrate_bps, &r.ssrcs));
             assert_eq!(again.len(), 1);
@@ -344,11 +358,18 @@ pub fn remb(data: &[u8]) {
         for (_, loss) in remb::report_losses(p) {
             assert!((0.0..=1.0).contains(&loss));
         }
-        let at = start + Duration::from_millis(200 + i as u64 * 300);
         let _ = side.on_rtcp(p, at);
         let bps = side.bps();
         assert!((80_000..=4_000_000).contains(&bps), "{bps}");
+        held |= side.remb_holds(at);
+        for k in 0..media {
+            let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 1200]);
+            side.stamp(&mut p, at + STEP * u32::from(k) / u32::from(media));
+            seq = seq.wrapping_add(1);
+        }
+        at += STEP;
     }
+    held
 }
 
 /// The absolute send time extension: read from RTP of the peer (the first
@@ -539,10 +560,39 @@ pub fn trouter_frame(data: &[u8]) {
 /// output again changes nothing.
 fn check_safe_html(out: &str, policy: &teams_cli::html_safe::Policy) {
     const ATTRS: [&str; 33] = [
-        "href", "src", "style", "class", "id", "name", "title", "alt", "dir", "lang", "align",
-        "valign", "width", "height", "border", "cellpadding", "cellspacing", "colspan", "rowspan",
-        "span", "start", "value", "type", "color", "bgcolor", "face", "size", "nowrap", "target",
-        "rel", "itemtype", "itemid", "data-",
+        "href",
+        "src",
+        "style",
+        "class",
+        "id",
+        "name",
+        "title",
+        "alt",
+        "dir",
+        "lang",
+        "align",
+        "valign",
+        "width",
+        "height",
+        "border",
+        "cellpadding",
+        "cellspacing",
+        "colspan",
+        "rowspan",
+        "span",
+        "start",
+        "value",
+        "type",
+        "color",
+        "bgcolor",
+        "face",
+        "size",
+        "nowrap",
+        "target",
+        "rel",
+        "itemtype",
+        "itemid",
+        "data-",
     ];
     let mut open: Vec<String> = Vec::new();
     for (i, chunk) in out.split('<').enumerate() {
@@ -550,25 +600,42 @@ fn check_safe_html(out: &str, policy: &teams_cli::html_safe::Policy) {
             assert!(!chunk.contains('>'), "stray > in {out:?}");
             continue;
         }
-        let (tag, after) = chunk.split_once('>').unwrap_or_else(|| panic!("unclosed tag in {out:?}"));
+        let (tag, after) = chunk
+            .split_once('>')
+            .unwrap_or_else(|| panic!("unclosed tag in {out:?}"));
         assert!(!after.contains('>'), "stray > in {out:?}");
         if let Some(name) = tag.strip_prefix('/') {
             assert_eq!(open.pop().as_deref(), Some(name), "unbalanced {out:?}");
             continue;
         }
-        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        assert!(policy.tags().contains(&name.as_str()), "tag {name:?} in {out:?}");
+        let name: String = tag
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        assert!(
+            policy.tags().contains(&name.as_str()),
+            "tag {name:?} in {out:?}"
+        );
         let mut rest = &tag[name.len()..];
         while !rest.is_empty() {
-            let r = rest.strip_prefix(' ').unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
-            let (attr, r) = r.split_once("=\"").unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
-            let (value, r) = r.split_once('"').unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let r = rest
+                .strip_prefix(' ')
+                .unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let (attr, r) = r
+                .split_once("=\"")
+                .unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let (value, r) = r
+                .split_once('"')
+                .unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
             assert!(
                 ATTRS.contains(&attr) || attr.starts_with("data-"),
                 "attribute {attr:?} in {tag:?}"
             );
             match attr {
-                "href" => assert!(teams_cli::html_safe::link_ok(&value.replace("&amp;", "&")), "href {value:?}"),
+                "href" => assert!(
+                    teams_cli::html_safe::link_ok(&value.replace("&amp;", "&")),
+                    "href {value:?}"
+                ),
                 "src" => assert!(
                     name == "img"
                         && ["png", "jpeg", "jpg", "gif", "webp", "bmp"]
@@ -646,6 +713,8 @@ pub fn chat_message(data: &[u8]) {
     };
     let _ = api::messages::message_view(&v, "8:orgid:me", "Me");
     let _ = api::messages::message_view(&v, "", "");
+    let content = v["content"].as_str().unwrap_or_default();
+    let _ = api::preview_text::preview_text(content);
 }
 
 /// Adaptive Cards and other cards from bots and apps: a message's cards

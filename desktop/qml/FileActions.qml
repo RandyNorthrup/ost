@@ -463,7 +463,7 @@ Item {
         Rectangle {
             visible: toast.progress >= 0
             anchors.bottom: parent.bottom; x: 4; width: parent.width - 8; height: 2
-            color: toast.th.hc("#F0F0F0", "#FFFFFF")
+            color: toast.th.hc("#F0F0F0", "#000000")
             Rectangle { width: parent.width * Math.max(0, toast.progress); height: 2; color: toast.th.hc("#FFFFFF", "#1AEBFF") }
             Accessible.role: Accessible.ProgressBar
             Accessible.name: toast.title
@@ -635,7 +635,7 @@ Item {
                                     visible: vrow.hot
                                     x: 63; y: 9; width: 28; height: 28; radius: 2
                                     color: vmh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill(vmore, root.th.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
+                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill([vmore, vrow], root.th.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
                                     HoverHandler { id: vmh; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: vmenu.open() }
                                     Accessible.role: Accessible.Button
@@ -1501,7 +1501,7 @@ Item {
         height: Math.min(720, Overlay.overlay ? Overlay.overlay.height - 32 : 720)
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: root.th.dialogScrim }
-        background: Rectangle { color: root.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4 }
+        background: Rectangle { color: root.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4; PopupStart {} }
         function openFor(it, move) {
             target = it; moving = move; place = "mine"; shown = null
             root.jobCount = 1 + root.others.length
@@ -2395,16 +2395,18 @@ Item {
         Accessible.name: label
         // Pin to Quick access: 24 px at the row's right (16 px glyph),
         // shown on hover, and always (solid) once pinned.
-        PinButton { visible: !!pr.lib && !pr.folded && (prh.hovered || pr.lib.pinned); x: 160; anchors.verticalCenter: parent.verticalCenter; lib: pr.lib }
+        PinButton { under: pr; visible: !!pr.lib && !pr.folded && (prh.hovered || pr.lib.pinned); x: 160; anchors.verticalCenter: parent.verticalCenter; lib: pr.lib }
     }
 
     component PinButton: Rectangle {
         id: pb
         property var lib: null
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         width: 24; height: 24; radius: 4
         color: pbh.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
         readonly property bool pinned: !!lib && lib.pinned
-        FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(pb, root.ink) }
+        FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill([pb, pb.under], root.ink) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.pinLibrary(pb.lib, !pb.pinned) }
         ToolTip.visible: pbh.hovered; ToolTip.delay: 300

@@ -185,6 +185,81 @@ fn the_post_trial_buttons_are_on_unless_turned_off() {
     assert_eq!(buttons("ENABLED", odd), (true, true, own));
 }
 
+/// A trial with five days to go: the licence says which reply has it, ECS
+/// that the title bar shows it, and the end is marked on the device.
+///
+/// The settings ECS answers stay loaded for the other tests of this
+/// process, so they are the premium ones alone, which only premium_view
+/// reads.
+#[tokio::test]
+async fn a_running_trial_is_shown_with_its_days_and_marked() {
+    let home = teams_cli::private_fs::test_home::TestHome::new("premium");
+    let server = MockServer::start();
+    server.mint_tokens();
+    let mut config = teams_cli::test_support::signed_in_config();
+    config.set_license_details(json!({
+        "isTPManagement": true,
+        "isTeamsPremiumSelfAssigned": true,
+    }));
+    let client = server.sign_in_with(config);
+    const LFTS: &str = "https://teams.microsoft.com/api/authsvc/v1.0/lfts/TeamsPremium";
+    server.json(
+        "GET",
+        &format!("{LFTS}/policies/selfserve"),
+        200,
+        json!({"PolicyValue": 0}),
+    );
+    server.json(
+        "GET",
+        "https://config.teams.microsoft.com/",
+        200,
+        json!({"TeamsNorthstar": {"premium": {
+            "enableTeamsPremiumGlobalEntry": true,
+            "premiumTitleBarConfig": {"promoDurationInDays": 14},
+            "teamsPremiumCenterSelfPurchaseLink": "https://signup.example/buy",
+        }}}),
+    );
+    api::ecs::load(&client, &home.path().join("ecs"))
+        .await
+        .unwrap();
+    let http = teams_cli::auth::token_hosts::http_client();
+    // (Asked again when the day changed meanwhile.)
+    let (end, v, user, marks) = loop {
+        let today = jiff::ZonedDateTime::now().date();
+        let end = format!("{}T12:00:00", today + jiff::Span::new().days(5));
+        server.json(
+            "GET",
+            &format!("{LFTS}/entity"),
+            200,
+            json!({"lowFrictionEntityDetails": {"state": 1, "endDate": end}}),
+        );
+        let (v, user, marks) = premium_view(&http).await;
+        if jiff::ZonedDateTime::now().date() == today {
+            break (end, v, user, marks);
+        }
+    };
+    assert_eq!(v["pill"], "days", "{v}");
+    assert_eq!(v["daysLeft"], 5);
+    assert_eq!(v["menu"], "benefits");
+    assert_eq!(v["mode"], "trial");
+    assert_eq!(v["policy"], "ENABLED");
+    assert_eq!(v["endDate"], end);
+    assert_eq!(v["selfPurchaseLink"], "https://signup.example/buy");
+    assert_eq!(v.get("error"), None);
+    assert_eq!(user, teams_cli::test_support::ME_OID);
+    let marked = api::premium::EntryMarks {
+        trial_end: Some(end),
+        ..Default::default()
+    };
+    assert_eq!(marks, marked);
+    assert!(
+        server
+            .requests_to(&format!("{LFTS}/eligibility"))
+            .is_empty(),
+        "a trial's licence: read from the trial itself"
+    );
+}
+
 /// Nothing Microsoft's service answers (no token to ask with): no
 /// Premium in the title bar or the menu, the error for the dialog, and
 /// the device's marks as they were.
@@ -210,4 +285,20 @@ async fn premium_shows_nothing_when_the_service_cant_be_asked() {
             .requests_to("https://teams.microsoft.com/api/authsvc/v1.0/lfts/")
             .is_empty()
     );
+}
+
+/// Nobody is signed in: no licence to read, so no Premium anywhere, and
+/// nothing is asked of any service.
+#[tokio::test]
+async fn premium_shows_nothing_with_nobody_signed_in() {
+    let server = MockServer::start();
+    server.sign_in_with(Default::default());
+    let http = teams_cli::auth::token_hosts::http_client();
+    let (v, user, marks) = premium_view(&http).await;
+    assert_eq!(v["mode"], "none");
+    assert!(v["error"].as_str().is_some_and(|e| !e.is_empty()), "{v}");
+    assert!(v.get("pill").is_none() && v.get("menu").is_none(), "{v}");
+    assert_eq!(user, "");
+    assert_eq!(marks, premium_marks(""));
+    assert!(server.requests().is_empty());
 }

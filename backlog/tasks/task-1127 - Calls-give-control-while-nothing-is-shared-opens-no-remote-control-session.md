@@ -1,11 +1,11 @@
 ---
 id: TASK-1127
 title: 'Calls: give control while nothing is shared opens no remote-control session'
-status: In Progress
+status: Done
 assignee:
   - '@calls'
 created_date: '2026-12-25T00:06:00Z'
-updated_date: '2026-12-26T12:35:00Z'
+updated_date: '2026-12-27T19:07:00Z'
 labels:
   - calls
   - bug
@@ -23,9 +23,9 @@ Seen in the dry run of 2026-12-24 (test accounts, linuxlt): after hold, resume, 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 presenting.kind is cleared when OST's share ends, however it ends (stop, hold, call end)
+- [x] #1 presenting.kind is cleared when OST's share ends, however it ends (stop, hold, call end)
 - [x] #2 A give control while nothing is shared starts no injector and opens no portal session
-- [ ] #3 After a share ends and a new one starts, the next give starts a fresh injector whose area is the new share's
+- [x] #3 After a share ends and a new one starts, the next give starts a fresh injector whose area is the new share's
 - [x] #4 A test: after stop_sharing, the controller acked before no longer passes takes_input_from
 - [x] #5 A test: give, or a late ACK, while nothing is shared grants nothing and takes no input
 <!-- AC:END -->
@@ -53,4 +53,14 @@ Still open:
 - #1: the kind is cleared on a stop (stop_sharing, tested) and at the call's end (backend_calling, the TASK-1127 line), but no test covers the call's end or a hold.
 - #3: a new share stops an earlier remote-control session (presenting.rs), with no test yet.
 Both need a test (and a drill) before their tick.
+
+2026-12-27 (39eea6370, on main with #1159; CI run 52131463812 green at #1159's head ab984e8c4, merged 2026-12-27 19:02 UTC; each test was red with its part of the code broken, as #1159's text says), presenting_logic_tests.rs:
+- #1: every_way_a_share_ends_forgets_what_was_shared. A stop, our hold, their hold, a waiting call taken, a call parked, transferred or gone, and a capture that ends by itself each turn the sharing state off, which runs stop_sharing; the call's end clears the kind itself. The test reads these paths in the source; no call runs in it.
+- #3: a_new_shares_give_starts_a_session_of_its_own. The next give after a new share starts another session, for the source shared then; its area is worked out as it starts (read in the source).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+What was shared is forgotten however a share ends, so a give control while nothing is shared does nothing, and after a new share the next give starts a session of its own for that share (#1002, tests in #1159).
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -73,9 +73,8 @@ Item {
 
     Component { id: spyComponent; SignalSpy {} }
 
-    TestCase {
+    NestedTapCase {
         name: "SearchSuggestClickThrough"
-        when: windowShown
 
         function init() {
             root.width = 1280
@@ -727,12 +726,7 @@ Item {
 
             // The same with a finger.
             flick.contentY = 0
-            const tx = fr.x + fr.w / 2, ty = fr.y + fr.h - 40
-            const te = touchEvent(root)
-            te.press(0, root, tx, ty).commit()
-            for (let dy = 10; dy <= 160; dy += 10)
-                te.move(0, root, tx, ty - dy).commit()
-            te.release(0, root, tx, ty - 160).commit()
+            fingerDrag(root, fr.x + fr.w / 2, fr.y + fr.h - 40, -160)
             verify(flick.contentY > 20, "a finger scrolled the suggestions list: " + flick.contentY)
             compare(openedFileUrls(), [], "a finger's drag opened neither a suggestion nor a card")
         }

@@ -146,7 +146,7 @@ pub async fn file(
     if uuid::Uuid::parse_str(call).is_err() {
         bail!("Not a call");
     }
-    let zone = super::search::windows_zone(&super::find::local_timezone());
+    let zone = super::events_tz::windows_id_or_utc(&super::find::local_timezone());
     let url = format!(
         "{BASE}/file?threadId={thread}&callId={call}&organizerObjectId={organizer}&timeZoneId={}&locale=en",
         url::form_urlencoded::byte_serialize(zone.as_bytes())

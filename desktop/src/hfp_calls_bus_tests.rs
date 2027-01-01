@@ -257,3 +257,58 @@ async fn an_active_call_cant_be_answered_again() {
     );
     assert!(why.contains("the call isn't ringing"), "{why}");
 }
+
+/// The message bus restarted during a call: OST's modem and the call are on
+/// the new bus, and OST has ModemManager's name there again.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon (the Coverage job installs it)"
+)]
+async fn a_call_is_there_again_after_the_message_bus_was_restarted() {
+    let mut private = crate::message_bus::fixture_tests::Bus::start().await;
+    let mut bus = Bus::open(BusKind::Session, private.connect())
+        .await
+        .unwrap();
+    bus.acquire().await;
+    assert!(bus.owned, "ModemManager's name");
+    let path = OwnedObjectPath::try_from(CALL).unwrap();
+    let active = Call {
+        state: mm::CALL_STATE_ACTIVE,
+        reason: mm::REASON_ACCEPTED,
+        direction: mm::CALL_DIRECTION_INCOMING,
+        number: "OST Test 2".into(),
+        on_action: Arc::new(|_| {}),
+    };
+    bus.add_call(&path, active.clone()).await.unwrap();
+    let current = Some((path, active));
+
+    private.stop();
+    tokio::time::timeout(Duration::from_secs(20), bus.conn.closed())
+        .await
+        .expect("the loss is noticed");
+    assert!(
+        bus.again(current.as_ref()).await.is_err(),
+        "no bus to be on"
+    );
+    private.start_again().await;
+    bus.again(current.as_ref()).await.expect("the new bus");
+    assert!(!bus.conn.is_closed());
+    bus.acquire().await;
+    assert!(bus.owned, "ModemManager's name on the new bus");
+    let client = private.connect()().await.unwrap();
+    let state = client
+        .call_method(
+            Some(mm::SERVICE),
+            CALL,
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.freedesktop.ModemManager1.Call", "State"),
+        )
+        .await
+        .expect("the call on the new bus")
+        .body()
+        .deserialize::<OwnedVariant>()
+        .unwrap();
+    assert_eq!(i32::try_from(state).unwrap(), mm::CALL_STATE_ACTIVE);
+}

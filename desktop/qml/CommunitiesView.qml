@@ -6,6 +6,7 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls
 import QtMultimedia
+import "key_press.mjs" as KeyPress
 
 // Teams for personal use's Communities app while Communities is being
 // retired (ECS communities.enableCommunitiesDeprecationBanner and
@@ -19,6 +20,10 @@ import QtMultimedia
 // community is no longer possible: Create your own and the templates open
 // Teams' "Create a group chat" dialog (Learn more, Create), whose Create
 // starts a new group chat, as Start chat does.
+// By keyboard (TASK-0857): the banner's link and buttons, Create your own and
+// the dialog's buttons are a Tab stop each, the templates one, Left and Right
+// along them. The banner dismissed, the keyboard goes on to Create your own;
+// the dialog closed, back to what opened it.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -26,10 +31,18 @@ Rectangle {
     color: root.th.pick("#F5F2FA", "#1F1F1F", "#000000")
     signal startGroupChat()
     signal learnMore()
-    readonly property string cdn: "https://tflteams.public.onecdn.static.microsoft/evergreen-assets/"
+    /// (Not read only: a test points it nowhere, so as to ask no server.)
+    property string cdn: "https://tflteams.public.onecdn.static.microsoft/evergreen-assets/"
     property bool bannerShown: true
     function stateForTest() { return { banner: bannerShown, dialog: createDialog.opened } }
     function openCreateForTest() { createDialog.open() }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
 
     // ---- the retirement banner (Teams' info MessageBar, 36 tall) ----
     Rectangle {
@@ -49,6 +62,12 @@ Rectangle {
                 color: root.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.learnMore() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.learnMore() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.learnMore() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.learnMore() }
+                FocusOutline { anchors.margins: -2 }
+                Accessible.onPressAction: root.learnMore()
                 Accessible.role: Accessible.Link
                 Accessible.name: qsTr("Learn more about Communities retirement")
             }
@@ -62,6 +81,12 @@ Rectangle {
             Text { id: startText; anchors.centerIn: parent; text: qsTr("Start chat"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(startChat, root.th.text) }
             HoverHandler { id: sch; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.startGroupChat() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.startGroupChat() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.startGroupChat() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.startGroupChat() }
+            FocusOutline {}
+            Accessible.onPressAction: root.startGroupChat()
             Accessible.role: Accessible.Button
             Accessible.name: startText.text
         }
@@ -72,7 +97,19 @@ Rectangle {
             color: dh.hovered ? root.th.rowHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(dismiss, root.th.text) }
             HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.bannerShown = false }
+            // (The banner goes with the keyboard on it: on to what follows.)
+            function press() {
+                const keys = activeFocus
+                root.bannerShown = false
+                if (keys) createOwn.forceActiveFocus(Qt.TabFocusReason)
+            }
+            TapHandler { onTapped: dismiss.press() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dismiss.press() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dismiss.press() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dismiss.press() }
+            FocusOutline {}
+            Accessible.onPressAction: dismiss.press()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Dismiss")
         }
@@ -118,15 +155,23 @@ Rectangle {
                 Text { id: createText; anchors.centerIn: parent; text: qsTr("Create your own"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(createOwn, "#FFFFFF") }
                 HoverHandler { id: coh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: createDialog.open() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) createDialog.openByKeys() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) createDialog.openByKeys() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) createDialog.openByKeys() }
+                FocusOutline {}
+                Accessible.onPressAction: createDialog.openByKeys()
                 Accessible.role: Accessible.Button
                 Accessible.name: createText.text
             }
             Item { width: 1; height: 48 }
             Text { text: qsTr("Create with a template"); font.family: root.th.font; font.pixelSize: 20; font.bold: true; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Item { width: 1; height: 16 }
-            Row {
+            RovingRow {
+                items: [templates]
                 spacing: 8
                 Repeater {
+                    id: templates
                     model: [{ key: "school", label: qsTr("School"), icon: "hat-graduation-20" },
                             { key: "business", label: qsTr("Business"), icon: "briefcase-20" },
                             { key: "life", label: qsTr("Life"), icon: "trophy-20" }]
@@ -146,6 +191,8 @@ Rectangle {
                         }
                         HoverHandler { id: th; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: createDialog.open() }
+                        FocusOutline { radius: tpl.radius }
+                        Accessible.onPressAction: createDialog.openByKeys()
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("template item %1 of 3 - %2").arg(index + 1).arg(modelData.label)
                     }
@@ -158,6 +205,7 @@ Rectangle {
     // (20/28 semibold), text, Learn more and Create; Close at the top end.
     Popup {
         id: createDialog
+        function openByKeys() { open(); closeBtn.forceActiveFocus(Qt.TabFocusReason) }
         parent: Overlay.overlay
         modal: true; focus: true
         anchors.centerIn: Overlay.overlay
@@ -172,6 +220,12 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.text) }
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: createDialog.close() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) createDialog.close() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) createDialog.close() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) createDialog.close() }
+            FocusOutline {}
+            Accessible.onPressAction: createDialog.close()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
@@ -204,6 +258,12 @@ Rectangle {
         Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(db, db.primary ? "#FFFFFF" : root.th.text) }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: db.picked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) db.picked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) db.picked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) db.picked() }
+        FocusOutline {}
+        Accessible.onPressAction: db.picked()
         Accessible.role: Accessible.Button
         Accessible.name: label
     }

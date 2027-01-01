@@ -11,6 +11,7 @@ import com.ost.desktop
 import "settings_rows.mjs" as SettingsRows
 import "settings_tabs.mjs" as SettingsTabs
 import "window_cards.mjs" as WindowCards
+import "key_press.mjs" as KeyPress
 
 // Settings (Ctrl+,), laid out as Teams desktop's (measured on winpc
 // 2026-11-10; the pane's width on testpc1 2026-12-11, TASK-0669):
@@ -239,16 +240,18 @@ Rectangle {
     }
     function findBoxForTest() { return find }
     function appPermsForTest() { return { n: (appPerms.data_.apps || []).length, names: (appPerms.data_.apps || []).map(a => a.name), loading: !!appPerms.data_.loading } }
-    function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? a.id : "" }
+    function openAppPermForTest(name) { const a = (appPerms.data_.apps || []).find(x => x.name === name); appPerms.open = a ? ({ [a.id]: true }) : ({}) }
     onPageChanged: {
         subPage = ""
         if (page === "accounts") otherAccounts = JSON.parse(Backends.core.otherAccountsJson())
-        if (page === "apppermissions") Backends.appHost.loadPermissionApps(JSON.stringify((Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).map(t => t.thread_id).filter(t => !!t)))
+        appPerms.open = ({})
+        // (Teams' getFavoriteTeamIds: the teams your list shows; a hidden team's apps don't count.)
+        if (page === "apppermissions") Backends.appHost.loadPermissionApps(JSON.stringify((Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []).filter(t => t.favorite).map(t => t.thread_id).filter(t => !!t)))
     }
     // (Teams unmounts Settings when you leave it: Find in Settings starts
     // empty next time.)
     onVisibleChanged: {
-        if (visible) Backends.settings.loadSettings()
+        if (visible) { localOverrides = ({}); Backends.settings.loadSettings() }
         else if (find.text) { find.text = ""; searchDebounce.stop(); runSearch() }
     }
 
@@ -268,7 +271,13 @@ Rectangle {
     function patch(path, value) { const o = {}; let c = o; const ks = path.split("."); ks.slice(0, -1).forEach(k => { c[k] = {}; c = c[k] }); c[ks[ks.length - 1]] = value; return o }
     function setProp(name, path, value) { Backends.settings.changeSetting("prop", name, JSON.stringify(path ? patch(path, value) : value)) }
     function setMt(name, value) { Backends.settings.changeSetting("mt", name, JSON.stringify(value)) }
-    function local(name, dflt) { const v = Backends.settings.setting(name); return v === "" ? dflt : v }
+    // This device's settings as chosen since Settings was opened: a switch
+    // bound to local() shows a choice through these (reading a setting tells
+    // nobody that it changed). Opened again, all are read anew.
+    property var localOverrides: ({})
+    function local(name, dflt) { if (localOverrides[name] !== undefined) return localOverrides[name]; const v = Backends.settings.setting(name); return v === "" ? dflt : v }
+    function noteLocal(name, value) { const o = Object.assign({}, localOverrides); o[name] = value; localOverrides = o }
+    function setLocal(name, value) { Backends.settings.setSetting(name, value); noteLocal(name, value) }
     // What the organization's policy manages (TASK-0501, teams_cli::policy):
     // a locked setting reads as the policy sets it, its control is
     // disabled, and "Managed by your organization" shows under it.
@@ -698,7 +707,7 @@ Rectangle {
             // (A click and an assistive technology's press: TASK-0662.)
             function select() { root.page = ni.def.key; root.subPage = "" }
             TapHandler { onTapped: ni.select() }
-            activeFocusOnTab: sel
+            activeFocusOnTab: sel || ni.activeFocus
             Keys.onPressed: e => {
                 const k = e.key === Qt.Key_Down ? "down" : e.key === Qt.Key_Up ? "up" : e.key === Qt.Key_Home ? "home" : e.key === Qt.Key_End ? "end" : ""
                 if (k) { nav.moveFocus(ni, k); e.accepted = true }
@@ -888,7 +897,7 @@ Rectangle {
             FluentIcon { visible: root.attendantSub; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: root.th.textStrong }
             Text {
                 textFormat: Text.PlainText
-                text: root.subPage === "attendantGreeting" ? qsTr("Voice and greeting") : root.subPage === "attendantInstructions" ? qsTr("Custom instructions") : root.subPage === "attendantHours" ? qsTr("Follow-ups") : root.subPage === "channelNotifs" ? qsTr("Manage") : root.subPage === "attendant" ? qsTr("Intelligent call delegation") : root.subPage === "callGroup" ? qsTr("Call group") : root.subPage === "delegates" ? qsTr("Manage delegates") : root.subPage === "oof" ? qsTr("Out of office") : root.subPage === "priority" ? qsTr("Manage priority access") : root.subPage === "blocked" ? qsTr("Manage blocked people") : root.subPage === "spellcheck" ? qsTr("Manage spellcheck languages") : root.subPage === "status" ? qsTr("Manage status notifications") : root.subPage === "connected" ? qsTr("Manage devices") : root.subPage === "stationary" ? qsTr("Stationary device location") : root.subPage === "ddv" ? qsTr("Diagnostic data viewer") : root.subPage === "interpreters" ? qsTr("Manage interpreters") : root.subPage === "findMe" ? qsTr("Manage how people can find you") : root.subPage === "profile" ? qsTr("Your profile") : root.subPage === "tflBlocked" ? qsTr("Blocked users") : root.subPage === "tflSync" ? qsTr("Synced contacts") : root.page === "about" ? qsTr("About OST") : (root.pages.find(p => p.key === root.page) || {}).label || ""
+                text: root.subPage === "attendantGreeting" ? qsTr("Voice and greeting") : root.subPage === "attendantInstructions" ? qsTr("Custom instructions") : root.subPage === "attendantHours" ? qsTr("Follow-ups") : root.subPage === "channelNotifs" ? qsTr("Manage") : root.subPage === "attendant" ? qsTr("Intelligent call delegation") : root.subPage === "callGroup" ? qsTr("Call group") : root.subPage === "delegates" ? qsTr("Manage delegates") : root.subPage === "oof" ? qsTr("Out of office") : root.subPage === "priority" ? qsTr("Manage priority access") : root.subPage === "blocked" ? qsTr("Manage blocked people") : root.subPage === "spellcheck" ? qsTr("Manage spellcheck languages") : root.subPage === "status" ? qsTr("Manage status notifications") : root.subPage === "connected" ? qsTr("Manage devices") : root.subPage === "stationary" ? qsTr("Stationary device location") : root.subPage === "ddv" ? qsTr("Diagnostic data viewer") : root.subPage === "interpreters" ? qsTr("Manage interpreters") : root.subPage === "findMe" ? qsTr("Manage how people can find you", "framework:k9mfpr29r") : root.subPage === "profile" ? qsTr("Your profile") : root.subPage === "tflBlocked" ? qsTr("Blocked users") : root.subPage === "tflSync" ? qsTr("Synced contacts") : root.page === "about" ? qsTr("About OST") : (root.pages.find(p => p.key === root.page) || {}).label || ""
                 font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight
                 color: root.th.text
                 Accessible.role: Accessible.Heading
@@ -962,18 +971,18 @@ Rectangle {
                     label: qsTr("Auto-start OST")
                     usable: !root.locked("autoStart")
                     checked: root.local("autoStart", "false") === "true"
-                    onToggled: on => { Backends.settings.setSetting("autoStart", on ? "true" : "false"); checked = on }
+                    onToggled: on => root.setLocal("autoStart", on ? "true" : "false")
                 }
                 SettingsParts.Managed { indent: 28; visible: root.locked("autoStart") }
                 SettingsParts.CheckRow {
                     label: qsTr("Open application in background")
                     checked: root.local("openInBackground", "false") === "true"
-                    onToggled: on => { Backends.settings.setSetting("openInBackground", on ? "true" : "false"); checked = on }
+                    onToggled: on => root.setLocal("openInBackground", on ? "true" : "false")
                 }
                 SettingsParts.CheckRow {
                     label: qsTr("On close, keep the application running")
                     checked: root.local("keepRunning", "true") !== "false"
-                    onToggled: on => { Backends.settings.setSetting("keepRunning", on ? "true" : "false"); checked = on }
+                    onToggled: on => root.setLocal("keepRunning", on ? "true" : "false")
                 }
             }
             // Teams' "Opening content in Teams windows" (measured on winpc
@@ -1046,7 +1055,7 @@ Rectangle {
                 model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
                 WindowCard {
                     required property string modelData
-                    key: modelData; th: root.th; settings: Backends.settings
+                    key: modelData; settings: Backends.settings
                 }
             }
             // Teams' Meeting card (measured on winpc 2026-11-16). "New
@@ -1057,23 +1066,20 @@ Rectangle {
             // thumbs-down feedback form (OST's, sent to its GitHub).
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage
-                icon: "video-20"; title: qsTr("Meeting")
+                icon: "calendar-20"; title: qsTr("Meeting")
                 SettingsParts.SwitchRow {
-                    id: newControlsRow
                     label: qsTr("New meeting controls")
                     sublabel: qsTr("Meetings are easier than ever with a simplified, organized, and intuitive experience.")
                     on: root.local("newMeetingControls", "false") === "true"
                     onToggled: v => {
-                        Backends.settings.setSetting("newMeetingControls", v ? "true" : "false")
-                        newControlsRow.on = v
+                        root.setLocal("newMeetingControls", v ? "true" : "false")
                         if (!v) root.feedbackRequested("problem", "New meeting controls", "Turned off New meeting controls")
                     }
                 }
                 SettingsParts.SwitchRow {
-                    id: leaveRow
                     label: qsTr("Ask me to confirm when I leave a meeting")
                     on: root.local("leaveConfirmation", "false") === "true"
-                    onToggled: v => { Backends.settings.setSetting("leaveConfirmation", v ? "true" : "false"); leaveRow.on = v }
+                    onToggled: v => root.setLocal("leaveConfirmation", v ? "true" : "false")
                 }
             }
             // Teams' Language and regional formats card (measured on winpc
@@ -1175,7 +1181,7 @@ Rectangle {
             // Windows' own).
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage
-                icon: "globe-20"; title: qsTr("Time zone")
+                icon: "calendar-clock-20"; title: qsTr("Time zone")
                 subtitle: qsTr("You can adjust the time zone from your OS settings.")
                 SettingsParts.SubHeading { textFormat: Text.PlainText; text: qsTr("Current time zone: %1").arg(Backends.core.timeZoneName()) }
                 // Teams' "Manage Windows settings": the desktop's own date
@@ -1198,7 +1204,7 @@ Rectangle {
             SettingsParts.Card {
                 id: translationCard
                 visible: root.page === "general" && !root.subPage
-                icon: "translate-20-filled"; title: qsTr("Translation")
+                icon: "translate-20"; title: qsTr("Translation")
                 property var settings: JSON.parse(Backends.settings.translationSettingsJson())
                 property var languages: JSON.parse(Backends.settings.translationLanguagesJson())
                 Connections {
@@ -1383,7 +1389,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage && !root.personal
-                icon: "calendar-arrow-right-20"; title: qsTr("Out of office")
+                icon: "arrow-circle-left-20"; title: qsTr("Out of office")
                 subtitle: qsTr("Schedule out of office and set automatic replies")
                 trailing: Component { SettingsParts.Button { label: qsTr("Schedule"); onClicked: root.subPage = "oof" } }
             }
@@ -1417,7 +1423,7 @@ Rectangle {
             // the chat list's Up / Down then only move, Enter or Space opens.
             SettingsParts.Card {
                 visible: root.page === "general" && !root.subPage
-                icon: "keyboard-20"; title: qsTr("Use Enter or Spacebar to show content")
+                icon: "arrow-enter-left-20"; title: qsTr("Use Enter or Spacebar to show content")
                 subtitle: qsTr("Press Enter or Spacebar to open an item in a list (like @mentions, chats, or channels) and view its content.")
                 trailing: Component {
                     SettingsParts.Toggle {
@@ -1446,7 +1452,7 @@ Rectangle {
                 Rectangle {
                     visible: !!storageCard.st.total
                     width: parent.width - 28; height: 4; radius: 2
-                    color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                    color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
                     Rectangle { height: parent.height; radius: 2; color: root.th.brand; width: storageCard.st.total ? Math.max(4, parent.width * storageCard.st.used / storageCard.st.total) : 0 }
                 }
                 SettingsParts.Gap { size: 12 }
@@ -1459,7 +1465,7 @@ Rectangle {
             SettingsParts.Card {
                 id: efficiencyCard
                 visible: root.page === "general" && !root.subPage && !root.personal
-                icon: "top-speed-20"; title: qsTr("Efficiency mode")
+                icon: "leaf-one-20"; title: qsTr("Efficiency mode")
                 bodyGap: 26
                 subtitle: qsTr("This mode reduces processor, memory and network usage and is ideal for lower performance devices or those under heavy load. Turning this on may affect some functionality such as camera resolution.")
                 property string mode: root.local("efficiencyMode", "auto")
@@ -1574,7 +1580,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "appearance"
-                icon: "emoji-hand-20"; title: qsTr("Skin tone preference"); subtitle: qsTr("Reactions and emoji will appear with this skin tone.")
+                icon: "thumb-like-20"; title: qsTr("Skin tone preference"); subtitle: qsTr("Reactions and emoji will appear with this skin tone.")
                 // Teams' skin tone radios (measured on winpc 2026-11-14): 42 x
                 // 50 each from 8 left of the text, a 30 px swatch 6 in and the
                 // chosen one's 30 x 4 brand bar at 40.
@@ -1592,7 +1598,10 @@ Rectangle {
                             required property int index
                             readonly property bool on: Backends.core.skinTone === toneDot.index
                             width: 42; height: 50
-                            Rectangle { x: 6; y: 6; width: 30; height: 30; radius: 15; color: ["#FFC83D", "#F7D7C4", "#D8B094", "#BB9167", "#8E562E", "#613D30"][toneDot.index] }
+                            // Teams 26304's swatches (skin-tone-icon-N, testpc1 2026-12-12,
+                            // TASK-0682): a radial gradient from the tone's light to its
+                            // dark (its 1 px inner highlight left out).
+                            Image { x: 6; y: 6; width: 30; height: 30; sourceSize: Qt.size(60, 60); source: "../assets/settings/skin-tone-" + toneDot.index + ".svg" }
                             Rectangle { visible: parent.on; x: 6; y: 40; width: 30; height: 4; radius: 2; color: root.th.brand }
                             TapHandler { onTapped: { Backends.settings.changeSetting("prop", "preferredSkinToneIndex", JSON.stringify(String(toneDot.index))); Backends.core.skinTone = toneDot.index } }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1630,7 +1639,7 @@ Rectangle {
             // simpleCollabUserSettings.
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
-                icon: "window-layout-20"; title: qsTr("Viewing chats, teams, and channels")
+                icon: "app-generic-20"; title: qsTr("Viewing chats, teams, and channels")
                 bodyGap: 28
                 subtitle: qsTr("See all conversations in a combined view, or keep chats separate from teams and channels.")
                 Row {
@@ -1685,7 +1694,7 @@ Rectangle {
             SettingsParts.Card {
                 id: autoFollowCard
                 visible: root.page === "chats" && !root.personal
-                icon: "chat-bubbles-question-20"; title: qsTr("Automatically follow threads in channels")
+                icon: "chat-multiple-checkmark-20"; title: qsTr("Automatically follow threads in channels")
                 subtitle: qsTr("To choose how you get notified, go to <0>Replies to followed threads and posts</0>").replace("<0>", "<a href=\"followed\">").replace("</0>", "</a>")
                 // Teams' link: Notifications, at Replies to followed threads
                 // and posts (launchSection with that setting id).
@@ -1711,7 +1720,7 @@ Rectangle {
             SettingsParts.Card {
                 id: enterCard
                 visible: root.page === "chats" && !root.personal
-                icon: "keyboard-20"; title: qsTr("Compose")
+                icon: "edit-20"; title: qsTr("Compose")
                 // Roamed as Teams' composeUserSettings.enterKeyBehavior
                 // ("Default" / "CreateNewLine"), kept here too for the
                 // compose box (TASK-0617).
@@ -1751,20 +1760,20 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "chats"
-                icon: "eye-20"; title: qsTr("Read receipts")
+                icon: "receipt-20"; title: qsTr("Read receipts")
                 subtitle: qsTr("Let people know when you’ve seen their messages and know when they’ve seen yours. Close and reopen any chat windows for the setting to take effect in those chats.")
                 trailing: Component { SettingsParts.Toggle { on: Backends.settings.readReceipts; accessibleName: qsTr("Read receipts"); onToggled: v => Backends.settings.changeReadReceipts(v) } }
             }
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
-                icon: "arrow-sort-20"; title: qsTr("In post channels, show recent activity")
+                icon: "people-team-20"; title: qsTr("In post channels, show recent activity")
                 bodyGap: 26
                 SettingsParts.RadioRow { label: qsTr("At the top"); checked: Backends.chat.channelPostsAtTop; onPicked: Backends.chat.channelAction("posts-at-top", "", "", "") }
                 SettingsParts.RadioRow { label: qsTr("At the bottom"); checked: !Backends.chat.channelPostsAtTop; onPicked: Backends.chat.channelAction("posts-at-bottom", "", "", "") }
             }
             SettingsParts.Card {
                 visible: root.page === "chats" && !root.personal
-                icon: "chat-sparkle-20"; title: qsTr("Suggested replies"); subtitle: qsTr("Show suggested replies in chat")
+                icon: "arrow-reply-20"; title: qsTr("Suggested replies"); subtitle: qsTr("Show suggested replies in chat")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("suggestedRepliesSettings", ["suggestionsEnabled"], true) !== false; accessibleName: qsTr("Suggested replies"); onToggled: v => root.setProp("suggestedRepliesSettings", "suggestionsEnabled", v) } }
             }
 
@@ -1811,7 +1820,7 @@ Rectangle {
                     label: qsTr("Always allow urgent and priority contact notifications")
                     usable: muteAllCard.muted
                     checked: root.local("allowUrgentWhenMuted", "false") === "true"
-                    onToggled: v => { Backends.settings.setSetting("allowUrgentWhenMuted", v ? "true" : "false"); checked = v }
+                    onToggled: v => root.setLocal("allowUrgentWhenMuted", v ? "true" : "false")
                 }
             }
             // Teams' "When Windows Do not disturb is on, don't show Teams
@@ -1822,7 +1831,7 @@ Rectangle {
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage && !root.personal
                 icon: "alert-snooze-20"; title: qsTr("When Do not disturb is on, don't show OST notifications")
-                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => { Backends.settings.setSetting("osDndBlock", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => root.setLocal("osDndBlock", v ? "true" : "false") } }
                 SettingsParts.Link {
                     visible: Backends.settings.hasOsSettings("notifications")
                     text: qsTr("Open Do not disturb settings"); font.pixelSize: 14
@@ -1870,7 +1879,7 @@ Rectangle {
                 trailing: Component { SettingsParts.Button { label: qsTr("Test notification"); onClicked: Backends.settings.testNotification() } }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show message and content previews in notifications"); checked: notif.ts("ShowPreviewInToasts", "On") !== "Off"; onToggled: v => notif.setTs("ShowPreviewInToasts", v ? "On" : "Off") }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show notifications during calls and meetings"); checked: notif.ts("MuteNotificationsDuringMeetings", "Off") !== "On"; onToggled: v => notif.setTs("MuteNotificationsDuringMeetings", v ? "Off" : "On") }
-                SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Flash taskbar when notifications are received"); checked: root.local("flashTaskbar", "true") !== "false"; onToggled: v => { Backends.settings.setSetting("flashTaskbar", v ? "true" : "false"); checked = v } }
+                SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Flash taskbar when notifications are received"); checked: root.local("flashTaskbar", "true") !== "false"; onToggled: v => root.setLocal("flashTaskbar", v ? "true" : "false") }
                 // Dismiss notifications after: Teams puts its 293.3 dropdown
                 // at the row's end (67 in from the card's edge) in a page
                 // area 834 wide or more, and 10.6 under the label in a
@@ -2070,7 +2079,7 @@ Rectangle {
             Repeater {
                 id: notifTypeCards
                 model: [
-                    { icon: "arrow-reply-20", title: qsTr("Replies to followed threads and posts"), keys: ["Reply", "ReplyToReply"] },
+                    { icon: "chat-multiple-checkmark-20", title: qsTr("Replies to followed threads and posts"), keys: ["Reply", "ReplyToReply"] },
                     { icon: "heart-20", title: qsTr("Likes and reactions"), keys: ["Like", "LikeInChat_v2"] },
                     // Teams' Reminders (its "Remind me" reminders: Reminder,
                     // Show in Activity and banner unless changed).
@@ -2132,7 +2141,7 @@ Rectangle {
             SectionTitle { visible: root.page === "notifications" && !root.subPage && !root.personal; text: qsTr("Presence") }
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage && !root.personal
-                icon: "person-available-20"; title: qsTr("Presence")
+                icon: "people-20"; title: qsTr("Presence")
                 subtitle: qsTr("Keep track of someone's status and get notified when they appear available or offline.")
                 pad: 15.7; bottomPad: 15.6; minHeader: 0; iconX: 16.7; titleX: 58.7; textWidth: 494.2; subtitleSize: 14
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage notifications"); onClicked: root.subPage = "status" } }
@@ -2403,10 +2412,11 @@ Rectangle {
                                     onToggled: v => Backends.settings.changeSetting("prop", "userGraphSettings", JSON.stringify(appItem.switchPatch(v)))
                                 }
                                 Rectangle {
+                                    id: chevButton
                                     anchors.right: parent.right; anchors.rightMargin: 12.6; anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 24; radius: 4
                                     color: chevH.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.text }
+                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.onFill(chevButton, root.th.text) }
                                     HoverHandler { id: chevH; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: { const o = Object.assign({}, appNotif.open); o[appItem.modelData.id] = !appItem.expanded; appNotif.open = o } }
                                     Accessible.role: Accessible.Button
@@ -2964,7 +2974,7 @@ Rectangle {
             // with the account as Teams free saves them.
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && root.personal
-                icon: "person-search-20"; title: qsTr("Manage how people can find you")
+                icon: "person-search-20"; title: qsTr("Manage how people can find you", "people:k4ek12lv2")
                 subtitle: qsTr("Manage how people can find your profile on Teams by choosing which email addresses and phone numbers show up in search.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage contact information"); onClicked: root.subPage = "findMe" } }
             }
@@ -2996,7 +3006,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "presence-dnd-20"; title: qsTr("Do not disturb")
+                icon: "alert-snooze-20"; title: qsTr("Do not disturb")
                 subtitle: qsTr("You can still receive notifications from people who have priority access when your status is set to Do not disturb.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage priority contacts"); onClicked: root.subPage = "priority" } }
                 SettingsParts.CheckRow {
@@ -3008,7 +3018,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "person-prohibited-20"; title: qsTr("Blocked contacts")
+                icon: "book-contacts-20"; title: qsTr("Blocked contacts")
                 subtitle: qsTr("Blocked contacts will be unable to call you, message you, or see your presence.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage blocked contacts"); onClicked: root.subPage = "blocked" } }
                 SettingsParts.CheckRow {
@@ -3042,7 +3052,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "clipboard-task-list-20"; title: qsTr("Surveys"); subtitle: qsTr("Participate in surveys from OST.")
+                icon: "form-20"; title: qsTr("Surveys"); subtitle: qsTr("Participate in surveys from OST.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("userEnableSurveysNotification", [], "true") !== "false"; accessibleName: qsTr("Surveys"); onToggled: v => root.setProp("userEnableSurveysNotification", "", v ? "true" : "false") } }
                 // OST's opt-in for Teams' post-call "How was the call
                 // quality?" and its network indicator's "Was this accurate?"
@@ -3064,7 +3074,7 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "video-person-off-20"; title: qsTr("Turn off my camera and mic when my screen locks")
                 subtitle: qsTr("If your screen locks due to inactivity while you're in a meeting, your camera, mic, and screensharing will automatically turn off. Restart OST to apply this setting.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("turnOffMediaOnDeviceLock") === "true"; accessibleName: qsTr("Turn off my camera and mic when my screen locks"); onToggled: v => { Backends.settings.setSetting("turnOffMediaOnDeviceLock", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("turnOffMediaOnDeviceLock", "false") === "true"; accessibleName: qsTr("Turn off my camera and mic when my screen locks"); onToggled: v => root.setLocal("turnOffMediaOnDeviceLock", v ? "true" : "false") } }
             }
             // Teams' "View Diagnostic Data" (settings-app FF/RF, measured on
             // winpc 2026-11-19): Manage opens Privacy › Diagnostic data
@@ -3109,7 +3119,8 @@ Rectangle {
                     width: parent.width; height: 36
                     SettingsParts.Toggle {
                         x: 8; anchors.verticalCenter: parent.verticalCenter
-                            on: ddvPage.st.enabled === true
+                        stateLabel: false
+                        on: ddvPage.st.enabled === true
                         usable: root.orgPolicy.feedback !== false
                         accessibleName: qsTr("Enable data viewing")
                         onToggled: v => Backends.core.setDdvEnabled(v)
@@ -3170,12 +3181,12 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "data-area-20"; title: qsTr("Extended diagnostics data")
                 subtitle: qsTr("Enable the application to store a larger duration of diagnostics data for debugging purposes.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("shouldPersistLogsIntoIDB") === "true"; usable: !root.locked("shouldPersistLogsIntoIDB"); accessibleName: qsTr("Extended diagnostics data"); onToggled: v => { Backends.settings.setSetting("shouldPersistLogsIntoIDB", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("shouldPersistLogsIntoIDB", "false") === "true"; usable: !root.locked("shouldPersistLogsIntoIDB"); accessibleName: qsTr("Extended diagnostics data"); onToggled: v => root.setLocal("shouldPersistLogsIntoIDB", v ? "true" : "false") } }
                 SettingsParts.Managed { visible: root.locked("shouldPersistLogsIntoIDB") }
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "people-list-20"; title: qsTr("Identify me in attendance reports"); subtitle: qsTr("Let meeting or event organizer know your attendance information.")
+                icon: "document-text-20"; title: qsTr("Identify me in attendance reports"); subtitle: qsTr("Let meeting or event organizer know your attendance information.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("showInMeetingReport", [], "true") !== "false"; accessibleName: qsTr("Identify me in attendance reports"); onToggled: v => root.setProp("showInMeetingReport", "", v ? "true" : "false") } }
             }
             // Teams' E2EE card (settings-app m4, measured on winpc): its
@@ -3207,7 +3218,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "privacy" && !root.subPage && !root.personal
-                icon: "mic-20"; title: qsTr("Keyboard shortcut to unmute"); subtitle: qsTr("Press and hold Ctrl + Spacebar to temporarily unmute your mic during a meeting.")
+                icon: "alert-off-20"; title: qsTr("Keyboard shortcut to unmute"); subtitle: qsTr("Press and hold Ctrl + Spacebar to temporarily unmute your mic during a meeting.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("enablePushToTalk", [], "true") !== "false"; accessibleName: qsTr("Keyboard shortcut to unmute"); onToggled: v => root.setProp("enablePushToTalk", "", v ? "true" : "false") } }
             }
             // Teams free's "Experiences that analyze your content" (the
@@ -3390,7 +3401,7 @@ Rectangle {
                             required property var modelData
                             width: syncCol.width
                             Item { width: 1; height: 17 }
-                            SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Sync"); onAct: root.contactSync(parent.modelData, true) }
+                            SyncSource { title: qsTr("From Outlook"); account: parent.modelData.account || ""; action: qsTr("Sync", "contacts:k6n5p5c60"); onAct: root.contactSync(parent.modelData, true) }
                         }
                     }
                     Item { width: 1; height: 16; visible: syncPage.syncedList.length > 0 }
@@ -3491,7 +3502,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 readonly property bool on: root.prop("callAccessibilitySettings", ["accessibilityModeEnabledV2"], false) === true
                 readonly property bool signer: root.prop("callAccessibilitySettings", ["signLanguageModeSelection"], "SIGNER") !== "INTERPRETER"
-                icon: "hand-wave-20"; title: qsTr("Sign language mode"); subtitle: qsTr("Enable features that provide an enhanced experience for sign language users.")
+                icon: "hand-multiple-stack-20"; title: qsTr("Sign language mode"); subtitle: qsTr("Enable features that provide an enhanced experience for sign language users.")
                 bodyGap: 30.3
                 trailing: Component { SettingsParts.Toggle { on: signCard.on; accessibleName: qsTr("Sign language mode"); onToggled: v => root.setProp("callAccessibilitySettings", "accessibilityModeEnabledV2", v) } }
                 SettingsParts.RadioRow {
@@ -3606,7 +3617,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 icon: "mic-off-20"; title: qsTr("Muted notification")
                 subtitle: qsTr("Show the 'You're muted' notification when audio is detected while your microphone is off.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("showMutedNotice") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { Backends.settings.setSetting("showMutedNotice", v ? "true" : "false"); on = v; if (callWindow) callWindow.showMutedNotice = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("showMutedNotice", "true") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { root.setLocal("showMutedNotice", v ? "true" : "false"); if (callWindow) callWindow.showMutedNotice = v } } }
             }
             // Teams' "Turn on single pointer controls" (measured on winpc
             // 2026-11-16, after Muted notification; clientPreferences
@@ -3617,7 +3628,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 icon: "hand-point-20"; title: qsTr("Turn on single pointer controls")
                 subtitle: qsTr("Available: Start reordering, an alternate to drag and drop in the chats and channels list.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("singlePointReordering") === "true"; accessibleName: qsTr("Turn on single pointer controls"); onToggled: v => { Backends.settings.setSetting("singlePointReordering", v ? "true" : "false"); on = v; window.singlePointReordering = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("singlePointReordering", "false") === "true"; accessibleName: qsTr("Turn on single pointer controls"); onToggled: v => { root.setLocal("singlePointReordering", v ? "true" : "false"); window.singlePointReordering = v } } }
             }
             // Teams' Teletypewriter (TTY) mode (measured on winpc 2026-11-16:
             // the last card, 93.3 tall, Teams' accessibility glyph, the
@@ -3632,7 +3643,7 @@ Rectangle {
                 property bool changed: false
                 icon: "accessibility-20"; title: qsTr("Teletypewriter (TTY) mode")
                 subtitle: qsTr("Use the TTY mode to communicate using text over the phone. For this to work, you’ll need to connect a TTY device.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("ttyMode") === "true"; accessibleName: qsTr("Teletypewriter (TTY) mode"); onToggled: v => { Backends.settings.setSetting("ttyMode", v ? "true" : "false"); on = v; ttyCard.changed = true } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("ttyMode", "false") === "true"; accessibleName: qsTr("Teletypewriter (TTY) mode"); onToggled: v => { root.setLocal("ttyMode", v ? "true" : "false"); ttyCard.changed = true } } }
                 // Measured on winpc 2026-11-17: the glyph 8 left of the
                 // text column, 16 under the subtitle; the text 10 after it;
                 // the card 129.3 tall then.
@@ -3677,16 +3688,22 @@ Rectangle {
                 id: devices
                 visible: root.page === "devices" && !root.subPage
                 icon: "speaker-settings-20"; title: qsTr("Audio settings")
-                readonly property var list: root.page === "devices" ? JSON.parse(Backends.call.audioDevices()) : { inputs: [], outputs: [] }
+                readonly property var list: { Backends.call.audioDevicesRev; return root.page === "devices" ? JSON.parse(Backends.call.audioDevices()) : { inputs: [], outputs: [] } }
+                /// The devices a picker lists; until they are known, the
+                /// saved one (TASK-1211).
+                function listed(names, setting) {
+                    const saved = root.local(setting, "")
+                    return list.known === false && saved && saved !== "default" && saved !== "none" ? [saved] : names
+                }
                 property bool noise: root.local("noiseSuppression", "on") !== "off"
-                SettingsParts.SubHeading { text: qsTr("Speaker", "calling:kp3u3qpn") }
+                SettingsParts.SubHeading { text: qsTr("Speaker", "calling:k9kmjq4tb") }
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["default"].concat(devices.list.outputs)
+                    readonly property var values: ["default"].concat(devices.listed(devices.list.outputs, "speakerDevice"))
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("speakerDevice", "default")))
-                    accessibleName: qsTr("Speaker", "calling:kp3u3qpn")
+                    accessibleName: qsTr("Speaker", "calling:k9kmjq4tb")
                     onPicked: i => Backends.settings.setSetting("speakerDevice", values[i])
                 }
                 SettingsParts.Gap { size: 30.7 }
@@ -3694,7 +3711,7 @@ Rectangle {
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["default"].concat(devices.list.inputs)
+                    readonly property var values: ["default"].concat(devices.listed(devices.list.inputs, "micDevice"))
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("micDevice", "default")))
                     accessibleName: qsTr("Microphone")
@@ -3702,10 +3719,9 @@ Rectangle {
                 }
                 SettingsParts.Gap { size: 22 }
                 SettingsParts.SwitchRow {
-                    id: agcRow
                     label: qsTr("Automatically adjust mic sensitivity")
                     on: root.local("autoGainControl", "on") !== "off"
-                    onToggled: v => { Backends.settings.setSetting("autoGainControl", v ? "on" : "off"); agcRow.on = v }
+                    onToggled: v => root.setLocal("autoGainControl", v ? "on" : "off")
                 }
                 // Teams' "Make a test call" (start-echo-bot-call, measured
                 // on winpc 2026-11-16): an outlined button with its glyph,
@@ -3783,12 +3799,11 @@ Rectangle {
                 }
                 SettingsParts.Gap { size: 22 }
                 SettingsParts.SwitchRow {
-                    id: syncRow
                     label: qsTr("Sync audio device buttons when in use on this app")
                     sublabel: qsTr("The Teams buttons will always work when this app is in use. (Recommended)")
                     centred: true
                     on: root.local("audioDeviceSyncEnabled", "true") !== "false"
-                    onToggled: v => { Backends.settings.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); syncRow.on = v }
+                    onToggled: v => root.setLocal("audioDeviceSyncEnabled", v ? "true" : "false")
                 }
                 SettingsParts.Gap { size: 23 }
                 Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
@@ -3842,7 +3857,7 @@ Rectangle {
                     }
                     SettingsParts.SwitchRow {
                         id: spatialRow
-                        readonly property bool capable: root.page === "devices" && Backends.call.spatialAudioCapable()
+                        readonly property bool capable: { Backends.call.audioDevicesRev; return root.page === "devices" && Backends.call.spatialAudioCapable() }
                         readonly property bool inOneToOne: Backends.call.callState === "connected" && !(callWindow && callWindow.meeting)
                         label: qsTr("Spatial audio")
                         sublabel: qsTr("Voices will sound like they're coming from where each person is positioned on your screen. Not yet available with wireless headphones. ") + qsTr("Available with Together mode, Gallery and Speaker view.")
@@ -3851,7 +3866,7 @@ Rectangle {
                         rowHeight: 36
                         usable: capable && !inOneToOne
                         on: usable && root.local("spatialAudio", "false") === "true"
-                        onToggled: v => { Backends.settings.setSetting("spatialAudio", v ? "true" : "false"); on = v }
+                        onToggled: v => root.setLocal("spatialAudio", v ? "true" : "false")
                         onLinkActivated: Backends.core.openExternal("https://support.microsoft.com/en-us/office/spatial-audio-in-teams-meetings-547b5f81-1825-4ee1-a1cf-f02e12db4fdb")
                     }
                 }
@@ -3862,7 +3877,7 @@ Rectangle {
                 SettingsParts.Gap { size: 16.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["none"].concat(devices.list.outputs)
+                    readonly property var values: ["none"].concat(devices.listed(devices.list.outputs, "secondaryRinger"))
                     options: values.map(v => ({ label: v === "none" ? qsTr("None") : v }))
                     current: Math.max(0, values.indexOf(root.local("secondaryRinger", "none")))
                     accessibleName: qsTr("Secondary Ringer")
@@ -3898,7 +3913,7 @@ Rectangle {
             SettingsParts.Card {
                 id: videoCard
                 visible: root.page === "devices" && !root.subPage
-                icon: "video-20"; title: qsTr("Video settings")
+                icon: "video-person-sparkle-20"; title: qsTr("Video settings")
                 readonly property bool showing: visible && root.visible
                 /// Green Screen is on and the policy offers it (TASK-0721).
                 readonly property bool greenScreen: videoEffects.greenScreen && videoEffects.greenScreenShown
@@ -4080,7 +4095,7 @@ Rectangle {
                 SettingsParts.Gap { visible: videoCard.blocked !== "" && Backends.settings.hasOsSettings("camera"); size: 8 }
                 SettingsParts.Link {
                     visible: videoCard.blocked !== "" && Backends.settings.hasOsSettings("camera")
-                    text: qsTr("Open privacy settings"); font.pixelSize: 14
+                    text: qsTr("Open privacy settings", "calling:kdxeuo2zy"); font.pixelSize: 14
                     height: 16.1; verticalAlignment: Text.AlignVCenter
                     onClicked: Backends.settings.openOsSettings("camera")
                     Accessible.role: Accessible.Link
@@ -4099,7 +4114,6 @@ Rectangle {
                         videoCard.currentCamera = c.path
                         Backends.call.setCameraDevice(c.path)
                         if (videoCard.previewing) { Backends.call.setCameraPreview(false); Backends.call.setCameraPreview(true) }
-                        autoCamRow.on = videoCard.autoCamera()
                     }
                 }
                 SettingsParts.Gap { size: 30 }
@@ -4116,7 +4130,7 @@ Rectangle {
                     label: qsTr("Automatically adjust camera controls")
                     rowHeight: on ? 66 : 36
                     on: videoCard.showing && videoCard.autoCamera()
-                    onToggled: v => { Backends.call.setCameraAutoControls(videoCard.currentCamera, v); on = v }
+                    onToggled: v => { Backends.call.setCameraAutoControls(videoCard.currentCamera, v); root.noteLocal("autoCameraControls", v ? "true" : "false") }
                 }
                 SettingsParts.Link {
                     visible: !autoCamRow.on
@@ -4203,7 +4217,7 @@ Rectangle {
                     sublabel: msg.replace(/\s*<0>[\s\S]*<\/0>\s*/, " ").trim()
                     on: root.local("pushToRoomAudio", "true") !== "false"
                     usable: !root.locked("pushToRoomAudio")
-                    onToggled: v => Backends.settings.setSetting("pushToRoomAudio", v ? "true" : "false")
+                    onToggled: v => root.setLocal("pushToRoomAudio", v ? "true" : "false")
                     link: (msg.match(/<0>([\s\S]*)<\/0>/) || ["", qsTr("Learn More")])[1]; centred: true
                     onLinkActivated: Backends.core.openExternal("https://aka.ms/meetingroommode")
                 }
@@ -4792,7 +4806,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "calls" && !root.subPage
-                icon: "voicemail-arrow-back-20"; title: qsTr("Out-of-office voicemail")
+                icon: "voicemail-20"; title: qsTr("Out-of-office voicemail")
                 SettingsParts.SubHeading { text: qsTr("When should your greeting play") }
                 SettingsParts.Gap { size: 15 }
                 SettingsParts.CheckRow { label: qsTr("All the time"); checked: calls.vm.vmUseOof === true; onToggled: v => calls.setVm("vmUseOof", v) }
@@ -5420,7 +5434,7 @@ Rectangle {
                                         // Teams shows its [placeholders] bold in brand colour.
                                         text: root.th.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color=\"" + root.th.brandForeground1 + "\">[$1]</font></b>")
                                         font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                        color: root.th.text
+                                        color: root.th.onFill(sug, root.th.text)
                                     }
                                     HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
@@ -5588,7 +5602,8 @@ Rectangle {
                                     Text { anchors.verticalCenter: parent.verticalCenter; text: dayCol.modelData.enabled ? qsTr("Available") : qsTr("Unavailable"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                     SettingsParts.Toggle {
                                         anchors.verticalCenter: parent.verticalCenter
-                                                            on: dayCol.modelData.enabled
+                                        stateLabel: false
+                                        on: dayCol.modelData.enabled
                                         accessibleName: qsTr("%1 availability").arg(dayCol.modelData.day)
                                         onToggled: v => { const l = JSON.parse(JSON.stringify(fuCard.hours)); l[dayCol.index].enabled = v; if (v && !l[dayCol.index].timeSlots.length) l[dayCol.index].timeSlots = [{ start: 540, end: 1020 }]; fuCard.saveHours(l) }
                                     }
@@ -5768,13 +5783,15 @@ Rectangle {
                 id: appPerms
                 visible: root.page === "apppermissions"
                 readonly property var data_: Backends.appHost.permissionAppsJson ? JSON.parse(Backends.appHost.permissionAppsJson) : ({ apps: [] })
-                property string open: ""
+                /// The apps that are open, by id: each is an accordion of its own, as Teams'.
+                property var open: ({})
                 property int rev: 0
+                function flip(id) { const o = Object.assign({}, open); if (o[id]) delete o[id]; else o[id] = true; open = o }
                 width: parent ? parent.width : 790
                 height: 64.7 + permList.height + 10
                 radius: 8; color: "transparent"
                 border.width: 0.67; border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF")
-                FluentIcon { x: 18.7; y: 22.7; size: 20; name: "shield-20"; color: root.th.text }
+                FluentIcon { x: 18.7; y: 22.7; size: 20; name: "shield-keyhole-20"; color: root.th.text }
                 Text { x: 68.5; y: 5.5; text: qsTr("App permissions"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Text {
                     x: 68.5; y: 25.5; width: parent.width - 68.5 - 1
@@ -5795,33 +5812,68 @@ Rectangle {
                             id: permAppRow
                             required property var modelData
                             required property int index
-                            readonly property bool expanded: appPerms.open === modelData.id
+                            readonly property bool expanded: !!appPerms.open[modelData.id]
                             width: permList.width
-                            height: expanded ? 94.6 + permCol.height + 2.5 + 13 : 65.33
+                            height: expanded ? permCol.y + permCol.height + 2.5 + 13 : 65.33
+                            /// A permission is on only because Teams turns this app's on (none of your own yet).
+                            readonly property bool preapproved: {
+                                appPerms.rev
+                                const own = expanded && modelData.preapproved ? JSON.parse(Backends.settings.setting("appDevicePermissions") || "{}")[modelData.id] || {} : null
+                                return !!own && modelData.permissions.some(p => own[p.kind] === undefined)
+                            }
                             Rectangle {
                                 visible: permAppRow.index > 0
                                 x: 18.6; y: -5.3; width: parent.width - 37.2; height: root.th.tableBorder
-                                color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000")
+                                color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
                             }
+                            // Teams' accordion header: a button named "<app> app device
+                            // permissions panel", expanded or collapsed; Tab reaches it,
+                            // Enter and Space turn it (TASK-0678).
                             Item {
+                                id: permHead
                                 width: parent.width; height: 65.33
+                                function flip() { appPerms.flip(permAppRow.modelData.id) }
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) permHead.flip() }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) permHead.flip() }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) permHead.flip() }
+                                Rectangle { visible: permHead.activeFocus; anchors.fill: parent; anchors.margins: 2; radius: 4; color: "transparent"; border.width: 2; border.color: root.th.focusRing(null) }
                                 Image {
+                                    id: permIcon
                                     x: 18.6; y: 16.6; width: 32; height: 32
                                     source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(permAppRow.modelData.icon || "") }
                                     sourceSize: Qt.size(64, 64); fillMode: Image.PreserveAspectFit; asynchronous: true
+                                    // (Teams' Apps icon where the app has no picture, or it can't be
+                                    // fetched (its source stays empty) or read.)
+                                    FluentIcon { visible: permIcon.status === Image.Null || permIcon.status === Image.Error; anchors.centerIn: parent; size: 20; name: "apps-20"; color: root.th.text }
                                     Rectangle { anchors.fill: parent; radius: 6; color: "transparent"; border.width: 0.67; border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
                                 }
                                 Text { x: 68.6; y: 22.6; width: parent.width - 68.6 - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: permAppRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                                 FluentIcon { x: parent.width - 34.6; y: 22.6; size: 20; name: permAppRow.expanded ? "chevron-up-20" : "chevron-down-20"; color: root.th.textStrong }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: appPerms.open = permAppRow.expanded ? "" : permAppRow.modelData.id }
+                                TapHandler { onTapped: permHead.flip() }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("App permissions for %1").arg(permAppRow.modelData.name)
+                                // (aria-expanded, which Qt's Accessible lacks, is spoken here.)
+                                Accessible.name: (permAppRow.expanded ? qsTr("%1, expanded") : qsTr("%1, collapsed")).arg(qsTr("%1 app device permissions panel").arg(permAppRow.modelData.name))
+                                Accessible.onPressAction: permHead.flip()
+                            }
+                            // (Teams' preapproved apps: 10 over the text, 20 under it, then
+                            // the 30 that lie over the permissions of every app.)
+                            Text {
+                                id: permPre
+                                visible: permAppRow.preapproved
+                                x: 58.6; y: 75.3; width: parent.width - 58.6 - 40
+                                wrapMode: Text.Wrap; textFormat: Text.RichText
+                                text: "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style>" + qsTr("This app has permissions enabled by default for your convenience. Adjust these permissions at any time. <0>%1</0>").arg(qsTr("Learn more")).replace("<0>", "<a href=\"https://go.microsoft.com/fwlink/?linkid=2166702&clcid=0x409\">").replace("</0>", "</a>")
+                                font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                                color: root.th.text
+                                onLinkActivated: l => Backends.core.openExternal(l)
+                                HoverHandler { cursorShape: permPre.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             }
                             Column {
                                 id: permCol
                                 visible: permAppRow.expanded
-                                x: 58.6; y: 94.6; width: parent.width - 58.6 - 40
+                                x: 58.6; y: permAppRow.preapproved ? permPre.y + permPre.height + 50 : 94.6; width: parent.width - 58.6 - 40
                                 Repeater {
                                     model: permAppRow.expanded ? permAppRow.modelData.permissions : []
                                     Item {
@@ -5838,8 +5890,9 @@ Rectangle {
                                         Text { id: permSub; visible: !!permRow.modelData.subtitle; x: 70.7; y: permTitle.height + 2.5; width: permRow.textWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: permRow.modelData.subtitle; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.ExtraLight; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
                                         SettingsParts.Toggle {
                                             x: parent.width - 49.9; y: 9.3
-                                                                    on: { appPerms.rev; return Backends.appHost.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
-                                            accessibleName: qsTr("%1 for %2").arg(permRow.modelData.title).arg(permAppRow.modelData.name)
+                                            stateLabel: false
+                                            on: { appPerms.rev; return Backends.appHost.appPermission(permAppRow.modelData.id, permRow.modelData.kind) }
+                                            accessibleName: [permRow.modelData.title, permRow.modelData.subtitle].filter(t => t).join(", ")
                                             onToggled: v => { Backends.appHost.setAppPermission(permAppRow.modelData.id, permRow.modelData.kind, v); appPerms.rev++ }
                                         }
                                     }
@@ -5871,20 +5924,14 @@ Rectangle {
                 Item {
                     width: parent.width; height: 47
                     Text { y: 4; width: parent.width - 140; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: downloads.where; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                    Rectangle {
-                        id: hcFill8
+                    // Teams' outline button (96 x 32), 8 in from the switches'
+                    // end, 6 above the location's line.
+                    SettingsParts.Button {
                         anchors.right: parent.right; anchors.rightMargin: 28; y: -2
-                        width: changeRow.implicitWidth + 16; height: 31.3; radius: 4
-                        color: changeHover.hovered ? root.th.menuHover : "transparent"
-                        Row { id: changeRow; anchors.centerIn: parent; spacing: 4
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder-20"; size: 20; color: root.th.onFill(hcFill8, root.th.textStrong) }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill8, root.th.text) } }
-                        HoverHandler { id: changeHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: folderPick.open() }
-                        enabled: !root.locked("downloadDir")
-                        opacity: enabled ? 1 : 0.5
-                        Accessible.role: Accessible.Button
+                        label: qsTr("Change")
                         Accessible.name: qsTr("Change download location")
+                        enabled: !root.locked("downloadDir")
+                        onClicked: folderPick.open()
                     }
                 }
                 SettingsParts.Managed { visible: root.locked("downloadDir") }
@@ -5894,7 +5941,7 @@ Rectangle {
                     label: qsTr("Always ask where to save downloaded file")
                     on: root.local("askDownloadLocation", "false") === "true"
                     usable: !root.locked("askDownloadLocation")
-                    onToggled: v => Backends.settings.setSetting("askDownloadLocation", v ? "true" : "false")
+                    onToggled: v => root.setLocal("askDownloadLocation", v ? "true" : "false")
                 }
                 SettingsParts.Managed { visible: root.locked("askDownloadLocation") }
                 FolderDialog {
@@ -5915,12 +5962,23 @@ Rectangle {
                 // offers the desktop's own app for Word files) and Browser
                 // (synced "web"). OST opens Teams' choice in its app host
                 // (api::office_open) and keeps the device's choice in
-                // "fileOpenIn"; without one, the synced value decides.
+                // "fileOpenIn"; without one the synced value decides, and for
+                // an Unknown or missing one Teams' default, Browser unless
+                // ECS says otherwise (FilesBackend.fileOpenDefault, as opening
+                // a file goes by).
                 readonly property string app: root.page === "files" ? Backends.core.officeAppName() : ""
-                readonly property string synced: root.prop("userPersonalSettings", ["filesSettings", "fileOpenPreference"], "teamsV2")
-                property string choice: root.page === "files" ? (Backends.settings.setting("fileOpenIn") || (synced === "web" ? "web" : "teams")) : ""
+                readonly property string synced: String(root.prop("userPersonalSettings", ["filesSettings", "fileOpenPreference"], ""))
+                /// The device's choices made here: each is read back, so the
+                /// page shows what opening a file reads.
+                property int picks: 0
+                /// (ECS may land with the page open: ecsLoads.)
+                readonly property string choice: {
+                    void openIn.picks
+                    void Backends.settings.ecsLoads
+                    return root.page === "files" ? (Backends.settings.setting("fileOpenIn") || Backends.files.fileOpenDefault(openIn.synced)) : ""
+                }
                 function pick(v) {
-                    Backends.settings.setSetting("fileOpenIn", v); choice = v
+                    Backends.settings.setSetting("fileOpenIn", v); picks++
                     if (v === "web" || v === "teams") root.setProp("userPersonalSettings", "filesSettings.fileOpenPreference", v === "web" ? "web" : "teamsV2")
                 }
                 // Teams free offers no Teams choice (Teams desktop 26304 with
@@ -5954,7 +6012,7 @@ Rectangle {
             }
             SettingsParts.Card {
                 visible: root.page === "files" && !root.personal
-                icon: "image-20"; title: qsTr("File previews")
+                icon: "glasses-20"; title: qsTr("File previews")
                 subtitle: qsTr("Show preview cards for files shared in chats, channels, and groups, including files you share.")
                 trailing: Component { SettingsParts.Toggle { on: root.prop("userPersonalSettings", ["filesSettings", "enableThumbnailPreview"], true) !== false; accessibleName: qsTr("File previews"); onToggled: v => root.setProp("userPersonalSettings", "filesSettings.enableThumbnailPreview", v) } }
             }
@@ -6064,7 +6122,7 @@ Rectangle {
                     rowHeight: 32
                     label: qsTr("Public preview")
                     checked: root.local("publicPreview", "false") === "true"
-                    onToggled: on => { Backends.settings.setSetting("publicPreview", on ? "true" : "false"); checked = on; Backends.settings.checkForUpdates() }
+                    onToggled: on => { root.setLocal("publicPreview", on ? "true" : "false"); Backends.settings.checkForUpdates() }
                 }
             }
 
@@ -6205,7 +6263,7 @@ Rectangle {
         signal clicked()
         width: 32; height: 31.3; radius: 4
         color: cbh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: root.th.text }
+        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: root.th.onFill(cb, root.th.text) }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
         Accessible.role: Accessible.Button
@@ -6265,10 +6323,11 @@ Rectangle {
         }
         HoverHandler { cursorShape: mr.draggable ? Qt.OpenHandCursor : (mr.expander ? Qt.PointingHandCursor : Qt.ArrowCursor) }
         Rectangle {
+            id: delButton
             anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 31.3; radius: 4
             color: delH.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.text }
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(delButton, root.th.text) }
             HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: mr.remove() }
             ToolTip.visible: delH.hovered
@@ -6729,20 +6788,20 @@ Rectangle {
         FluentIcon {
             x: 22; anchors.verticalCenter: parent.verticalCenter; size: 20
             name: src.mobile ? "phone-mobile-20" : "outlook-logo-20"
-            color: src.mobile ? root.th.hc("#6264A2", "#FFFFFF") : root.th.textStrong
+            color: root.th.onFill(src, src.mobile ? root.th.hc("#6264A2", "#FFFFFF") : root.th.textStrong)
         }
         Column {
             x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - 120
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
-            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: root.th.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(src, root.th.text) }
+            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: root.th.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(src, root.th.text) }
         }
-        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: root.th.textStrong }
+        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: root.th.onFill(src, root.th.textStrong) }
         Text {
             id: actText
             visible: !src.mobile && !!src.action
             anchors.right: parent.right; anchors.rightMargin: 26; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: src.action; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandForeground1
+            text: src.action; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(src, root.th.brandForeground1)
             font.underline: actHover.hovered
             HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: src.act() }

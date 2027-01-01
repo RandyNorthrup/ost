@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // Teams' App permissions (a tab's ··· ▸ App permissions), measured on
 // winpc 2026-11-09 for OneNote in OST Test Team: 600 wide, padding 24,
@@ -16,13 +17,17 @@ import QtQuick.Controls.Basic
 // title (14/20) 35 in, the subtitle (12/16, light) under it, and a switch
 // at the right. Changes stay on this device, as Teams keeps them, and the
 // tab's web view honours them.
+// By keyboard (TASK-0857): Close and each switch are a Tab stop, Enter or
+// Space presses; a switch flipped keeps the focus. Esc closes.
 Popup {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
-    onAboutToShow: inside.active = true
+    // (Opened again it starts over: the scope would keep the stop left.)
+    onAboutToShow: { inside.active = true; inside.item.focus = true }
     property string appId: ""
     readonly property var info: { const p = Backends.appHost.appPermissionsJson ? JSON.parse(Backends.appHost.appPermissionsJson) : null; return p && p.app === appId ? p : null }
+    readonly property var asked: info && info.items ? info.items : []
     readonly property var icons: ({ media: "camera-20", geolocation: "location-20", notifications: "alert-20", midi: "music-note-2-20", openExternal: "open-20" })
     function show(id) { appId = id; Backends.appHost.appPermissionsLoad(id); open() }
     modal: true; focus: true
@@ -31,6 +36,15 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: root.th.dialogScrim }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
     // What it shows, made when it first opens (TASK-0492).
     contentItem: Loader {
         id: inside
@@ -52,6 +66,12 @@ Popup {
                         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.close() }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.close() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.close() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.close() }
+                        FocusOutline {}
+                        Accessible.onPressAction: root.close()
                     }
                 }
                 Item { width: 1; height: 18 }
@@ -69,10 +89,14 @@ Popup {
                 Item { width: 1; height: 30 }
                 Text { visible: !!root.info && !!root.info.loading; text: qsTr("Loading…"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 Repeater {
-                    model: root.info && root.info.items ? root.info.items : []
+                    // (By number: a switch flipped brings the whole list anew,
+                    // and rows made anew would lose the keyboard.)
+                    model: root.asked.length
                     Item {
                         id: row
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: root.asked[index] || ({ kind: "", title: "", subtitle: "", on: false })
+                        function flip() { Backends.appHost.setAppPermission(root.appId, modelData.kind, !modelData.on) }
                         width: root.availableWidth; height: 40
                         FluentIcon { x: 0; y: 2; name: root.icons[row.modelData.kind] || "shield-keyhole-20"; size: 20; color: root.th.text }
                         Text { x: 35; y: 0; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: row.modelData.title; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
@@ -85,8 +109,15 @@ Popup {
                             border.width: row.modelData.on ? 0 : 1; border.color: root.th.textSecondary
                             Rectangle { width: 14; height: 14; radius: 7; anchors.verticalCenter: parent.verticalCenter; x: row.modelData.on ? parent.width - width - 3 : 3; color: row.modelData.on ? root.th.hc("white", "#000000") : root.th.textSecondary }
                             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: Backends.appHost.setAppPermission(root.appId, row.modelData.kind, !row.modelData.on) }
+                            TapHandler { onTapped: row.flip() }
                             Accessible.role: Accessible.CheckBox; Accessible.name: row.modelData.title; Accessible.checked: !!row.modelData.on
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) row.flip() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) row.flip() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) row.flip() }
+                            FocusOutline { anchors.margins: -3; radius: 13 }
+                            Accessible.onPressAction: row.flip()
+                            Accessible.onToggleAction: row.flip()
                         }
                     }
                 }

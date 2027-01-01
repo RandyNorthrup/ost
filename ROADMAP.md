@@ -1,8 +1,10 @@
 # Roadmap
 
 What OST intends to do, and not do, over the next year (December 2026 to
-December 2027). It shows the direction, not promises or dates; the
-[backlog](backlog/tasks) has the individual tasks, and the maintainer
+December 2027). It shows the direction, not promises or dates. The
+individual tasks are the [issues](https://github.com/RandyNorthrup/ost/issues):
+look there for something to do and to offer help. The files in
+[backlog/tasks](backlog/tasks) are each task's detailed log. The maintainer
 updates this file as plans change ([GOVERNANCE.md](GOVERNANCE.md)).
 
 ## The goal

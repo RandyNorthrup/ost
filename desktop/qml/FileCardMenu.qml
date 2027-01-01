@@ -13,6 +13,7 @@ import QtQuick.Window
 // SharePoint address and whether it is a favorite).
 Item {
     id: root
+    readonly property Item winContent: Window.contentItem
     property var items: ({})
     property var file: null
     property var pending: null
@@ -59,8 +60,8 @@ Item {
         const known = root.items[file.object_url]
         if (!known || !known.item) { root.pending = { file: file, label: label }; root.lookUp(file); return }
         const it = known.item
-        if (label === "Share") { share.active = true; share.item.openFor({ site: it.sp_site, list: it.sp_list, item: it.sp_item }, file.name, file.file_type, file.object_url) }
-        else if (label === "Copy link") { actions.active = true; actions.item.copyLinkNow(it) }
+        if (label === "Share") { share.active = true; const dlg = share.item as ShareFileDialog; dlg.openFor({ site: it.sp_site, list: it.sp_list, item: it.sp_item }, file.name, file.file_type, file.object_url) }
+        else if (label === "Copy link") { actions.active = true; const fa = actions.item as FileActions; fa.copyLinkNow(it) }
     }
     Connections {
         target: Backends.files
@@ -92,13 +93,13 @@ Item {
     // The menu and dialogs open over the window's content.
     MenuPopup {
         id: menu
-        parent: root.Window.contentItem || root
+        parent: root.winContent || root
         minRowWidth: 172
         onPicked: i => { if (root.file) root.act(root.file, items[i].act) }
     }
     // (Made when first used: a channel shows many cards.)
     Loader { id: share; active: false; sourceComponent: ShareFileDialog {} }
-    Loader { id: actions; active: false; parent: root.Window.contentItem || root; anchors.fill: parent; z: -1; sourceComponent: FileActions {} }
+    Loader { id: actions; active: false; parent: root.winContent || root; anchors.fill: parent; z: -1; sourceComponent: FileActions {} }
     function menuForTest() { return { open: menu.opened, items: menu.items.map(i => i.label) } }
     function closeMenuForTest() { menu.close() }
 }

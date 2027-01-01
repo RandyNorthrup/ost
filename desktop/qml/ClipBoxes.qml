@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Window
@@ -101,7 +102,8 @@ Item {
         id: recorderLoader
         active: false
         sourceComponent: VideoClipRecorder {
-            onFinished: clip => root.recordingFinished(recorderLoader.item ? recorderLoader.item.chatId : "", clip)
+            id: rec
+            onFinished: clip => root.recordingFinished(rec.chatId, clip)
         }
     }
     /// The recorder finished `clip`, recorded for `recordedFor`: into the

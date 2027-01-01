@@ -174,19 +174,23 @@ impl TeamsClient {
         let started = std::time::Instant::now();
         // (Before the config: the sign-in it belongs to.)
         let session = crate::auth::session();
-        let mut config = Config::shared()?;
+        // (Another account's than the window's: refused before a refresh
+        // spends or sends anything of it; TASK-1205.)
+        let mut config = Config::of_window()?;
 
         if crate::auth::oauth::needs_refresh(&config) {
             if config.get_refresh_token().is_some() {
                 tracing::info!("Tokens missing or expired, refreshing...");
                 match crate::auth::oauth::refresh_expired().await {
                     Ok(true) => {
-                        config = Config::shared()?;
+                        config = Config::of_window()?;
                         tracing::info!("Token refreshed");
                     }
                     Ok(false) => {
                         bail!("No refresh token available. {}", sign_in_again());
                     }
+                    // (Stored since the check above.)
+                    Err(e) if e.is::<crate::auth::pin::AnotherAccount>() => return Err(e),
                     Err(e) => {
                         bail!("Token refresh failed: {:#}. {}", e, sign_in_again());
                     }
@@ -211,6 +215,18 @@ impl TeamsClient {
         Ok(Self {
             http,
             config,
+            session,
+        })
+    }
+
+    /// The sign-in as it is stored, for what is known of the account without
+    /// a request: nothing is renewed, so its tokens may have run out. None
+    /// when the config can't be read.
+    pub(super) fn as_stored() -> Option<Self> {
+        let session = crate::auth::session();
+        Some(Self {
+            http: token_hosts::http_client(),
+            config: Config::shared().ok()?,
             session,
         })
     }
@@ -1079,6 +1095,7 @@ impl TeamsClient {
         super::user_props::wrote(self, method, url);
         super::thread_read::wrote(self, method, url);
         super::quick_views::wrote(self, method, url);
+        super::activity::feed_read::wrote(self, method, url);
         super::missing::wrote(self, method, url);
         super::messages::wrote(self, method, url);
     }
@@ -1141,6 +1158,11 @@ impl TeamsClient {
         }
     }
 
+    /// Whether the chat service has asked for a wait that isn't over.
+    pub fn chat_held(&self) -> bool {
+        !chat_gate::remaining(&self.chat_service_url()).is_zero()
+    }
+
     /// Send a chat-service request through the service's shared throttle
     /// ([`chat_gate`]): while the service has asked for a wait (a 429), a
     /// call waits out the last two seconds of it or is refused at once as
@@ -1168,7 +1190,10 @@ impl TeamsClient {
 pub mod chat_gate {
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    // (Tokio's clock, the one its waits run on: a test that holds it steps
+    // through a hold.)
+    use tokio::time::Instant;
 
     struct Gate {
         until: Instant,
@@ -1216,14 +1241,43 @@ pub mod chat_gate {
         Duration::from_secs_f64(secs).min(MAX_BACKOFF)
     }
 
+    #[cfg(test)]
+    thread_local! {
+        static FIXED_SPREAD: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// Pin [`spread`] on this thread until dropped (tests that check
+    /// `wait_for_chat_gate` without wall-clock jitter).
+    #[cfg(test)]
+    pub struct FixedSpread(Option<Duration>);
+
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    impl Drop for FixedSpread {
+        fn drop(&mut self) {
+            FIXED_SPREAD.with(|c| c.set(self.0));
+        }
+    }
+
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn fix_spread(d: Duration) -> FixedSpread {
+        FixedSpread(FIXED_SPREAD.with(|c| c.replace(Some(d))))
+    }
+
     /// A spread of 250 ms to 2 s for waiters leaving a closed gate, so
     /// they don't all ask the moment it opens.
+    /// (Random, not from the clock: loops woken together ask within the
+    /// same millisecond.)
     pub fn spread() -> Duration {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or_default();
-        Duration::from_millis(250 + u64::from(nanos % 1_750_000_000) / 1_000_000)
+        #[cfg(test)]
+        if let Some(fixed) = FIXED_SPREAD.with(std::cell::Cell::get) {
+            return fixed;
+        }
+        let mut random = [0u8; 4];
+        // (No random bytes: the shortest.)
+        let _ = getrandom::fill(&mut random);
+        Duration::from_millis(250 + u64::from(u32::from_ne_bytes(random)) % 1_751)
     }
 
     /// A test server gone: its gates go with it, so another test's server
@@ -1378,11 +1432,31 @@ pub mod user_action {
         if still() { Ok(()) } else { Err(Stopped.into()) }
     }
 
+    /// The wait before the next try after the 429 of try `tries` (0
+    /// first), which asked for `asked`: Teams' for a person's action; None
+    /// once its retries are used up.
+    fn persons_wait(tries: u32, asked: Option<Duration>) -> Option<Duration> {
+        (tries < RETRIES).then(|| asked.unwrap_or_default().max(backoff(tries + 1)))
+    }
+
     /// Run `call` against the chat service at `url` as Teams runs a
     /// person's action: through a hold, and again after a 429.
-    pub async fn run<T, F, Fut>(
+    pub async fn run<T, F, Fut>(url: &str, still: impl Fn() -> bool, call: F) -> anyhow::Result<T>
+    where
+        F: FnMut(u32) -> Fut,
+        Fut: std::future::Future<Output = anyhow::Result<T>>,
+    {
+        run_by(url, still, persons_wait, call).await
+    }
+
+    /// [`run`] by the caller's own rule for a 429: `wait_for` gets the
+    /// number of the try refused (0 first) and the wait it asked for, and
+    /// says how long to wait before the next one, or None to give up with
+    /// that 429 (a scheduled message waits as the outbox sends, TASK-1002).
+    pub async fn run_by<T, F, Fut>(
         url: &str,
         still: impl Fn() -> bool,
+        mut wait_for: impl FnMut(u32, Option<Duration>) -> Option<Duration>,
         mut call: F,
     ) -> anyhow::Result<T>
     where
@@ -1410,11 +1484,10 @@ pub mod user_action {
                 Some(h) if h.status == 429 => h.retry_after,
                 _ => return Err(e),
             };
-            if tries >= RETRIES {
+            let Some(delay) = wait_for(tries, asked) else {
                 return Err(e);
-            }
+            };
             tries += 1;
-            let delay = asked.unwrap_or_default().max(backoff(tries));
             tracing::info!(
                 wait_ms = delay.as_millis() as u64,
                 retry = tries,
@@ -1814,7 +1887,18 @@ pub fn throttle_wait(
 /// request (HTTP 429): as long as its `Retry-After` says (Teams'
 /// HttpThrottleHandler), or 2, 4 and 8 s apart when it says nothing; up
 /// to three more times.
-pub async fn retry_throttled<T, F, Fut>(mut f: F) -> Result<T>
+pub async fn retry_throttled<T, F, Fut>(f: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    retry_throttled_while(|| true, f).await
+}
+
+/// [`retry_throttled`] for work that may no longer be wanted when its wait
+/// is over (its chat left, its account signed out): `still` false after a
+/// wait ends it with [`user_action::Stopped`], and the request isn't made.
+pub async fn retry_throttled_while<T, F, Fut>(still: impl Fn() -> bool, mut f: F) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T>>,
@@ -1829,6 +1913,9 @@ where
                         "throttled (429): asking again"
                     );
                     tokio::time::sleep(wait).await;
+                    if !still() {
+                        return Err(user_action::Stopped.into());
+                    }
                     fallback *= 2;
                 }
                 None => return Err(e),

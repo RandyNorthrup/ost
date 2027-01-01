@@ -6,7 +6,7 @@
 //! refuses (0.6.2): whatever the check allows the path takes, and the
 //! other way round, at maxMessageContentSize and around now.
 
-use super::{Compose, clip_message_html, compose_outgoing, refusal, sent_len};
+use super::{Compose, clip_message_html, compose_outgoing, refusal, sent_len, window_send_refusal};
 use cxx_qt_lib::QString;
 use teams_cli::api;
 use teams_cli::api::outbox::MAX_MESSAGE_CONTENT_SIZE as MAX;
@@ -218,6 +218,53 @@ fn a_clips_card_counts_as_its_message_measures_it() {
                 refusal(checked, None, NOW).is_none(),
                 len <= MAX,
                 "{kind} at {len}"
+            );
+        }
+    }
+}
+
+/// A chat's own window sends to chats only; to a channel, a post's thread or
+/// nowhere it says why, which its box shows and keeps everything.
+#[test]
+fn a_chats_window_says_why_it_cant_send_to_a_channel() {
+    for chat in [CHAT, "48:notes", "19:a_b@unq.gbl.spaces"] {
+        assert_eq!(window_send_refusal(chat), None, "{chat}");
+    }
+    for not_a_chat in [
+        "19:0123456789abcdef0123456789abcdef@thread.tacv2",
+        "19:0123456789abcdef0123456789abcdef@thread.v2;messageid=1797900000001",
+        "",
+    ] {
+        let why = window_send_refusal(not_a_chat).unwrap_or_default();
+        assert!(why.starts_with("This wasn't sent"), "{not_a_chat}: {why}");
+    }
+}
+
+/// Every send whose box empties itself once it went gives back why it
+/// didn't, before it takes anything set for the message: no bare return,
+/// which its box would take for sent.
+#[test]
+fn a_send_never_returns_without_a_word() {
+    let src = include_str!("backend_chat.rs");
+    for (name, asks) in [
+        ("send_chat_window_message", "window_send_refusal(&chat)"),
+        ("send_chat_window_files", "window_send_refusal(&chat)"),
+        ("send_chat_window_files_html", "window_send_refusal(&chat)"),
+        ("send_channel_post", "self.channel_send_refusal("),
+        ("send_channel_clip_post", "self.channel_send_refusal("),
+        ("send_thread_files_html", "self.thread_send_refusal("),
+        ("send_thread_reply", "self.thread_send_refusal("),
+        ("send_thread_clip", "self.thread_send_refusal("),
+    ] {
+        let at = src.find(&format!("    pub fn {name}(")).unwrap();
+        let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+        assert!(body.contains(") -> QString {"), "{name}");
+        assert!(!body.contains("return;"), "{name}");
+        let asked = body.find(asks).unwrap_or(usize::MAX);
+        for takes in ["std::mem::take(", ".take()", "self.send_", ".window_send("] {
+            assert!(
+                body.find(takes).is_none_or(|t| asked < t),
+                "{name}: {takes} before it asks"
             );
         }
     }

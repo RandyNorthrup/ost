@@ -1,0 +1,19 @@
+# Join a team with a code (JoinTeamPage.qml, JoinTeamDialog.qml, NewTeamJump.qml;
+# TASK-0792, TASK-0797). A private team's code looks the team up and shows it; its
+# owners are asked once, by Join. A public team's code joins it, and the app leaves
+# the page for the team's first channel once the team list has the team.
+timeout 120
+rc js window.openTeamPage("join")
+expect 30 [window.teamPage, window.joinTeamPage.suggestedLoaded] == ["join",true]
+rc js window.joinTeamPage.joinByCode("flowprv")
+expect 20 (d => [d.visible, d.phase, d.team && [d.team.name, d.team.members, d.team.private], d.joinStatus])(Array.from(window.joinTeamPage.data).find(d => d.objectName === "joinTeamDialog")) == [true,"team",["Flow private team",4,true],"NotJoined"]
+rc js Array.from(window.joinTeamPage.data).find(d => d.objectName === "joinTeamDialog").ask()
+expect 20 (d => [d.visible, d.joinStatus, window.teamPage])(Array.from(window.joinTeamPage.data).find(d => d.objectName === "joinTeamDialog")) == [true,"Pending","join"]
+rc js Array.from(window.joinTeamPage.data).find(d => d.objectName === "joinTeamDialog").close()
+phase joined
+rc js window.joinTeamPage.joinByCode("flowpub")
+expect 30 [window.teamPage, chatBackend.currentChatId, chatBackend.currentChatName] == ["","19:flowlobby@thread.tacv2","Lobby"]
+request POST https://teams.microsoft.com/api/mt/amer/beta/teams/joinByCode?restrictJoinToPublicTeam=true flowprv
+request POST https://teams.microsoft.com/api/mt/amer/beta/teams/joinByCode?restrictJoinToPublicTeam=true flowpub
+request GET https://teams.microsoft.com/api/mt/amer/beta/teams/getTeamInfo?groupId=77777777-0000-4000-8000-000000000001
+requests POST https://teams.microsoft.com/api/mt/amer/beta/teams/joinRequest/ == 1

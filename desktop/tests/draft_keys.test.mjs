@@ -27,6 +27,17 @@ test("Drafts lists a reply's draft under Channels", () => {
     assert.equal(inChannel("19:meeting_x@thread.v2"), false);
 });
 
+test("Drafts lists a listed legacy @thread.skype channel and its replies under Channels, not unlisted ones", () => {
+    const legacy = "19:legacy@thread.skype";
+    const unlisted = "19:group@thread.skype";
+    const teams = JSON.stringify([{ channels: [{ id: legacy }] }]);
+    assert.equal(inChannel(legacy, teams), true);
+    assert.equal(inChannel(legacy + ";messageid=1797900000001", teams), true);
+    assert.equal(inChannel(unlisted, teams), false);
+    assert.equal(inChannel(unlisted + ";messageid=1797900000001", teams), false);
+    assert.equal(inChannel(legacy, ""), false);
+});
+
 test("a reply's draft opens its post in its channel, a chat's as its chat", () => {
     assert.deepEqual(JSON.parse(openLink(REPLY)), { kind: "message", thread: CHANNEL, message: "1797900000001", parent: "1797900000001" });
     assert.equal(openLink(CHANNEL), "");
@@ -35,7 +46,7 @@ test("a reply's draft opens its post in its channel, a chat's as its chat", () =
 
 test("Drafts and Main go by them", () => {
     const drafts = readFileSync(new URL("../qml/DraftsView.qml", import.meta.url), "utf8");
-    assert.ok(drafts.indexOf('(chip === "channels") === DraftKeys.inChannel(d.id)') > 0);
+    assert.ok(drafts.indexOf('(chip === "channels") === DraftKeys.inChannel(d.id, root.teamsJson)') > 0);
     const main = readFileSync(new URL("../qml/Main.qml", import.meta.url), "utf8");
     const open = main.slice(main.indexOf("onOpenDraft: (id, name) => {"));
     assert.ok(open.indexOf("const link = DraftKeys.openLink(id)") > 0);

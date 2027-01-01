@@ -380,6 +380,13 @@ impl MeetingVideo {
         }
     }
 
+    /// The data channel ended, and what ran on it.
+    #[cfg(all(test, feature = "audio"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn ended(&self) -> bool {
+        self.task.is_finished()
+    }
+
     fn changed(&self) {
         let _ = self.commands.send(Command::Resend);
     }
@@ -815,6 +822,8 @@ async fn run(
                                     serde_json::json!({
                                         "callAgentPath": "ost/transcript/",
                                         "body": v,
+                                        // From a 1:1 call's own data channel.
+                                        "peer": peer.is_some(),
                                     })
                                     .to_string(),
                                 );

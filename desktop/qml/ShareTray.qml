@@ -41,12 +41,18 @@ Popup {
     /// Without one Teams' tray (26304, testpc1 with no camera, 2026-12-12)
     /// has no Presenter mode section and no Content from camera.
     property bool cameraAvailable: true
+    /// Only the screen, a window and the content camera can be shared: a
+    /// meeting that called us in takes no presenter mode and no live content
+    /// (TASK-1238).
+    property bool screensOnly: false
+    readonly property bool modesShown: cameraAvailable && !screensOnly
+    readonly property bool whiteboardShown: !Backends.core.personalAccount && !screensOnly
     /// The room the Presenter mode section takes (its heading, radios and
     /// Add background, down to the Screen and Window labels) and the
     /// Content from camera row's, left out without a camera (measured
     /// against Teams' tray: its Screen label 90.3 higher, PowerPoint Live
     /// 61 more).
-    readonly property real presenterGap: cameraAvailable ? 0 : 90.3
+    readonly property real presenterGap: modesShown ? 0 : 90.3
     readonly property real cameraGap: cameraAvailable ? 0 : 61
     /// Your meeting policy's ScreenSharingMode (Teams' setScreenSharingMode,
     /// TASK-0642): "EntireScreen"; "SingleApplication", windows only;
@@ -71,7 +77,7 @@ Popup {
     signal pickBackground(var background)
     signal whiteboard()
     /// The Whiteboard row's room, left out for a personal account.
-    readonly property real whiteboardGap: Backends.core.personalAccount ? 60 : 0
+    readonly property real whiteboardGap: whiteboardShown ? 0 : 60
     /// Content from camera ▸ Whiteboard, Document or Video.
     signal contentCamera(string type)
     signal officeFile(string kind, var file)
@@ -123,7 +129,7 @@ Popup {
                 visible: tray.drill !== ""
                 x: 21; y: 23; width: 20; height: 20; radius: 4
                 color: backHover.hovered ? tray.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; size: 20; name: "chevron-left-20"; color: tray.th.text }
+                FluentIcon { anchors.centerIn: parent; size: 20; name: "chevron-left-20"; color: tray.th.onFill(backButton, tray.th.text) }
                 HoverHandler { id: backHover }
                 TapHandler { onTapped: tray.drill = "" }
                 Accessible.role: Accessible.Button
@@ -163,9 +169,9 @@ Popup {
                 id: body
                 width: flick.width
                 // Teams' content: 622 (the last row ends at 621.7).
-                implicitHeight: 622 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
+                implicitHeight: (tray.screensOnly ? 359.7 : 622) - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                 Text {
-                    visible: tray.cameraAvailable
+                    visible: tray.modesShown
                     x: 23.7; y: 10; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Presenter mode")
                     font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.text
@@ -175,7 +181,7 @@ Popup {
                 // the camera modes need the camera ("Turn on your camera
                 // to select this layout").
                 Row {
-                    visible: tray.cameraAvailable
+                    visible: tray.modesShown
                     x: 23.7; y: 41
                     spacing: 10
                     Repeater {
@@ -194,7 +200,7 @@ Popup {
                             color: checked ? tray.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : !usable ? tray.th.pick("#F0F0F0", "#141414", "#000000") : mh.hovered ? tray.th.menuHover : tray.th.surface
                             border.width: 0.67
                             border.color: checked ? tray.th.pick("#BDBDBD", "#666666", "#FFFFFF") : tray.th.pick("#FFFFFF", "#141414", "#000000")
-                            FluentIcon { anchors.centerIn: parent; size: 20; name: mode.modelData.icon + (mode.checked ? "-filled" : ""); color: mode.usable ? tray.th.text : tray.th.disabled }
+                            FluentIcon { anchors.centerIn: parent; size: 20; name: mode.modelData.icon + (mode.checked ? "-filled" : ""); color: mode.usable ? tray.th.onFill(mode, tray.th.text) : tray.th.disabled }
                             HoverHandler { id: mh }
                             TapHandler { enabled: mode.usable; onTapped: tray.pickMode(mode.modelData.key) }
                             ToolTip.visible: mh.hovered
@@ -208,7 +214,7 @@ Popup {
                     }
                 }
                 SettingsParts.Button {
-                    visible: tray.cameraAvailable
+                    visible: tray.modesShown
                     x: 204.3; y: 42; label: qsTr("Add background")
                     onClicked: tray.drill = "backgrounds"
                 }
@@ -262,7 +268,7 @@ Popup {
                 // leaves it out and the rows below move up.
                 RowButton {
                     x: 23.7; y: 238.3 - tray.presenterGap; height: 36
-                    visible: !Backends.core.personalAccount
+                    visible: tray.whiteboardShown
                     accessibleName: qsTr("Share %1").arg(qsTr("Microsoft Whiteboard")) + " " + qsTr("Start Whiteboard")
                     title: qsTr("Microsoft Whiteboard")
                     subtitle: qsTr("Start Whiteboard")
@@ -292,6 +298,7 @@ Popup {
                 }
                 // PowerPoint Live and Excel Live.
                 OfficeSection {
+                    visible: !tray.screensOnly
                     y: 359.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     title: qsTr("PowerPoint Live")
                     subtitle: qsTr("See your notes, slides, and audience while you present.")
@@ -299,6 +306,7 @@ Popup {
                     onPicked: f => tray.officeFile("ppt", f)
                 }
                 OfficeSection {
+                    visible: !tray.screensOnly
                     y: 451.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     title: qsTr("Excel Live")
                     subtitle: qsTr("Share a workbook for everyone to work on together.")
@@ -306,6 +314,7 @@ Popup {
                     onPicked: f => tray.officeFile("excel", f)
                 }
                 Column {
+                    visible: !tray.screensOnly
                     x: 23.7; y: 555.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     spacing: 2
                     BrowseRow { icon: "onedrive-color"; colour: true; label: qsTr("Browse OneDrive"); onPicked: tray.browse("onedrive") }
@@ -390,7 +399,7 @@ Popup {
                     x: 64.6; y: cc.modelData.type === "whiteboard" ? 6.7 : 12.7; height: 20; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: cc.modelData.title
-                    font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.text
+                    font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.onFill(cc, tray.th.text)
                 }
                 Text {
                     x: 64.6; y: cc.modelData.type === "whiteboard" ? 26.7 : 32.7
@@ -398,7 +407,7 @@ Popup {
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     textFormat: Text.PlainText
                     text: cc.modelData.text
-                    font.family: tray.th.font; font.pixelSize: 12; color: tray.th.text
+                    font.family: tray.th.font; font.pixelSize: 12; color: tray.th.onFill(cc, tray.th.text)
                 }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { tray.close(); tray.contentCamera(cc.modelData.type) } }
@@ -411,7 +420,7 @@ Popup {
     component Tile: Rectangle {
         id: tile
         /// The window's theme, typed: read it as tile.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string accessibleName
         /// Turned off by your admin's policy: dimmed, its reason on hover.
         property bool off: false
@@ -435,7 +444,7 @@ Popup {
     component RowButton: Rectangle {
         id: rb
         /// The window's theme, typed: read it as rb.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string accessibleName
         property string title
         property string subtitle
@@ -451,14 +460,14 @@ Popup {
             width: parent.width - x; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: rb.title
-            font.family: rb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rb.th.text
+            font.family: rb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rb.th.onFill(rb, rb.th.text)
         }
         Text {
             x: rb.textX; y: 20; height: 16; verticalAlignment: Text.AlignVCenter
             width: parent.width - x; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: rb.subtitle
-            font.family: rb.th.font; font.pixelSize: 12; color: rb.subtitleColor
+            font.family: rb.th.font; font.pixelSize: 12; color: rb.th.onFill(rb, rb.subtitleColor)
         }
         HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: rb.picked() }
@@ -469,7 +478,7 @@ Popup {
     component OfficeSection: Item {
         id: os
         /// The window's theme, typed: read it as os.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string title
         property string subtitle
         property var files: []
@@ -512,7 +521,7 @@ Popup {
                         width: parent.width - 38; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: fr.modelData.name || ""
-                        font.family: os.th.font; font.pixelSize: 14; color: os.th.text
+                        font.family: os.th.font; font.pixelSize: 14; color: os.th.onFill(fr, os.th.text)
                     }
                     HoverHandler { id: frHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: os.picked(fr.modelData) }
@@ -525,7 +534,7 @@ Popup {
     component BrowseRow: Rectangle {
         id: br
         /// The window's theme, typed: read it as br.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: tray.th
         property string icon
         property bool colour: false
         property string label
@@ -538,12 +547,12 @@ Popup {
             source: br.colour ? "../assets/icons/" + br.icon + ".svg" : ""
             sourceSize: Qt.size(36, 36)
         }
-        FluentIcon { visible: !br.colour; x: 7; y: 5; size: 18; name: br.colour ? "" : br.icon; color: br.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+        FluentIcon { visible: !br.colour; x: 7; y: 5; size: 18; name: br.colour ? "" : br.icon; color: br.th.onFill(br, br.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         Text {
             x: 32; y: 6.7; height: 18.7; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: br.label
-            font.family: br.th.font; font.pixelSize: 14; color: br.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: br.th.font; font.pixelSize: 14; color: br.th.onFill(br, br.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
         }
         HoverHandler { id: brHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: br.picked() }

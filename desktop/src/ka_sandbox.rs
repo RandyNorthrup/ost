@@ -473,6 +473,9 @@ fn harden() -> Result<(), String> {
 /// (the kernel kills it past 340), 1.5 GiB of data (the VM itself stops
 /// at 992 MiB), and no descriptors but stdin, stdout and stderr.
 fn confine() {
+    // (Process lists would say "exe": see command.)
+    // SAFETY: prctl reads one live C string.
+    unsafe { libc::prctl(libc::PR_SET_NAME, c"ost-ka-sandbox".as_ptr()) };
     let limit = |res, soft: u64, hard: u64| {
         let r = libc::rlimit {
             rlim_cur: soft,
@@ -579,10 +582,12 @@ pub struct Bounds {
     pub call_timeout: Duration,
 }
 
-/// The production sandbox process.
+/// The production sandbox process: the running file itself. (Once an update
+/// has put another in its place, current_exe names one that's gone, and the
+/// new one isn't this OST's; TASK-1323, as pdf_pages.rs's command.)
 pub fn command() -> std::io::Result<tokio::process::Command> {
-    let mut c = command_for(std::env::current_exe()?);
-    c.arg(CHILD_FLAG);
+    let mut c = command_for("/proc/self/exe".into());
+    c.arg0("ost-desktop").arg(CHILD_FLAG);
     Ok(c)
 }
 
@@ -627,12 +632,26 @@ fn exit_text(status: std::process::ExitStatus) -> String {
 /// Run `plan` in a sandbox process started from `cmd`: calls whose path
 /// `allowed` accepts go to `call` (at most `bounds.parallel` at once).
 pub async fn run<F, Fut>(
-    mut cmd: tokio::process::Command,
+    cmd: tokio::process::Command,
     plan: Plan,
     bounds: Bounds,
     allowed: impl Fn(&str) -> bool,
     call: F,
 ) -> Run
+where
+    F: Fn(Call) -> Fut,
+    Fut: Future<Output = CallResult>,
+{
+    run_inner(cmd, plan, bounds, allowed, call).await.0
+}
+
+async fn run_inner<F, Fut>(
+    mut cmd: tokio::process::Command,
+    plan: Plan,
+    bounds: Bounds,
+    allowed: impl Fn(&str) -> bool,
+    call: F,
+) -> (Run, Option<std::process::ExitStatus>)
 where
     F: Fn(Call) -> Fut,
     Fut: Future<Output = CallResult>,
@@ -649,24 +668,30 @@ where
     {
         Ok(c) => c,
         Err(e) => {
-            return Run {
-                finish: fail(
-                    format!("The sandbox could not start: {e}"),
-                    "sandboxInitialization",
-                ),
-                tool_calls,
-                budget_spent,
-                exec_ms: 0,
-            };
+            return (
+                Run {
+                    finish: fail(
+                        format!("The sandbox could not start: {e}"),
+                        "sandboxInitialization",
+                    ),
+                    tool_calls,
+                    budget_spent,
+                    exec_ms: 0,
+                },
+                None,
+            );
         }
     };
     let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
-        return Run {
-            finish: fail("The sandbox could not start", "sandboxInitialization"),
-            tool_calls,
-            budget_spent,
-            exec_ms: 0,
-        };
+        return (
+            Run {
+                finish: fail("The sandbox could not start", "sandboxInitialization"),
+                tool_calls,
+                budget_spent,
+                exec_ms: 0,
+            },
+            None,
+        );
     };
     let (mut finish, tool_calls, budget_spent) =
         converse(stdin, stdout, plan, bounds, allowed, call).await;
@@ -678,13 +703,16 @@ where
         finish.message = format!("{} ({})", finish.message, exit_text(status));
     }
     let _ = child.start_kill();
-    let _ = child.wait().await;
-    Run {
-        finish,
-        tool_calls,
-        budget_spent,
-        exec_ms: started.elapsed().as_millis() as i64,
-    }
+    let status = child.wait().await.ok();
+    (
+        Run {
+            finish,
+            tool_calls,
+            budget_spent,
+            exec_ms: started.elapsed().as_millis() as i64,
+        },
+        status,
+    )
 }
 
 /// The talk with a started sandbox over its pipes (`stdin`, `stdout`):
@@ -1354,26 +1382,40 @@ mod tests {
 
     #[tokio::test]
     async fn a_silent_sandbox_is_killed_at_the_deadline() {
+        use std::os::unix::process::ExitStatusExt;
         let mut p = plan("return 1;");
         p.timeout_ms = 200;
-        let t = Instant::now();
-        let run = run(
-            child_cmd("hang"),
-            p,
-            bounds(),
-            |_| true,
-            |c: Call| async move {
-                CallResult {
-                    call_id: c.call_id,
-                    success: true,
-                    result_json: None,
-                    error_json: None,
-                }
-            },
+        // 200 ms plan limit + 5 s grace; 30 s only fires if the deadline or kill breaks.
+        let (run, status) = tokio::time::timeout(
+            Duration::from_secs(30),
+            run_inner(
+                child_cmd("hang"),
+                p,
+                bounds(),
+                |_| true,
+                |c: Call| async move {
+                    CallResult {
+                        call_id: c.call_id,
+                        success: true,
+                        result_json: None,
+                        error_json: None,
+                    }
+                },
+            ),
         )
-        .await;
+        .await
+        .expect("silent sandbox was not killed before the deadline");
+        assert!(!run.finish.success);
         assert_eq!(run.finish.failure_reason, "runTimeout");
-        assert!(t.elapsed() < Duration::from_secs(10));
+        assert_eq!(
+            run.finish.message,
+            "Workflow stopped at the plan time limit (0s)"
+        );
+        assert_eq!(
+            status.and_then(|s| s.signal()),
+            Some(libc::SIGKILL),
+            "silent sandbox was not killed by SIGKILL"
+        );
     }
 
     #[test]

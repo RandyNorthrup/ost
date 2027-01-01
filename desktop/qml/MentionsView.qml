@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "collab_pane.mjs" as CollabPane
 
 // Quick views ▸ Mentions, as Teams lays it out (its Activities_Mentions
 // slice; message-slice-card rows measured on Teams web as ost-test1,
@@ -53,17 +54,35 @@ Rectangle {
     property string chip: ""
     // An Activity mention as a Mentions row (before 48:mentions is read).
     function fromActivity(a) {
-        return { id: a.id, record_id: "", activity_id: a.id, thread_id: a.thread_id || "", message_id: a.message_id || "",
-                 reply_chain: "", topic: a.context || "", channel: (a.thread_id || "").endsWith("@thread.tacv2"),
+        const thread = a.thread_id || ""
+        return { id: a.id, record_id: "", activity_id: a.id, thread_id: thread, message_id: a.message_id || "",
+                 reply_chain: "", topic: a.context || "", channel: CollabPane.isChannelConversation(thread, !!channelOf(thread)),
                  sender: a.actor_name || "", sender_mri: a.actor_mri || "", preview: a.preview || "",
                  time: a.time, unread: !!a.unread, saved: false }
     }
     // A conversation Teams knows: any chat, a channel of one of your teams.
     function known(m) { return !m.channel || !teams.length || !!channelOf(m.thread_id) }
-    readonly property var mentions: loaded
-        ? records.map(r => Object.assign({ id: r.record_id }, r)).filter(m => known(m))
+    readonly property var rows: loaded
+        ? records.map(r => Object.assign({ id: r.record_id }, r, {
+            channel: !!r.channel || CollabPane.isChannelConversation(r.thread_id || "", !!channelOf(r.thread_id || ""))
+          })).filter(m => known(m))
         : items.filter(i => i.kind === "mention").map(a => fromActivity(a)).filter(m => known(m))
-    readonly property var shown: mentions.filter(m => !chip
+    /// How many were unread when the last run ended (backend_kept_start.rs;
+    /// -1: not kept): what the chat list's Mentions counts until 48:mentions
+    /// is read, and with channels among them until the teams are read too
+    /// (TASK-0909). Nothing is announced for them.
+    property int unreadKept: -1
+    readonly property bool countKept: unreadKept >= 0
+        && (!loaded || (!teams.length && !Backends.chat.teamsJson && records.some(r => r.channel)))
+    /// The mentions as counted beside this view: the rows, but for a kept
+    /// count, which the first rows (and nameless ones past them) make up.
+    readonly property var mentions: countKept ? asCounted(rows, unreadKept) : rows
+    function asCounted(rows, unread) {
+        const out = rows.map((m, i) => Object.assign({}, m, { unread: i < unread }))
+        while (out.length < unread) out.push({ id: "", thread_id: "", unread: true })
+        return out
+    }
+    readonly property var shown: rows.filter(m => !chip
         || (chip === "unread" ? m.unread
             : chip === "channels" ? m.channel
             : !m.channel))
@@ -75,13 +94,14 @@ Rectangle {
     function load() { if (Backends.core.signedIn && !Backends.core.personalAccount) Backends.chat.channelAction("quick-mentions", "", "", "") }
     Connections {
         target: Backends.core
-        function onSignedInChanged() { if (Backends.core.signedIn) root.load() }
+        function onSignedInChanged() { if (Backends.core.signedIn) root.load(); else root.unreadKept = -1 }
     }
     Connections {
         target: Backends.chat
         function onChannelActionResultChanged() {
             const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op === "quick-mentions" && r.ok) { root.records = r.data || []; root.loaded = true }
+            else if (r.op === "quick-kept" && r.data && r.data.mentions_unread !== undefined) root.unreadKept = r.data.mentions_unread
         }
         function onQuickViewsVersionChanged() { root.load() }
     }
@@ -111,7 +131,7 @@ Rectangle {
             if (Backends.chat.activityKept) return
             let feed = []
             try { feed = JSON.parse(Backends.chat.activityJson || "[]") } catch (e) {}
-            if (root.newMentionInFeed(feed)) reload.restart()
+            if (root.newMentionInFeed(feed)) { root.unreadKept = -1; reload.restart() }
         }
         // Another account (its load, or a refused sign-in): nothing read
         // for the account before stays, its feed's mentions included (the
@@ -121,6 +141,7 @@ Rectangle {
             reload.stop()
             root.records = []
             root.loaded = false
+            root.unreadKept = -1
             root.feedMentions = null
             root.selectedId = ""
             root.load()
@@ -136,6 +157,7 @@ Rectangle {
     }
     /// Mark a mention read or unread: here at once, then where Teams keeps it.
     function setRead(m, read) {
+        root.unreadKept = -1
         if (m.record_id) {
             root.records = root.records.map(r => r.record_id === m.record_id ? Object.assign({}, r, { unread: !read }) : r)
             const act = activityFor(m)
@@ -338,7 +360,7 @@ Rectangle {
                         opacity: can ? 1 : 0; enabled: can
                         width: 24; height: 24; radius: 4
                         color: saveHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: root.th.onFill([hcFill2, hcFill1], root.th.text) }
                         HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggleSaved(row.modelData) }
                         ToolTip.visible: saveHover.hovered; ToolTip.delay: 500
@@ -351,7 +373,7 @@ Rectangle {
                         objectName: "mentionMore"
                         width: 24; height: 24; radius: 4
                         color: moreHover.hovered || rowMenu.opened ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, rowMenu.opened ? root.th.brand : root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill3, hcFill1], rowMenu.opened ? root.th.brand : root.th.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rowMenu.items = root.menuItems(row.modelData); rowMenu.openFor(hcFill3) } }
                         ToolTip.visible: moreHover.hovered && !rowMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")

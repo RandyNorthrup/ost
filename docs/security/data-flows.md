@@ -37,7 +37,7 @@ depends on the folder's mode, which is listed where it matters.
 | `~/.config/teams-cli/config.toml`, only with **Stay signed in without a keyring** or `OST_NO_KEYRING=1` (`src/config/mod.rs:46-50,151-153`) | All tokens, unencrypted | 0600, atomic (`src/config/mod.rs:756-784`) | At sign-out |
 | Memory only, when there is no keyring and no opt-in (`src/config/mod.rs:580-591`) | All tokens | Process memory | When OST quits |
 | Brokered tokens for embedded apps (`src/auth/broker.rs:29-31`) | Per-app NAA tokens | Process memory only | At sign-out or quit |
-| `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]` and `~/.cache/OST/QtWebEngine/…` (`desktop/src/backend.rs:8952-8991`) | Microsoft sign-in cookies; embedded apps' cookies, local storage, IndexedDB and cache. Session cookies stay in memory for the run (`AllowPersistentCookies`, `desktop/qml/Main.qml`) | QtWebEngine's defaults | Desktop sign-out deletes the account's profile before WebEngine next starts (`desktop/src/backend.rs:9006-9025,13382-13402`). `teams-cli logout` writes the same marker, so the desktop deletes it at its next start (`src/auth/oauth.rs` `logout`). |
+| `~/.local/share/OST/QtWebEngine/ost-apps[-<profile>]` and `~/.cache/OST/QtWebEngine/…` (`desktop/src/backend.rs:8952-8991`) | Microsoft sign-in cookies, among them two that OST sets itself: the identity broker's (`desktop/src/web_sso.rs`) and SharePoint's `SPOIDCRL` for your organization's own sites (`desktop/src/sp_session.rs`), which leave the store as you sign out; embedded apps' cookies, local storage, IndexedDB and cache. Session cookies stay in memory for the run (`AllowPersistentCookies`, `desktop/qml/Main.qml`) | QtWebEngine's defaults | Desktop sign-out deletes the account's profile before WebEngine next starts (`desktop/src/backend.rs:9006-9025,13382-13402`). `teams-cli logout` writes the same marker, so the desktop deletes it at its next start (`src/auth/oauth.rs` `logout`). |
 
 ### Configuration and account state (`~/.config/teams-cli/`, `profiles/<name>/` for another account)
 
@@ -48,7 +48,7 @@ depends on the folder's mode, which is listed where it matters.
 | `hub.json`, `hub-pins.json` | Unread counts, recent chats, pinned accounts | 0600; `hub-pins.json` changed under a lock (`src/config/mod.rs`) | When they change | Kept |
 | `topn-people.json` | Microsoft's "top people" list: colleagues' names | 0600 (`src/api/search.rs`) | On refresh | Kept |
 | `calling-endpoint-id` | A random id for this device's calls | 0600 (`src/trouter/registrar.rs`) | Once | Kept |
-| `chat-list.json`, `chat-names.json` | The chat list as last shown (names, previews) with the Activity feed's first page as shown (each item's kind, people, place, preview and ids, without the banner texts, template and context fields no view draws) and its read position, and group chats' members and their short profiles, for the next start; each names its account and is used only for it | 0600, atomic, written only while the account is signed in, at most every 30 s | On list and feed reads | An explicit sign-out deletes them. A sign-in that ends on its own (its refresh token refused) moves them aside (`*.aside`, tagged with the account's MRI and the time in `kept-aside.json`); they come back only if the same account signs back in within 15 minutes, and any other account's sign-in, the 15 minutes passing, or the next start after that deletes them (`src/auth/kept_aside.rs`, TASK-0886) |
+| `chat-list.json`, `chat-names.json` | The chat list as last shown (names, previews) with the Activity feed's first page as shown (each item's kind, people, place, preview and ids, without the banner texts, template and context fields no view draws) and its read position, how many saved messages, followed threads, unread mentions and due reminders you had (numbers alone, with the version the service gave the saved messages' list), and group chats' members and their short profiles, for the next start; each names its account and is used only for it | 0600, atomic, written only while the account is signed in, at most every 30 s | On list and feed reads | An explicit sign-out deletes them. A sign-in that ends on its own (its refresh token refused) moves them aside (`*.aside`, tagged with the account's MRI and the time in `kept-aside.json`); they come back only if the same account signs back in within 15 minutes, and any other account's sign-in, the 15 minutes passing, or the next start after that deletes them (`src/auth/kept_aside.rs`, TASK-0886) |
 
 Every file here is written by `write_private` (a new 0600 file, synced,
 renamed over the old one; `src/private_fs.rs`, `src/config/mod.rs`), and the
@@ -67,9 +67,15 @@ folder is made 0700 by whichever write gets there first.
 |---|---|---|---|
 | `ost-desktop[-<profile>].log` | Sign-in and call states, services called and errors, with credentials and personal data masked (below) | 0600 (`desktop/src/main.rs:302-322`) | Truncated at each start. With **Extended diagnostics data**, appended across starts. Only at start is a log over 64 MB moved to `.previous.log` (one generation); while OST runs the log has no size limit (`desktop/src/main.rs:103-108,312-319`) |
 | `drafts.json` | Unsent drafts (HTML) per chat | 0600 (`desktop/src/backend.rs` `save_drafts`) | Until sent or cleared; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
+| `draft-deletes.json` | Synced drafts sent or cleared here whose delete Teams hasn't answered: draft id, chat id, the account, the time and a digest of the text, not the text | 0600 (`desktop/src/draft_deletes.rs` `save`) | Until answered, 30 days at most; deleted at sign-out and when another account signs in |
 | `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:32-49`) | 0600, atomic, saves in order (`src/api/outbox.rs` `save_and_notify`); an unreadable file is kept as `outbox.json.bad` | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept until sign-out, which empties it in memory and deletes the file (`src/api/outbox.rs` `clear`) |
+| `held.json` | Messages Send was pressed on that hadn't gone: text and HTML, file paths and where each led when it was held (a path that leads elsewhere since is never sent), the chat id or the new chat's people (ids and names) and topic, the writer's id | 0600, atomic (`desktop/src/held.rs` `save`); an unreadable file is kept as it is | Until sent or deleted by the user; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
 | `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Until sign-out |
+| `event-forms.json` | A webinar or town hall form not saved when a sign-in was refused: its title, description, times and the people picked or typed, with the account it is for | 0600 (`desktop/src/event_forms_kept.rs` `keep`) | Until that account signs in again (given back once); deleted at sign-out and when another account signs in |
 | `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:32,65`) |
+| `user-actions.json` | The user's own chat changes waiting out a chat-service hold: which one, the chat's id and name, the message's id, a reaction's key, the account's id and the time; the message's edit time then; for an edit its text (HTML), quote, pictures and options, its request as it will be sent (HTML, quote, the mentioned people's ids and names, options), and a SHA-256 of how the message then looks. Also scheduled messages whose deletion waits in the same way: the message's row (its text too), the chat's id, its time, the account's id, and an unsaved edit of it | 0600, atomic (`desktop/src/user_actions.rs` `save`) | An entry until its change is saved or refused, a deletion's until the service has answered; an edit, a delete, an undelete or a reaction a run left is sent at that account's next start once its message was read, for 48 h after it was made and at most 10 failed requests, and dropped if the message was changed or deleted elsewhere (`judge`); what isn't sent is told once, then taken out; deleted at sign-out and when another account signs in |
+| `scheduled-cancels.json` | An earlier version's file of the scheduled messages whose deletion waits | 0600 | Taken over into `user-actions.json` at the first start and removed (`desktop/src/user_actions.rs` `open`, `save`); deleted at sign-out and when another account signs in |
+| `account.json` | The ids of the account whose drafts, queued messages and waiting changes are kept here | 0600 (`desktop/src/backend.rs` `forget_another_accounts_files_in`) | Until sign-out, or until another account signs in, whose ids replace it |
 
 The folder is made 0700 at start-up, before anything is written to it
 (`desktop/src/main.rs` `prepare_private_folders`), as are `~/.config/ost`
@@ -84,9 +90,10 @@ private.
 
 | Folder | Contents | Retention |
 |---|---|---|
+| `timelines[-<profile>]/` | The newest 100 messages of the last 64 conversations opened, each file naming its account; with a chat its members' ids, its thread's properties (topic, meeting with its join link, tabs, pins; no call's liveness) and your saved, followed and reminder marks (0600, `desktop/src/timeline_cache.rs`, `desktop/src/backend_open_kept.rs` `open_to_keep`) | An explicit sign-out deletes them. A sign-in that ends on its own moves the folder aside (`.aside`) with `chat-list.json`, by the same rules (`src/auth/kept_aside.rs`, TASK-0917) |
 | `images/` | Inline message images (0600, `desktop/src/backend.rs:11923-11954`), recording thumbnails, app icons | No eviction |
 | `photos/` | Profile pictures (0600), refetched after 24 hours (`desktop/src/backend.rs:12495,12514-12519`) | No eviction |
-| `card-images/`, `emoticons/`, `custom-emoji/` | Pictures from cards (any https host) and emoji (`src/api/emoticons.rs:399-441`) | No eviction |
+| `card-images/`, `emoticons/`, `custom-emoji/` | Pictures from cards (any https host), cards' Fluent icons (their drawings, as JSON), and emoji and stickers (`src/api/emoticons.rs`) | No eviction |
 | `thumbs/`, `preview/`, `sitelogos/` | File thumbnails and previews (`src/api/drive.rs:998,1087,1423`) | No eviction |
 | `open/<id>/` | Full copies of OneDrive or SharePoint files opened in a desktop app (`src/api/drive.rs:1436-1459`) | No eviction |
 | `attachments/` | Meeting invitation attachments opened with Preview (`desktop/src/backend.rs:34203-34215`) | No eviction |
@@ -182,12 +189,17 @@ model (TB1).
 - **Sign-out removes:**
   - the tokens;
   - the account's `accounts.json` entry;
+  - its changes and cancels still waiting out a hold (`user-actions.json`,
+    `scheduled-cancels.json`) and `account.json`, also with `teams-cli
+    logout`;
   - the account's web profile, before WebEngine next starts
     (`desktop/src/backend.rs:13356-13416`, `9003-9022`);
-  - the account's `drafts.json`, `outbox.json` and `chat-requests.json`,
-    and its kept timelines, also with `teams-cli logout`
-    (`desktop/src/backend.rs` `forget_signed_out_account_state`,
-    `src/auth/oauth.rs` `remove_desktop_account_files`).
+  - the account's `drafts.json`, `outbox.json`, `held.json`,
+    `chat-requests.json` and `draft-deletes.json`, and its kept
+    timelines, also with `teams-cli logout` (`desktop/src/backend.rs`
+    `forget_signed_out_account_state`, `src/auth/oauth.rs`
+    `remove_desktop_account_files`);
+  - its `event-forms.json`, in the same two ways.
 - **Removing an added account** also deletes its profile folder, web
   storage and its own state files (`desktop/src/backend.rs:9031-9059`).
 - **Sign-out leaves:**

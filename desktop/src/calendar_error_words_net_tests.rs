@@ -113,7 +113,7 @@ fn event(server: &MockServer, id: &str) {
 /// The failure as the desktop shows it: refused (not an open outcome), in
 /// `want`, with `title` (Teams' error dialog title) or none.
 fn shown(op: &str, args: &Value, e: &anyhow::Error, want: &str, title: Option<&str>) {
-    let (words, open) = failed_write_shown(e, refused_words(op, args), false);
+    let (words, open) = failed_write_shown(op, e, refused_words(op, args));
     assert!(!open, "{op}: '{e:#}' taken as open");
     assert_eq!(words, want, "{op}: '{e:#}'");
     assert_eq!(refusal_title(e).as_deref(), title, "{op}: '{e:#}'");

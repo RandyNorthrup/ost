@@ -27,7 +27,7 @@ fn rows(json: &str) -> Vec<Value> {
 
 #[test]
 fn rows_say_what_their_cancel_came_to_and_a_failed_read() {
-    let _one = cancels::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _one = crate::user_actions::TEST_LOCK.blocking_lock();
     cancels::reset_for_test(None);
     let list = [
         scheduled("1", "19:a@thread.v2"),
@@ -145,7 +145,10 @@ fn the_list_stays_until_answered_and_a_cancel_waits_out_a_hold() {
     assert!(resumed < read.find("list.retain(").unwrap());
     let run = body(src, "    fn run_cancel(self");
     assert!(run.contains("api::scheduled::cancel_waiting("), "{run}");
-    assert!(run.contains("teams_cli::auth::session() == session"));
+    // (In the one runner of what is kept, TASK-1204, whose wait ends when
+    // the cancel's account is no longer signed in.)
+    assert!(run.contains("crate::user_actions::run_cancel(account, id,"));
+    assert!(run.contains("let still = crate::user_actions::still_in(account);"));
     assert!(!src.contains("api::scheduled::cancel(&client"));
     // An unsaved edit of the message (TASK-1001's) waits with the cancel,
     // out of the kept edits, and every answer goes through `answer` (back
@@ -164,14 +167,35 @@ fn the_list_stays_until_answered_and_a_cancel_waits_out_a_hold() {
     let resume = body(src, "    fn resume_cancels(");
     assert!(!resume.contains("scheduled_cancels::settle("), "{resume}");
     let backend = include_str!("backend.rs");
-    let at = backend
-        .find("pub(crate) fn forget_signed_out_account_state(")
-        .unwrap();
-    let forget = &backend[at..at + backend[at..].find("\n}\n").unwrap()];
-    assert!(forget.contains("crate::scheduled_cancels::clear();"));
+    let function = |sig: &str| {
+        let at = backend.find(sig).unwrap_or_else(|| panic!("{sig}"));
+        &backend[at..at + backend[at..].find("\n}\n").unwrap()]
+    };
+    assert!(function("fn forget_what_is_held(").contains("crate::scheduled_cancels::clear();"));
+    // (A sign-out and another account in its place: the one list, TASK-0967.)
+    for way in [
+        "pub(crate) fn forget_signed_out_account_state(",
+        "pub(crate) fn forget_another_accounts_state(",
+    ] {
+        assert!(
+            function(way).contains("forget_what_is_held(outbox());"),
+            "{way}"
+        );
+    }
+    // (And a sign-out made elsewhere, at the next start: what it kept on disk.)
+    for kept in [
+        "crate::timeline_cache::clear();",
+        "forget_kept_listings_everywhere();",
+        "remove_profile_state_files();",
+    ] {
+        assert!(
+            function("pub fn wipe_web_storage_if_signed_out(").contains(kept),
+            "{kept}"
+        );
+    }
     // (Another account's state files go at its sign-in here, this too.)
     let stems = backend.find("const PROFILE_STATE_STEMS").unwrap();
-    // (To the list's end: its type, `[&str; 5]`, has a `;` of its own.)
+    // (To the list's end.)
     let stems = &backend[stems..stems + backend[stems..].find("];").unwrap()];
     assert!(stems.contains("CANCELS_STEM"), "{stems}");
 }
@@ -192,7 +216,7 @@ fn kept_cancels_show_from_the_first_list_and_a_renewal_sends_them_again() {
     assert!(
         found(
             read,
-            "crate::scheduled_cancels::open(state_file(CANCELS_STEM));"
+            "crate::scheduled_cancels::open(state_file(USER_ACTIONS_STEM));"
         ) < spawned,
         "{read}"
     );
@@ -207,7 +231,6 @@ fn kept_cancels_show_from_the_first_list_and_a_renewal_sends_them_again() {
     let run = body(src, "    fn run_cancel(self");
     for line in [
         "if !crate::scheduled_cancels::start_running(&p.id) {",
-        "let client = cancel_client(account).await?;",
         "let renew = move || cancel_client(account);",
         "this.restart_stopped_cancel(p)",
         "crate::scheduled_cancels::stop_running(&p.id);",
@@ -244,6 +267,20 @@ fn kept_cancels_show_from_the_first_list_and_a_renewal_sends_them_again() {
     assert!(client.contains("user_action::Stopped"), "{client}");
 }
 
+/// Another account's sign-in, its Skype token "other-skype".
+fn other_account() -> teams_cli::config::Config {
+    use teams_cli::identity::AccountIdentity;
+    let mut c = teams_cli::test_support::signed_in_config();
+    c.set_identity(AccountIdentity::work(
+        "99999999-8888-7777-6666-555555555555",
+        Some(teams_cli::test_support::TENANT.into()),
+        Some("Other User".into()),
+        Some("other.user@example.test".into()),
+    ));
+    c.set_skype_token("other-skype".into(), Some(3600));
+    c
+}
+
 // Another account signs in while a cancel waits out a hold: the try after the
 // wait takes the stored sign-in (cancel_client, the cancel's `renew`), finds
 // its account isn't the cancel's and sends nothing, not even once with the
@@ -252,19 +289,11 @@ fn kept_cancels_show_from_the_first_list_and_a_renewal_sends_them_again() {
 #[tokio::test]
 async fn a_cancel_never_goes_with_another_accounts_sign_in() {
     use teams_cli::api::client::{chat_gate, user_action};
-    use teams_cli::identity::AccountIdentity;
-    use teams_cli::test_support::{MockServer, Reply, TENANT, signed_in_config};
+    use teams_cli::test_support::{MockServer, Reply, signed_in_config};
     let server = MockServer::start();
     let a = signed_in_config();
     let me = a.self_mri().unwrap().to_ascii_lowercase();
-    let mut b = signed_in_config();
-    b.set_identity(AccountIdentity::work(
-        "99999999-8888-7777-6666-555555555555",
-        Some(TENANT.into()),
-        Some("Other User".into()),
-        Some("other.user@example.test".into()),
-    ));
-    b.set_skype_token("other-skype".into(), Some(3600));
+    let b = other_account();
     let client = server.sign_in_with(a);
     // The cancel's own sign-in stored: a client with its token.
     let mine = crate::backend::cancel_client(&me).await.unwrap();
@@ -288,4 +317,53 @@ async fn a_cancel_never_goes_with_another_accounts_sign_in() {
     assert!(r.as_ref().err().is_some_and(user_action::stopped), "{r:?}");
     tokio::time::sleep(chat_gate::remaining(&url)).await;
     chat_gate::note(&url, 200, None);
+}
+
+// A message is scheduled as the account it was written in, with that
+// account's sign-in as it is when it goes: the token it began with run out
+// and renewed meanwhile, with the new one; another account's stored by then,
+// not at all. An edit of a scheduled one takes its sign-in the same way
+// (TASK-1002).
+#[tokio::test]
+async fn a_message_is_scheduled_only_with_its_own_accounts_sign_in() {
+    use teams_cli::api::client::user_action;
+    use teams_cli::test_support::{MockServer, signed_in_config};
+    let drafts = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts";
+    let server = MockServer::start();
+    let made = serde_json::json!({ "id": "1798000011789" });
+    server.json("POST", drafts, 201, made);
+    let mut run_out = signed_in_config();
+    run_out.set_skype_token("run-out".into(), Some(0));
+    let client = server.sign_in_with(run_out);
+    let o = super::new_outgoing(
+        &cxx_qt_lib::QString::default(),
+        "19:renewed-1002@thread.v2",
+        "19:renewed-1002@thread.v2".into(),
+        "<p>at two</p>".into(),
+        String::new(),
+        None,
+        String::new(),
+    );
+    let later = teams_cli::clock::now_ms() + 3_600_000;
+    let _ = server.sign_in_with(signed_in_config());
+    let id = super::schedule_as(&client, &o, later).await.unwrap();
+    assert_eq!(id, "1798000011789");
+    let sent = server.requests_to(drafts);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].header("authentication"),
+        Some("skypetoken=test-skype")
+    );
+    let _ = server.sign_in_with(other_account());
+    let r = super::schedule_as(&client, &o, later).await;
+    assert!(r.as_ref().err().is_some_and(user_action::stopped), "{r:?}");
+    assert_eq!(server.requests_to(drafts).len(), 1, "nothing more went");
+
+    let edit = body(
+        include_str!("backend_chat.rs"),
+        "    pub fn edit_scheduled(",
+    );
+    let renew = edit.find("let renew = move || cancel_client(account);");
+    let put = edit.find("api::scheduled::edit_draft(");
+    assert!(renew.is_some() && renew < put, "{edit}");
 }

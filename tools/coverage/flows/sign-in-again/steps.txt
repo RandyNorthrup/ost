@@ -1,0 +1,9 @@
+# A sign-in in the window already open (TASK-0893): the start's load, then
+# signed out and the load a completed sign-in starts. Each loads the settings
+# once. (The sign-in is known once the chat list is read, and the settings
+# wait for ECS up to 20 s: the mock answers both.)
+timeout 80
+expect 30 backend.signedIn && !backend.busy && JSON.parse(settingsBackend.settingsJson || "{}").loaded == true
+rc js (backend.signedIn = false, settingsBackend.settingsJson = "{}", backend.refresh())
+expect 30 backend.signedIn && JSON.parse(settingsBackend.settingsJson).loaded == true
+requests GET https://teams.microsoft.com/api/mt/amer/beta/users/automaticRepliesSetting == 2

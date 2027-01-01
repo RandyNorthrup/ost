@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 import com.ost.desktop
@@ -70,7 +71,7 @@ Item {
     component Section: Item {
         id: sec
         /// The window's theme, typed: read it as sec.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: done.th
         property string title
         property string body
         property string privacyName

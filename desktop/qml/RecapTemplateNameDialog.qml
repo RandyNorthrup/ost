@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // Teams' "Save as a template" (the recap's Custom summary: Create
 // template's Save and Apply, and a template's Rename; Teams 26304's
@@ -16,6 +17,8 @@ import QtQuick.Controls.Basic
 // The name is checked as you type: none of " * : < > ? / \ |, not one of
 // your templates' names; Save says "This field cannot be blank" for none
 // and is off while there's a message or no name.
+// By keyboard (TASK-0857): it opens on the name; Cancel, Save (while it's on)
+// and Close are a Tab stop each, and Esc closes.
 Popup {
     id: root
     // (No meeting's people: a template's name; what is typed in it stays when a
@@ -70,7 +73,13 @@ Popup {
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.close() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.close() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.close() }
+        FocusOutline {}
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+        Accessible.onPressAction: root.close()
     }
     Text {
         x: 24; y: 70; height: 20; verticalAlignment: Text.AlignVCenter
@@ -86,6 +95,7 @@ Popup {
             id: field
             x: 5; width: parent.width - 10; anchors.verticalCenter: parent.verticalCenter
             clip: true
+            activeFocusOnTab: true
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
             onTextEdited: root.error = root.check(text)
@@ -112,6 +122,13 @@ Popup {
         DialogButton { label: qsTr("Save"); primary: true; enabled: !root.error && field.text.trim().length > 0; onClicked: root.save() }
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     // Fluent's medium button (32 tall, at least 96 wide, padding 0 12,
     // 14/600): secondary, or primary (brand; disabled greys).
     component DialogButton: Rectangle {
@@ -132,6 +149,13 @@ Popup {
         }
         HoverHandler { id: dbHover; enabled: db.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: db.enabled; onTapped: db.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) db.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) db.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) db.clicked() }
+        // (Clear of Save's own blue, as Fluent's on a brand button.)
+        FocusOutline { anchors.margins: db.primary ? -3 : 0; radius: db.primary ? 7 : 4 }
+        Accessible.onPressAction: db.clicked()
         Accessible.role: Accessible.Button; Accessible.name: label
     }
 

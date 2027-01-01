@@ -29,7 +29,8 @@ QtObject {
         property string before: ""
         repeat: true
         onTriggered: {
-            if (step === 0) { before = settingsBackend.themeMode; settingsBackend.setSetting("theme", "dark") }
+            // (The first ask has the devices looked for; step 2 shows them.)
+            if (step === 0) { before = settingsBackend.themeMode; settingsBackend.setSetting("theme", "dark"); callBackend.audioDevices() }
             else if (step === 1) {
                 console.warn("SETTINGS theme", settingsBackend.themeMode, "dark", root.th.dark, "saved", settingsBackend.setting("theme"))
                 settingsBackend.setSetting("theme", before)

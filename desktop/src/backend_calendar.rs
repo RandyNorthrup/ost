@@ -732,8 +732,6 @@ impl qobject::CalendarBackend {
         let failed = calendar_logic::failed_answer(&op, &args);
         // (A refused write's words: TASK-1174.)
         let refused = calendar_logic::refused_words(&op, &args);
-        // (A new meeting's create that can be tried again: TASK-1213.)
-        let retry_safe = calendar_logic::retry_safe(&op, &args);
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
@@ -794,7 +792,7 @@ impl qobject::CalendarBackend {
                     "personalMeetingOptions" | "setPersonalMeetingOptions" => {
                         let meeting = match args.get("meeting").filter(|m| m.is_object()) {
                             Some(m) => m.clone(),
-                            None => api::calendar::personal_meeting_create(&client).await?,
+                            None => api::calendar::meeting_create(&client).await?,
                         };
                         let link = meeting.pointer("/links/join").and_then(|j| j.as_str()).unwrap_or_default();
                         let id = api::meeting_options::personal_meeting_id(link)
@@ -817,6 +815,13 @@ impl qobject::CalendarBackend {
                         };
                         // (`draft`: the form's, so a later draft ignores this answer.)
                         Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations, "draft": args["draft"] }))
+                    }
+                    // A work account's new meeting form ▸ More options: the
+                    // meeting, made before its Save as Teams' form does; the
+                    // form then asks for its options by its link (TASK-1094).
+                    "makeMeeting" => {
+                        let meeting = api::calendar::meeting_create(&client).await?;
+                        Ok(json!({ "meeting": meeting, "draft": args["draft"] }))
                     }
                     // The Teams meeting row's Options (the meeting's
                     // options dialog) and Facilitator's Turn on, for the
@@ -856,6 +861,10 @@ impl qobject::CalendarBackend {
                         {
                             (o.options, being_set) = api::meeting_options::with_picks(&o.options, &p);
                         }
+                        // (A new meeting's form names whom it will invite: the
+                        // people pickers offer them already, as Teams' do.)
+                        let attendees: Vec<String> = args["attendees"].as_array().into_iter().flatten().filter_map(|a| a.as_str().map(str::to_string)).collect();
+                        api::meeting_options::offer_attendees(&client, &mut o, &attendees).await;
                         let (people, organizer_person) = picker_people(&o, &tenant, &organizer).await;
                         let facilitator = o.options.iter().find(|x| x["name"] == "IsGroupCopilotEnabled").and_then(|x| x["currentValue"].as_bool());
                         // (An Apply's answer names the options it sent: the
@@ -949,7 +958,8 @@ impl qobject::CalendarBackend {
                         if !download && let Some(n) = path.file_name().and_then(|n| n.to_str()) {
                             teams_cli::api::drive::record_copy(&dir, n);
                         }
-                        Ok(json!({ "path": path.display().to_string(), "download": download }))
+                        let editable = crate::link_gate::edited_locally(&s("name"));
+                        Ok(json!({ "path": path.display().to_string(), "download": download, "editable": editable }))
                     }
                     // Tracking's Download as CSV (Outlook's event form): the
                     // rows as a CSV file in Downloads.
@@ -1276,29 +1286,7 @@ impl qobject::CalendarBackend {
                         // Teams' form sends a team event's update.)
                         match &form.channel {
                             None => api::calendar::send_event_update(&client, &s("id"), &form).await?,
-                            Some(c) if !s("icalUid").is_empty() => {
-                                let mut team_event = api::calendar::TeamEventRef {
-                                    team_id: c.team_id.clone(),
-                                    ical_uid: s("icalUid"),
-                                    start_utc: s("startUtc"),
-                                    event_type: s("eventType"),
-                                };
-                                // (Teams' team events edit one event or the series.)
-                                if form.scope == "following" {
-                                    return Err(api::calendar::for_the_person("A channel meeting's series is edited as a whole or one event at a time"));
-                                }
-                                // Edit series: the series master (its iCalUId and start; in its
-                                // team's calendar for a page read from there).
-                                if form.scope == "series"
-                                    && let Some(master) = args["seriesMasterId"].as_str().filter(|m| !m.is_empty() && !m.contains(['/', '?', '#']))
-                                {
-                                    let v: serde_json::Value = client.graph_get(&format!("{}?$select=iCalUId,start", api::calendar::event_path_in(&s("calendar"), master)?)).await?.json().await?;
-                                    team_event.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
-                                    team_event.start_utc = v.pointer("/start/dateTime").and_then(|t| t.as_str()).map(|t| format!("{}Z", t.split('.').next().unwrap_or(t))).unwrap_or_default();
-                                    team_event.event_type = "seriesMaster".into();
-                                }
-                                api::calendar::update_team_meeting(&client, &team_event, &form, &me).await?
-                            }
+                            Some(c) if !s("icalUid").is_empty() => calendar_logic::update_channel_meeting(&client, &args, &c.team_id, &form, &me).await?,
                             Some(_) => api::calendar::update_meeting(&client, &s("id"), &form, &me, &s("joinUrl"), &s("eventType")).await?,
                         }
                         Ok(json!({}))
@@ -1362,7 +1350,7 @@ impl qobject::CalendarBackend {
                     // sent) keeps today's words and is logged as such.
                     Err(e) if !refused.is_empty() => {
                         let detail = calendar_logic::refusal_detail(&e);
-                        let (words, open) = calendar_logic::failed_write_shown(&e, refused, retry_safe);
+                        let (words, open) = calendar_logic::failed_write_shown(&op2, &e, refused);
                         if !open {
                             title = calendar_logic::refusal_title(&e).unwrap_or_default();
                         }
@@ -1402,9 +1390,7 @@ impl qobject::CalendarBackend {
                             }
                             None => failed,
                         };
-                        if open && retry_safe {
-                            tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open, safe to try again");
-                        } else if open {
+                        if open {
                             tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open");
                         } else {
                             tracing::warn!(op = %op2, %detail, "calendar write refused");

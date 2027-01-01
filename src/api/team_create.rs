@@ -14,10 +14,11 @@
 //! - From a group: your groups from `GET {mt}/beta/teams/usergroups`, then
 //!   `PUT {mt}/beta/teams/migrateGroup/{group}`.
 //! - Join: suggestions `GET {mt}/beta/teams/suggested`, search `GET
-//!   {mt}/beta/teams/find`, `POST {mt}/beta/teams/joinRequest/{group}`, and
+//!   {mt}/beta/teams/find`, `POST {mt}/beta/teams/joinRequest/{group}`, a
+//!   team by its group id `GET {mt}/beta/teams/getTeamInfo?groupId=`, and
 //!   `POST {mt}/beta/teams/joinByCode` with the code as a JSON string.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use super::channels::{middle_tier, provisioning};
 use super::client::TeamsClient;
@@ -586,8 +587,72 @@ pub async fn find(
     Ok(joinable_from(&v))
 }
 
+/// A team as Teams' join dialog shows it ([`join_info`]).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct JoinInfo {
+    pub group_id: String,
+    pub name: String,
+    pub description: String,
+    /// Its owners decide who joins (every accessType but Public).
+    pub private: bool,
+    pub members: u64,
+    /// "NotJoined", "Pending" or "Joined".
+    pub status: String,
+    /// Its members come from a rule: nobody can ask to join.
+    pub dynamic: bool,
+}
+
+/// getTeamInfo's answer, `{value: {groupId, displayName, description,
+/// accessType, membersCount, joinStatus, isDynamic}}`; None without a team.
+pub fn join_info_from(v: &serde_json::Value) -> Option<JoinInfo> {
+    let t = v.get("value").filter(|t| t.is_object())?;
+    let s = |k: &str| t[k].as_str().unwrap_or_default().to_string();
+    Some(JoinInfo {
+        group_id: s("groupId"),
+        name: s("displayName"),
+        description: s("description"),
+        private: t["accessType"] != "Public",
+        members: t["membersCount"].as_u64().unwrap_or(0),
+        status: Some(s("joinStatus"))
+            .filter(|x| !x.is_empty())
+            .unwrap_or_else(|| "NotJoined".into()),
+        dynamic: t["isDynamic"].as_bool().unwrap_or(false),
+    })
+}
+
+/// A team you aren't in, by its group id, as Teams' join dialog looks it up
+/// (a private team's code opens it; Teams 26334's getTeamByGroupId). It only
+/// reads: [`join`] is what asks the owners.
+pub async fn join_info(client: &TeamsClient, group_id: &str) -> Result<JoinInfo> {
+    let group_id = a_group_id(group_id)?;
+    let (base, token) = middle_tier(client).await?;
+    let v = send(
+        client
+            .http()
+            .get(format!(
+                "{base}/beta/teams/getTeamInfo?groupId={}",
+                enc(group_id)
+            ))
+            .bearer_auth(&token)
+            .header(reqwest::header::CONTENT_TYPE, "application/json"),
+        "Team to join",
+    )
+    .await?;
+    join_info_from(&v).context("Team to join: no team in the answer")
+}
+
+/// A group id that can stand in a request's path: a blank one, or a path's
+/// own `.` and `..` (which percent-encoding doesn't change), would ask for
+/// something else.
+fn a_group_id(group_id: &str) -> Result<&str> {
+    let id = group_id.trim();
+    anyhow::ensure!(!matches!(id, "" | "." | ".."), "No group id for the team");
+    Ok(id)
+}
+
 /// Join a public team, or ask to join a private one.
 pub async fn join(client: &TeamsClient, group_id: &str) -> Result<serde_json::Value> {
+    let group_id = a_group_id(group_id)?;
     let (base, token) = middle_tier(client).await?;
     send(
         client

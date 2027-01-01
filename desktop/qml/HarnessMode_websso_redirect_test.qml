@@ -31,7 +31,7 @@ QtObject {
                 Qt.quit()
                 return
             }
-            c.createObject(window.contentItem, { sso: webAppsProfile.ssoMaker.createObject(harness) })
+            c.createObject(window.contentItem, { sso: webAppsProfile.ssoMaker.createObject(harness), th: webAppsProfile.theme })
         }
     }
     ]

@@ -20,6 +20,7 @@ Item {
 
     Ost.Theme { id: theme }
     Backend { id: backend }
+    Component.onCompleted: Backends.core = backend
 
     Ost.EffectTile {
         id: mine

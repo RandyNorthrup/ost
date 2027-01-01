@@ -29,6 +29,8 @@ Item {
     signal load(string teamId, string channelId, string driveId, string itemId)
     signal change(string op, string driveId, string itemId, string arg)
 
+    /// (close_popups.mjs)
+    readonly property var morePopups: [moreMenu, createMenu, actions, createFiles]
     /// The folders opened, from the channel's own: [{name, drive_id, id, web_url}].
     property var trail: []
     readonly property var here: trail.length ? trail[trail.length - 1] : null
@@ -119,7 +121,7 @@ Item {
                     { label: qsTr("Export to Excel"), icon: "table-arrow-up-20" },
                     { label: qsTr("Workflows"), icon: "flow-20" },
                     { label: qsTr("Integrate"), icon: "apps-list-20" },
-                    { label: qsTr("Sync"), icon: "arrow-sync-20" },
+                    { label: qsTr("Sync", "x.odsp.fb.o:4999.K"), icon: "arrow-sync-20" },
                     { label: qsTr("Open in SharePoint"), icon: "open-20" },
                     { label: qsTr("Add Document Library"), icon: "add-20" }
                 ]
@@ -197,9 +199,9 @@ Item {
                 Row {
                     height: parent.height
                     Item { width: 64; height: parent.height; FluentIcon { anchors.centerIn: parent; name: frow.modelData.is_folder ? "folder-20-filled" : "document-20"; size: 20; color: root.ui.onFill(frow, frow.modelData.is_folder ? root.ui.hc("#C19C00", "#FFFFFF") : root.ui.textSecondary) } }
-                    Cell { width: table.wName; text: frow.modelData.name; strong: true }
-                    Cell { width: 180; text: root.ago(frow.modelData.modified) }
-                    Cell { width: 200; text: frow.modelData.modified_by }
+                    Cell { under: frow; width: table.wName; text: frow.modelData.name; strong: true }
+                    Cell { under: frow; width: 180; text: root.ago(frow.modelData.modified) }
+                    Cell { under: frow; width: 200; text: frow.modelData.modified_by }
                 }
                 Rectangle {
                     id: moreButton
@@ -207,7 +209,7 @@ Item {
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                     width: 32; height: 32; radius: root.ui.radius
                     color: mh.hovered ? root.ui.hc(root.ui.pane, root.ui.hcHighlight) : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.ui.onFill(moreButton, root.ui.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.ui.onFill([moreButton, frow], root.ui.textStrong) }
                     HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: actions.popup(frow.modelData, moreButton, 0, moreButton.height) }
                     Accessible.role: Accessible.Button
@@ -243,22 +245,40 @@ Item {
 
     FileDialog {
         id: uploadPicker
+        // The folder it was opened in, and who was signed in: the system's
+        // dialog may still be open when another folder or channel shows.
+        property var to: null
+        function start() { to = root.place(); open() }
         title: qsTr("Upload files")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.uploadPaths(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
+        onAccepted: root.uploadPaths(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), to)
     }
     // Create or upload ▸ Folder upload: a folder and all in it.
     FolderDialog {
         id: folderUploadPicker
+        property var to: null
+        function start() { to = root.place(); open() }
         title: qsTr("Upload folder")
-        onAccepted: root.uploadPaths([decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))])
+        onAccepted: root.uploadPaths([decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))], to)
     }
-    /// Upload local files and folders into the folder shown, with Teams'
-    /// notice and bar ("Uploading <name> to <folder>"); it reloads when done.
-    function uploadPaths(paths) {
-        if (!root.here || !paths.length) return
-        uploadFolderId = root.here.id
-        root.filesApi.uploadTo(root.uploadTag, root.here.drive_id, root.here.id, paths.join("\n"))
+    /// The folder shown, as an upload takes it: {drive_id, id, name, by}.
+    function place() {
+        const h = root.here
+        return h ? { drive_id: h.drive_id, id: h.id, name: h.name || root.channelName, by: String(root.mainApi.userMri) } : null
+    }
+    /// The folders uploaded to, by id: their names for the notice, once
+    /// another folder or channel shows.
+    property var uploadNames: ({})
+    /// Upload local files and folders into `to` (a place()), or the folder
+    /// shown, with Teams' notice and bar ("Uploading <name> to <folder>");
+    /// it reloads when done.
+    function uploadPaths(paths, to) {
+        const p = to || root.place()
+        if (!p || !paths.length) return
+        if (p.by !== String(root.mainApi.userMri)) { root.mainApi.showToast(qsTr("Couldn't upload the file. Please try again."), ""); return }
+        uploadFolderId = p.id
+        const names = Object.assign({}, uploadNames); names[p.id] = p.name; uploadNames = names
+        root.filesApi.uploadTo(root.uploadTag, p.drive_id, p.id, paths.join("\n"))
     }
     property string uploadFolderId: ""
     /// This view's uploads (a pop-out's notices stay in the pop-out).
@@ -270,7 +290,7 @@ Item {
             try { p = JSON.parse(json) } catch (e) { return }
             if (p.tag !== root.uploadTag) return
             const t = root.trail.find(f => f.id === p.folder_id)
-            actions.uploadNotice(p, t ? t.name : root.channelName)
+            actions.uploadNotice(p, t ? t.name : root.uploadNames[p.folder_id] || root.channelName)
             if (p.state !== "progress" && root.here && root.here.id === p.folder_id) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
         }
     }
@@ -300,8 +320,8 @@ Item {
         folder: root.here ? { drive_id: root.here.drive_id, id: root.here.id } : null
         folderUrl: root.here && root.here.web_url ? root.here.web_url : ""
         onNewFolder: folderDialog.open()
-        onUploadFiles: uploadPicker.open()
-        onUploadFolder: folderUploadPicker.open()
+        onUploadFiles: uploadPicker.start()
+        onUploadFolder: folderUploadPicker.start()
         onCreated: if (root.here) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
         onNotice: (state, title, detail) => actions.notice(state, title, detail)
     }
@@ -311,9 +331,9 @@ Item {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         anchors.centerIn: parent
-        width: 380; padding: 24; modal: true
+        width: 380; padding: 24; modal: true; focus: true
         onOpened: { folderName.text = ""; folderName.forceActiveFocus() }
-        background: Rectangle { radius: 8; color: root.ui.menu; border.color: root.ui.dividerSoft }
+        background: Rectangle { radius: 8; color: root.ui.menu; border.color: root.ui.dividerSoft; PopupStart {} }
         contentItem: Column {
             spacing: 14
             Text { text: qsTr("Create a folder"); font.family: root.ui.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.ui.text }
@@ -382,8 +402,10 @@ Item {
     component Cell: Item {
         property alias text: t.text
         property bool strong: false
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         height: 48
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: root.ui.base; color: parent.strong ? root.ui.text : root.ui.textStrong }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: root.ui.base; color: root.ui.onFill(parent.under, parent.strong ? root.ui.text : root.ui.textStrong) }
     }
 
     // Test harness hooks

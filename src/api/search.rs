@@ -137,44 +137,6 @@ pub fn file_query(keywords: &str, f: &Filters) -> String {
     find::query_string("", keywords, &ff, "")
 }
 
-/// Teams sends the Meetings tab's time zone by its Windows name.
-pub fn windows_zone(iana: &str) -> &'static str {
-    match iana {
-        "America/Los_Angeles" | "America/Vancouver" | "America/Tijuana" => "Pacific Standard Time",
-        "America/Denver" | "America/Edmonton" | "America/Boise" => "Mountain Standard Time",
-        "America/Phoenix" => "US Mountain Standard Time",
-        "America/Chicago" | "America/Winnipeg" | "America/Mexico_City" => "Central Standard Time",
-        "America/New_York" | "America/Toronto" | "America/Detroit" => "Eastern Standard Time",
-        "America/Anchorage" => "Alaskan Standard Time",
-        "Pacific/Honolulu" => "Hawaiian Standard Time",
-        "America/Halifax" => "Atlantic Standard Time",
-        "America/Sao_Paulo" => "E. South America Standard Time",
-        "Europe/London" | "Europe/Dublin" | "Europe/Lisbon" => "GMT Standard Time",
-        "Europe/Berlin" | "Europe/Amsterdam" | "Europe/Rome" | "Europe/Stockholm"
-        | "Europe/Vienna" | "Europe/Zurich" | "Europe/Oslo" => "W. Europe Standard Time",
-        "Europe/Paris" | "Europe/Brussels" | "Europe/Madrid" | "Europe/Copenhagen" => {
-            "Romance Standard Time"
-        }
-        "Europe/Warsaw" | "Europe/Prague" | "Europe/Budapest" => "Central European Standard Time",
-        "Europe/Helsinki" | "Europe/Kyiv" | "Europe/Riga" | "Europe/Vilnius" | "Europe/Tallinn" => {
-            "FLE Standard Time"
-        }
-        "Europe/Athens" | "Europe/Bucharest" => "GTB Standard Time",
-        "Europe/Istanbul" => "Turkey Standard Time",
-        "Europe/Moscow" => "Russian Standard Time",
-        "Asia/Dubai" => "Arabian Standard Time",
-        "Asia/Kolkata" | "Asia/Calcutta" => "India Standard Time",
-        "Asia/Shanghai" | "Asia/Hong_Kong" => "China Standard Time",
-        "Asia/Singapore" => "Singapore Standard Time",
-        "Asia/Tokyo" => "Tokyo Standard Time",
-        "Asia/Seoul" => "Korea Standard Time",
-        "Australia/Sydney" | "Australia/Melbourne" => "AUS Eastern Standard Time",
-        "Australia/Perth" => "W. Australia Standard Time",
-        "Pacific/Auckland" => "New Zealand Standard Time",
-        _ => "UTC",
-    }
-}
-
 fn entity_requests(body: &mut serde_json::Value) -> Option<&mut Vec<serde_json::Value>> {
     let key = if body.get("EntityRequests").is_some() {
         "EntityRequests"
@@ -263,7 +225,12 @@ pub fn bodies(
             &[
                 ("{QUERY}", keywords),
                 ("{TZ}", timezone),
-                ("{WINTZ}", windows_zone(timezone)),
+                (
+                    // (Teams sends the Meetings tab's zone by its Windows
+                    // name.)
+                    "{WINTZ}",
+                    super::events_tz::windows_id_or_utc(timezone),
+                ),
             ],
         );
         body["cvid"] = uuid::Uuid::new_v4().to_string().into();
@@ -375,6 +342,15 @@ pub struct PersonHit {
     pub title: String,
     pub department: String,
     pub company: String,
+    /// What Teams shows before the address: the first address up to its
+    /// "@", not for a guest or another organization's member; else "".
+    pub alias: String,
+    /// The first phone number, shown after the address, or "".
+    pub phone: String,
+    /// A guest (Teams' mark after the name).
+    pub guest: bool,
+    /// The office, a line of its own under the address, or "".
+    pub office: String,
 }
 
 /// A meeting found (the Event answer).
@@ -576,16 +552,28 @@ pub fn read_reply(page: &mut Page, reply: &serde_json::Value, images: bool) {
                     .flatten()
                     .map(|r| {
                         let src = &r["Source"];
-                        let mail = src["EmailAddresses"]
-                            .as_array()
-                            .and_then(|a| a.first())
-                            .map(s)
-                            .filter(|m| !m.is_empty())
-                            .unwrap_or_else(|| s(&src["UserPrincipalName"]));
+                        let first = src["EmailAddresses"][0]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_lowercase();
+                        let kind = s(&src["PeopleSubtype"]);
                         PersonHit {
                             mri: s(&src["MRI"]),
                             name: s(&src["DisplayName"]),
-                            mail,
+                            alias: match first.split_once('@') {
+                                Some((alias, _)) if kind != "Guest" && kind != "B2BMember" => {
+                                    alias.to_string()
+                                }
+                                _ => String::new(),
+                            },
+                            phone: s(&src["Phones"][0]["Number"]),
+                            guest: kind == "Guest",
+                            office: s(&src["OfficeLocation"]),
+                            mail: if first.is_empty() {
+                                s(&src["UserPrincipalName"])
+                            } else {
+                                first
+                            },
                             title: s(&src["JobTitle"]),
                             department: s(&src["Department"]),
                             company: s(&src["CompanyName"]),

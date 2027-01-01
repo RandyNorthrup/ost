@@ -27,6 +27,11 @@ fn personal(server: &MockServer, cid: &str) -> TeamsClient {
     server.sign_in_with(c)
 }
 
+/// An upload as the message box asks for it: under the file's own name.
+async fn upload(client: &TeamsClient, chat_id: &str, path: &Path) -> Result<Value> {
+    super::super::files::upload_for_chat(client, chat_id, path).await
+}
+
 /// A new, empty folder of this test's own under the temp folder.
 fn scratch(name: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("ost-test-pfiles-{name}-{}", std::process::id()));
@@ -85,6 +90,29 @@ fn png() -> Vec<u8> {
     png
 }
 
+// A file its sender has opened (a held message's, TASK-1083) is what goes
+// up here too, under its path's name, whatever the path leads to by then.
+#[tokio::test]
+async fn an_open_file_goes_up_whatever_its_path_leads_to_by_then() {
+    let dir = scratch("opened");
+    let path = dir.join("notes.txt");
+    std::fs::write(&path, b"its own").unwrap();
+    let file = std::fs::File::open(&path).unwrap();
+    std::fs::write(dir.join("secret"), b"another file").unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(dir.join("secret"), &path).unwrap();
+    let server = MockServer::start();
+    let client = personal(&server, "fd1a00000012");
+    mock_upload(&server, "notes.txt");
+    super::super::files::upload_opened_for_chat(&client, "19:p1@thread.v2", &path, Some(file))
+        .await
+        .unwrap();
+    let put = server.requests_to(&format!("{GRAPH}/me/drive/root:/"));
+    assert!(put[0].path().ends_with("/notes.txt:/content"));
+    assert_eq!(put[0].body, b"its own");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn a_chat_file_is_uploaded_linked_and_recorded_as_teams_free_does() {
     let dir = scratch("upload");
@@ -94,9 +122,22 @@ async fn a_chat_file_is_uploaded_linked_and_recorded_as_teams_free_does() {
     let client = personal(&server, "fd1a00000001");
     mock_upload(&server, "ost-tperF-test-1.txt");
     // Through the chat's own upload, which hands a personal account here.
-    let rec = super::super::files::upload_for_chat(&client, "19:p1@thread.v2", &path)
+    let mut recs = [
+        super::super::files::upload_for_chat(&client, "19:p1@thread.v2", &path)
+            .await
+            .unwrap(),
+    ];
+    // No link before Send (TASK-1373).
+    assert_eq!(recs[0]["fileInfo"]["shareUrl"], "");
+    assert!(
+        server
+            .requests_to(&format!("{GRAPH}/drive/items/"))
+            .is_empty()
+    );
+    super::super::files::share_with_chat(&client, "19:p1@thread.v2", &mut recs)
         .await
         .unwrap();
+    let [rec] = recs;
 
     // The drive is named in personalFileSite first.
     let drive = server.requests_to(&format!("{GRAPH}/me/drive"));
@@ -196,7 +237,7 @@ async fn a_picture_also_goes_to_the_media_store_for_its_preview() {
     server.json("POST", &format!("{AMS}/v1/objects/"), 500, json!({}));
     let rec = upload(&client, "19:p2@thread.v2", &path).await.unwrap();
     assert_eq!(rec["filePreview"]["previewUrl"], "");
-    assert_eq!(rec["fileInfo"]["shareUrl"], LINK);
+    assert_eq!(rec["fileInfo"]["itemId"], ITEM);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

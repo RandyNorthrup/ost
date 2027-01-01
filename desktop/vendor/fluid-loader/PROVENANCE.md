@@ -24,6 +24,9 @@ it against their own rebuild:
 - 2026-12-05 (TASK-0572): Windows 11, Node 26.13.0, `npm ci && npm run
   build` from this folder's `package.json`, `package-lock.json` and
   `entry.js`: SHA-256 `97fc266e…7478`, the committed file's.
+- 2026-12-31 (TASK-1417): Arch Linux, Node 24.21.0, with ws 8.23.4 in the
+  lock file in place of 8.23.0: the same file, because ws, which only Node
+  uses, isn't in the bundle.
 
 ## Checked
 

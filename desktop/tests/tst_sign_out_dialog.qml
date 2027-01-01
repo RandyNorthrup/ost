@@ -55,6 +55,7 @@ Item {
             tryCompare(dialog, "opened", true)
         }
         function cleanup() {
+            dialog.width = 600
             if (dialog.opened) dialog.close()
             tryCompare(dialog, "opened", false)
             dialog.callState = ""
@@ -147,24 +148,88 @@ Item {
             compare(part("signOutConfirm").Accessible.role, Accessible.Button)
         }
 
-        // Learn more's ring sits on the link's words: the body's last line, at
-        // its end. As wide as they are in the font there is; where the line
-        // breaks inside the link, as wide as its last word, from the line's
-        // start. (Two texts, as one of them breaks there in some fonts.)
+        // Learn more's ring is as wide as its words in the font there is,
+        // inside the body: one round the link, or one round each part where
+        // the line breaks inside it. (Two texts, as one of them breaks there
+        // in some fonts.)
         function test_learn_mores_ring_lies_on_its_words() {
             for (const roam of [false, true]) {
                 ask(false, roam, true)
                 const stop = part("signOutLearnMore"), body = part("signOutBody")
+                const ring = part("signOutLearnMoreRing"), above = part("signOutLearnMoreRingAbove")
+                stop.forceActiveFocus()
+                verify(ring.visible, "the ring shows")
                 words.font = body.font
                 const wide = text => { words.text = text; return words.advanceWidth }
-                const whole = wide("Learn more"), last = wide("more")
-                verify(whole > last && last > 0, whole + " " + last)
-                verify(Math.abs(stop.width - whole) < 1 || stop.x === 0 && Math.abs(stop.width - last) < 1,
-                       "at " + stop.x + ", " + stop.width + " wide; the link " + whole + ", its last word " + last)
-                verify(stop.x + stop.width <= body.width + 0.5, stop.x + " " + stop.width)
+                const last = wide(above.visible ? "more" : "Learn more"), first = wide("Learn")
+                verify(last > 0 && first > 0, last + " " + first)
+                // (Two px of ring on each side.)
+                verify(Math.abs(ring.width - 4 - last) < 1, "the ring " + ring.width + ", its words " + last)
+                if (above.visible) verify(Math.abs(above.width - 4 - first) < 1, "the ring above " + above.width + ", its word " + first)
+                verify(stop.x >= 0 && stop.x + stop.width <= body.width + 0.5, stop.x + " " + stop.width)
                 verify(stop.y >= 0 && stop.y + stop.height <= body.height + 0.5, stop.y + " " + body.height)
                 cleanup()
             }
+        }
+
+        // Where the body's text is the link, found by the Text itself
+        // (linkAt), on each line (or on the last `last` lines): [line, x]
+        // pairs, every `step` px.
+        function linkSpots(body, last, step) {
+            const spots = []
+            for (let line = last ? Math.max(0, body.lineCount - last) : 0; line < body.lineCount; line++)
+                for (let x = 0; x < body.width; x += step || 2)
+                    if (body.linkAt(x, (line + 0.5) * body.lineHeight) === "learn-more") spots.push([line, x])
+            return spots
+        }
+        // Whether each of those spots is inside the stop (its place for a
+        // screen reader) and inside one of its rings, shown as it has the focus.
+        function coversTheLink(lines) {
+            const stop = part("signOutLearnMore"), body = part("signOutBody")
+            stop.forceActiveFocus()
+            const spots = linkSpots(body, 0, 1)
+            verify(spots.length > 10, spots.length + " spots")
+            const on = new Set(spots.map(s => s[0]))
+            compare(on.size, lines, "the link on " + lines + " line(s) at width " + dialog.width)
+            // (Its rings: the bordered rectangles in it that show.)
+            const rings = Array.from(stop.children).filter(r => r.visible && r.border !== undefined && r.border.width > 0)
+            verify(rings.length > 0, "a ring shows")
+            for (const [line, x] of spots) {
+                const y = (line + 0.5) * body.lineHeight
+                const p = body.mapToItem(stop, x, y)
+                verify(p.x >= -1 && p.x <= stop.width + 1 && p.y >= 0 && p.y <= stop.height,
+                       "link at line " + line + " x " + x + " outside the stop " + stop.x + "," + stop.y + " " + stop.width + "x" + stop.height)
+                verify(rings.some(r => { const q = body.mapToItem(r, x, y); return q.x >= 0 && q.x <= r.width && q.y >= 0 && q.y <= r.height }),
+                       "link at line " + line + " x " + x + " outside its rings")
+            }
+            verify(stop.x >= 0 && stop.x + stop.width <= body.width + 0.5, stop.x + " " + stop.width)
+            verify(stop.y >= 0 && stop.y + stop.height <= body.height + 0.5, stop.y + " " + body.height)
+        }
+
+        // Learn more's stop and ring cover all of its words, on one line
+        // and when it wraps ("Learn" ends a line, "more" starts the next;
+        // TASK-1261): the dialog's width is chosen for each case from where
+        // the Text itself lays the link, whatever fonts the machine has.
+        function test_learn_more_s_stop_covers_the_link_wrapped_or_not() {
+            ask(false, false, true)
+            const body = part("signOutBody")
+            let one = 0, two = 0
+            for (let w = 1200; w >= 200 && !(one && two); w -= 4) {
+                dialog.width = w
+                wait(0)
+                const spots = linkSpots(body, 2, 4)
+                const lines = new Set(spots.map(s => s[0])).size
+                if (lines === 1 && !one) one = w
+                if (lines === 2 && !two) two = w
+            }
+            verify(one && two, "widths found: one line " + one + ", two lines " + two)
+            dialog.width = one
+            wait(0)
+            coversTheLink(1)
+            dialog.width = two
+            wait(0)
+            coversTheLink(2)
+            dialog.width = 600
         }
 
         function test_enter_on_sign_out_signs_out() {

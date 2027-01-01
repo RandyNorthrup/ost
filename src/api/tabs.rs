@@ -94,10 +94,14 @@ pub struct Tab {
     /// Page tab of its own shows "Page" after Shared until someone opens
     /// it, which makes the page and a real tab with this id.
     pub lie: bool,
-    /// Its app has a meeting side panel in this conversation's scope
-    /// ([`AppFlags::side_panel_in`]): a meeting's tab the call window can
-    /// open (PlatformTabSection).
+    /// It opens in the meeting side panel by its own entry in its app's
+    /// definition ([`AppFlags::side_panel`]): a meeting's tab the call
+    /// window can open (PlatformTabSection).
     pub meeting_side_panel: bool,
+    /// Its app was set up for it, or it isn't an app's own page at all
+    /// ([`super::tab_add::is_static`] says no): not the tab an app that
+    /// needs no setup opens.
+    pub set_up: bool,
 }
 
 /// What a tab's URLs may be told about where they are, as Teams fills
@@ -172,8 +176,8 @@ pub(crate) fn kind_of(app_id: &str, id: &str) -> Kind {
     }
 }
 
-/// What a tab's menu needs from its app's definition.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// What a tab's menu and call bar button need from its app's definition.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AppFlags {
     /// The app declares device permissions (App permissions).
     pub device_permissions: bool,
@@ -181,22 +185,23 @@ pub struct AppFlags {
     /// canUpdateConfiguration`, Teams' tabPermission.canUpdateConfig):
     /// Settings.
     pub can_update_config: bool,
-    /// It has a meeting side panel in a group chat (a meeting chat), and in
-    /// a team (a channel meeting): a tab in that scope whose context
-    /// includes meetingSidePanel, or whose meetingSurfaces include
-    /// sidePanel ([`super::store_content::meeting_side_panel`]).
-    pub side_panel_chat: bool,
-    pub side_panel_team: bool,
+    /// Its first gallery tab opens in the meeting side panel, and so does
+    /// every tab of it that was set up.
+    pub gallery_side_panel: bool,
+    /// The entityIds of its static tabs that open in the meeting side panel.
+    pub static_side_panels: Vec<String>,
 }
 
 impl AppFlags {
-    /// Its meeting side panel in a channel meeting (`team`) or a meeting
-    /// chat.
-    pub fn side_panel_in(&self, team: bool) -> bool {
-        if team {
-            self.side_panel_team
+    /// Whether a tab of this app opens in the meeting side panel. Teams
+    /// 26334 asks the tab's own entry in the app's definition, whatever
+    /// scopes it names: the first gallery tab's for one that was set up,
+    /// else the static tab's with the same entityId (TASK-1354).
+    pub fn side_panel(&self, set_up: bool, entity_id: &str) -> bool {
+        if set_up {
+            self.gallery_side_panel
         } else {
-            self.side_panel_chat
+            self.static_side_panels.iter().any(|id| id == entity_id)
         }
     }
 }
@@ -208,7 +213,7 @@ impl AppFlags {
 pub fn menus(
     kind: Kind,
     can_update: bool,
-    app: AppFlags,
+    app: &AppFlags,
     can_left: bool,
     can_right: bool,
 ) -> (Vec<MenuItem>, Vec<MenuItem>) {
@@ -564,7 +569,22 @@ pub(crate) async fn app_facts(client: &TeamsClient, app_id: &str) -> (AppFlags, 
     v
 }
 
-/// A tab menu's flags from an app definition.
+/// The entityIds of an app's static tabs that open in the meeting side
+/// panel. (Of two with the same entityId the first counts, as in Teams.)
+fn static_side_panels(d: &serde_json::Value) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    d.get("staticTabs")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|t| Some((t.get("entityId")?.as_str()?, t)))
+        .filter(|(id, _)| !id.is_empty() && seen.insert(*id))
+        .filter(|(_, t)| super::store_content::static_side_panel(t))
+        .map(|(id, _)| id.to_string())
+        .collect()
+}
+
+/// A tab menu's and call bar button's flags from an app definition.
 pub fn app_flags(d: &serde_json::Value) -> AppFlags {
     AppFlags {
         device_permissions: d
@@ -575,8 +595,10 @@ pub fn app_flags(d: &serde_json::Value) -> AppFlags {
             .pointer("/galleryTabs/0/canUpdateConfiguration")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
-        side_panel_chat: super::store_content::meeting_side_panel(d, "groupchat"),
-        side_panel_team: super::store_content::meeting_side_panel(d, "team"),
+        gallery_side_panel: d
+            .pointer("/galleryTabs/0")
+            .is_some_and(super::store_content::gallery_side_panel),
+        static_side_panels: static_side_panels(d),
     }
 }
 
@@ -891,6 +913,7 @@ fn tabs_from(
         creator: String::new(),
         lie: false,
         meeting_side_panel: false,
+        set_up: false,
     }];
     for t in pinned {
         let id = str_at(t, "/id");
@@ -930,6 +953,7 @@ fn tabs_from(
                 .unwrap_or_default(),
             lie: false,
             meeting_side_panel: false,
+            set_up: !super::tab_add::is_static(t),
             id,
             app_id,
             kind,
@@ -951,14 +975,14 @@ fn fill_menus(tabs: &mut [Tab], can_update: bool, perms: &HashMap<String, AppFla
     // move_tab can reorder.
     let movable: Vec<usize> = (0..tabs.len()).filter(|&i| tabs[i].draggable).collect();
     let stored: Vec<usize> = movable.iter().copied().filter(|&i| !tabs[i].lie).collect();
+    let fallback = AppFlags::default();
     for (i, tab) in tabs.iter_mut().enumerate() {
         let movable = if tab.lie { &movable } else { &stored };
         let pos = movable.iter().position(|&m| m == i);
         let can_left = pos.is_some_and(|p| p > 0);
         let can_right = pos.is_some_and(|p| p + 1 < movable.len());
-        let app = perms.get(&tab.app_id).copied().unwrap_or_default();
-        // (A channel's tabs: a channel meeting's, in the team scope.)
-        tab.meeting_side_panel = app.side_panel_in(true);
+        let app = perms.get(&tab.app_id).unwrap_or(&fallback);
+        tab.meeting_side_panel = app.side_panel(tab.set_up, &tab.entity_id);
         let (mut menu, mut context) = menus(tab.kind, can_update, app, can_left, can_right);
         if tab.lie {
             let moves = |m: &MenuItem| m.key == "moveLeft" || m.key == "moveRight";
@@ -1053,6 +1077,7 @@ fn lie_page(channel_id: &str, taken: &[String]) -> Tab {
         creator: String::new(),
         lie: true,
         meeting_side_panel: false,
+        set_up: false,
     }
 }
 
@@ -1440,12 +1465,93 @@ mod tests {
         let polls = serde_json::json!({ "galleryTabs": [{ "scopes": ["groupchat", "team"], "context": ["meetingSidePanel", "meetingChatTab"] }] });
         let word = serde_json::json!({ "galleryTabs": [{ "scopes": ["groupchat", "team"], "context": ["privateChatTab", "channelTab"] }] });
         let surfaces = serde_json::json!({ "galleryTabs": [{ "scopes": ["team"], "meetingSurfaces": ["sidePanel"] }] });
-        assert!(app_flags(&polls).side_panel_in(false) && app_flags(&polls).side_panel_in(true));
-        assert!(!app_flags(&word).side_panel_in(false) && !app_flags(&word).side_panel_in(true));
-        // A team-only side panel isn't a meeting chat's.
-        assert!(app_flags(&surfaces).side_panel_in(true));
-        assert!(!app_flags(&surfaces).side_panel_in(false));
-        assert!(!app_flags(&serde_json::json!({})).side_panel_in(false));
+        assert!(app_flags(&polls).side_panel(true, ""));
+        assert!(!app_flags(&word).side_panel(true, ""));
+        assert!(app_flags(&surfaces).side_panel(true, ""));
+        assert!(!app_flags(&serde_json::json!({})).side_panel(true, ""));
+        assert!(!app_flags(&serde_json::json!({})).side_panel(false, "e"));
+        // Of two static tabs with one entityId the first counts.
+        let twice = serde_json::json!({ "staticTabs": [
+            { "entityId": "e", "scopes": ["team"], "context": ["channelTab"] },
+            { "entityId": "e", "scopes": ["groupchat"], "context": ["meetingSidePanel"] },
+            { "entityId": "", "context": ["meetingSidePanel"] },
+        ] });
+        assert!(!app_flags(&twice).side_panel(false, "e"));
+        assert!(!app_flags(&twice).side_panel(false, ""));
+    }
+
+    // TASK-1354: a tab opens in the meeting side panel by its own entry in
+    // its app's definition (staticTabs by entityId, one that was set up by
+    // galleryTabs[0]), not by another tab of the app.
+    #[test]
+    fn channel_tabs_check_each_tabs_own_side_panel_entry() {
+        let multi = serde_json::json!({
+            "staticTabs": [
+                {"entityId": "panel", "scopes": ["team"], "context": ["meetingSidePanel", "channelTab"]},
+                {"entityId": "chat", "scopes": ["team"], "context": ["channelTab"]},
+                {"entityId": "chat-scope", "scopes": ["groupchat"], "context": ["meetingSidePanel"]},
+            ],
+            "galleryTabs": [
+                {"scopes": ["team"], "context": ["channelTab"]},
+                {"scopes": ["team"], "context": ["meetingSidePanel"]},
+            ],
+        });
+        let gallery = serde_json::json!({
+            "staticTabs": [
+                {"entityId": "chat", "scopes": ["team"], "context": ["channelTab"]},
+            ],
+            "galleryTabs": [
+                {"scopes": ["team"], "meetingSurfaces": ["sidePanel"]},
+            ],
+        });
+        let perms = HashMap::from([
+            ("app-multi".to_string(), app_flags(&multi)),
+            ("app-gallery".to_string(), app_flags(&gallery)),
+        ]);
+        let pinned = vec![
+            serde_json::json!({"id": "tab::1", "appId": "app-multi", "name": "Panel", "order": 10.0,
+                "configuration": {"entityId": "panel", "contentUrl": "https://a.example/panel"}}),
+            serde_json::json!({"id": "tab::2", "appId": "app-multi", "name": "ChatOnly", "order": 20.0,
+                "configuration": {"entityId": "chat", "contentUrl": "https://a.example/chat"}}),
+            serde_json::json!({"id": "tab::3", "appId": "app-multi", "name": "OtherScope", "order": 30.0,
+                "configuration": {"entityId": "chat-scope", "contentUrl": "https://a.example/s"}}),
+            serde_json::json!({"id": "tab::4", "appId": "app-multi", "name": "SetUp", "order": 40.0,
+                "directive": "extension-tab",
+                "configuration": {"entityId": "panel", "contentUrl": "https://a.example/setup"}}),
+            serde_json::json!({"id": "tab::5", "appId": "app-gallery", "name": "GalSetUp", "order": 50.0,
+                "directive": "extension-tab",
+                "configuration": {"entityId": "x", "contentUrl": "https://b.example/setup"}}),
+            serde_json::json!({"id": "tab::6", "appId": "app-gallery", "name": "GalStatic", "order": 60.0,
+                "configuration": {"entityId": "chat", "contentUrl": "https://b.example/chat"}}),
+        ];
+        let tabs = tabs_from(&pinned, &TabContext::default(), true, &perms);
+        let sp = |name: &str| {
+            tabs.iter()
+                .find(|t| t.name == name)
+                .unwrap()
+                .meeting_side_panel
+        };
+        assert!(sp("Panel"), "a static tab for the side panel");
+        assert!(
+            !sp("ChatOnly"),
+            "chat-only static tab must not get a button"
+        );
+        assert!(
+            sp("OtherScope"),
+            "Teams asks a listed tab for no scope, only for its side panel"
+        );
+        assert!(
+            !sp("SetUp"),
+            "set-up tab reads galleryTabs[0], not staticTabs or galleryTabs[1]"
+        );
+        assert!(
+            sp("GalSetUp"),
+            "set-up tab with galleryTabs[0] meetingSurfaces sidePanel"
+        );
+        assert!(
+            !sp("GalStatic"),
+            "chat-only static tab must not inherit galleryTabs[0]"
+        );
     }
 
     /// The menus Windows Teams showed for OST Test Team › General
@@ -1492,8 +1598,7 @@ mod tests {
             AppFlags {
                 device_permissions: true,
                 can_update_config: false,
-                side_panel_chat: false,
-                side_panel_team: false,
+                ..AppFlags::default()
             },
         )]);
         let t = tabs_from(&pinned, &TabContext::default(), true, &perms);
@@ -1571,7 +1676,7 @@ mod tests {
         let def = serde_json::json!({"galleryTabs": [{"canUpdateConfiguration": true, "scopes": ["Team"]}]});
         let app = app_flags(&def);
         assert!(app.can_update_config && !app.device_permissions);
-        let (menu, context) = menus(Kind::Extension, true, app, true, false);
+        let (menu, context) = menus(Kind::Extension, true, &app, true, false);
         let k: Vec<&str> = menu.iter().map(|m| m.key).collect();
         assert_eq!(
             k,
@@ -1596,19 +1701,19 @@ mod tests {
         // Not without the right to change tabs, nor for an app that doesn't
         // allow it, nor for a website tab.
         assert!(
-            !menus(Kind::Extension, false, app, true, false)
+            !menus(Kind::Extension, false, &app, true, false)
                 .0
                 .iter()
                 .any(|m| m.key == "updateTab")
         );
         assert!(
-            !menus(Kind::Extension, true, AppFlags::default(), true, false)
+            !menus(Kind::Extension, true, &AppFlags::default(), true, false)
                 .0
                 .iter()
                 .any(|m| m.key == "updateTab")
         );
         assert!(
-            !menus(Kind::Website, true, app, true, false)
+            !menus(Kind::Website, true, &app, true, false)
                 .0
                 .iter()
                 .any(|m| m.key == "updateTab")
@@ -1672,6 +1777,7 @@ mod tests {
             creator: String::new(),
             lie: false,
             meeting_side_panel: false,
+            set_up: false,
         };
         let v = conversation_post(
             "19:a@thread.tacv2",
@@ -1854,6 +1960,7 @@ mod tests {
             creator: String::new(),
             lie: false,
             meeting_side_panel: false,
+            set_up: false,
         };
         let (link, html) = copy_link(&tab, "19:ab@thread.tacv2", "g-1", "t-1");
         assert_eq!(

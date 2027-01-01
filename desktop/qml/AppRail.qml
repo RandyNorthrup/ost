@@ -452,9 +452,9 @@ Rectangle {
         }
         HoverHandler { id: uh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.upgradeRequested() }
-        ToolTipLabel { text: qsTr("Upgrade"); shown: uh.hovered }
+        ToolTipLabel { text: qsTr("Upgrade", "framework:k1bcnngye"); shown: uh.hovered }
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Upgrade")
+        Accessible.name: qsTr("Upgrade", "framework:k1bcnngye")
         Accessible.onPressAction: root.upgradeRequested()
     }
     function upgradeForTest() { return upgrade }
@@ -893,7 +893,7 @@ Rectangle {
             x: 4; anchors.verticalCenter: parent.verticalCenter
             width: 28; height: 28; radius: 6
             color: root.th.surface; border.color: root.th.stroke; border.width: 1
-            FluentIcon { anchors.centerIn: parent; name: row.entry.icon || "apps-20"; size: 20; color: root.th.onFill(row, root.th.text) }
+            FluentIcon { anchors.centerIn: parent; name: row.entry.icon || "apps-20"; size: 20; color: root.th.text }
         }
         // A platform app's tile as Teams draws it (read on winpc
         // 2026-11-30, TASK-0402): its icon stretched over a 24 px <img> 4

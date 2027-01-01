@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // Teams' in-context Store for "Add agent to the chat / channel"
 // (in-context-store-dialog), measured on winpc 2026-11-09 in OST group test
@@ -36,6 +37,10 @@ import QtQuick.Controls.Basic
 // app"; the Tab collections. A grid app opens its tab configuration
 // (pickTabApp); a collection's app opens its details. Footer (both
 // Stores): Manage your apps (32 x 31.3, 32 in) under a 0.67 px rule.
+// By keyboard (TASK-0857): the search box and its Clear, the grid of apps, each
+// collection's See all and its cards, and the footer's buttons are a Tab stop
+// each; the arrows go from app to app (CardGrid.qml), Enter or Space opens
+// one. See all puts the focus on Back, Back on that See all again. Esc closes.
 Popup {
     id: root
     // (No meeting's people: agents; what is typed in it stays when a
@@ -81,6 +86,8 @@ Popup {
     readonly property var installed: store && store.installed ? store.installed : []
     /// The collection shown by See all, or null for the overview.
     property var seeAll: null
+    /// Which one it is (Back puts the keyboard on its See all again).
+    property int seeAllFrom: -1
     /// The search shown (Teams' "Search results for" view).
     readonly property string query: searchRef ? searchRef.text.trim() : ""
     // The search box and the scrolled list, once what it shows is made
@@ -138,6 +145,16 @@ Popup {
     /// Back from a tab's configuration: the picker as it was.
     function reopen() { open(); searchRef.forceActiveFocus() }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
+
     // A squircle app icon on #FAFAFA, as Teams draws app tiles.
     component AppIcon: Item {
         id: ai
@@ -155,34 +172,48 @@ Popup {
         property var app
         property bool full: false
         width: full ? 848 : 834; height: full ? 122 : 86
-        FluentSurface { anchors.fill: parent; depth: 4; radius: 4; color: cardHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface }
+        FluentSurface { id: cardFill; anchors.fill: parent; depth: 4; radius: 4; color: cardHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface }
         AppIcon { x: 19; y: 14.5; width: 32; height: 32; src: card.app.icon || ""; background: cardHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface }
         Row {
             x: 61; y: 12; height: 20; spacing: 0
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.app.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text; elide: Text.ElideRight; width: Math.min(implicitWidth, card.width - 120) }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.app.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.onFill(cardFill, root.th.text); elide: Text.ElideRight; width: Math.min(implicitWidth, card.width - 120) }
             // The agent mark: a 20 px box holding Fluent's Sparkle (regular)
             // at 12 px (measured on winpc).
             Item {
                 visible: !!card.app.agent
                 width: 20; height: 20
-                FluentIcon { anchors.centerIn: parent; name: "sparkle-20"; size: 12; color: root.th.textSecondary }
+                FluentIcon { anchors.centerIn: parent; name: "sparkle-20"; size: 12; color: root.th.onFill(cardFill, root.th.textSecondary) }
                 Accessible.role: Accessible.Graphic; Accessible.name: qsTr("Includes an agent and uses AI")
             }
         }
-        Text { visible: card.full; x: 61; y: 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - 80; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.developer || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+        Text { visible: card.full; x: 61; y: 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - 80; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.developer || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cardFill, root.th.text) }
         // The short description: beside the icon under the name, or (See
         // all) across the card under the developer.
-        Text { x: card.full ? 19 : 61; y: card.full ? 61 : 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - x - 40 - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.short || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+        Text { x: card.full ? 19 : 61; y: card.full ? 61 : 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - x - 40 - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.short || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cardFill, root.th.text) }
         Row {
             visible: (card.app.count || 0) > 0
             x: 19; y: card.full ? 87 : 59; height: 16; spacing: 3
-            FluentIcon { y: 0; name: "star-16-filled"; size: 16; color: root.th.brandFill }
-            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.app.count_text) + " ratings)"; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            FluentIcon { y: 0; name: "star-16-filled"; size: 16; color: root.th.onFill(cardFill, root.th.brandFill) }
+            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.app.count_text) + " ratings)"; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cardFill, root.th.text) }
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openApp(card.app.id) }
+        FocusOutline { over: null }
         Accessible.role: Accessible.ListItem
         Accessible.name: card.app.name
+        Accessible.onPressAction: root.openApp(card.app.id)
+    }
+
+    // A collection of the overview, as Back finds its See all again.
+    component Collection: Column {
+        required property var modelData
+        required property int index
+        property Item seeAll: null
+    }
+    // An app's place in a list, its card a little in (CardGrid.qml).
+    component CardPlace: Item {
+        required property var modelData
+        property Item card: null
     }
 
     // What it shows, made when it first opens (TASK-0492).
@@ -221,14 +252,23 @@ Popup {
                     Rectangle { id: hcFill1; anchors.fill: parent; radius: 4; visible: !!root.query && clearHover.hovered; color: root.th.menuHover }
                     FluentIcon { anchors.centerIn: parent; name: root.query ? "dismiss-20" : "search-20"; size: 20; color: root.th.onFill(hcFill1, root.query ? root.th.textSecondary : root.th.pick("#616161", "#ADADAD", "#FFFFFF")) }
                     HoverHandler { id: clearHover; enabled: !!root.query; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !!root.query; onTapped: { search.text = ""; search.forceActiveFocus() } }
+                    // (The focus first: a stop that has it can't be taken away.)
+                    function clear() { search.forceActiveFocus(); search.text = "" }
+                    TapHandler { enabled: !!root.query; onTapped: searchIcon.clear() }
                     Accessible.role: root.query ? Accessible.Button : Accessible.Graphic
                     Accessible.name: root.query ? qsTr("Clear search") : qsTr("Search")
+                    activeFocusOnTab: !!root.query || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, !!root.query)) searchIcon.clear() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, !!root.query)) searchIcon.clear() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, !!root.query)) searchIcon.clear() }
+                    FocusOutline {}
+                    Accessible.onPressAction: if (!!root.query) searchIcon.clear()
                 }
             }
 
             Flickable {
                 id: flick
+                FocusFollow { view: flick }
                 x: 32; y: root.seeAll ? 32 : 74
                 width: root.width - 36; height: root.height - 73.3 - y
                 contentHeight: body.height + 16
@@ -255,12 +295,22 @@ Popup {
                             Rectangle { y: 9; x: 0; width: resultsTitle.x - 12; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                             Rectangle { y: 9; x: resultsTitle.x + resultsTitle.width + 12; width: parent.width - x; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                         }
-                        Repeater {
-                            model: root.found && root.found.results ? root.found.results : []
-                            Item {
-                                required property var modelData
-                                width: 852; height: 134
-                                AppCard { x: 2; y: 2; full: true; width: 836; app: parent.modelData }
+                        CardGrid {
+                            readonly property var apps: root.found && root.found.results ? root.found.results : []
+                            cards: foundRep
+                            keys: apps.map(a => a.id)
+                            onEmptied: search.forceActiveFocus(Qt.OtherFocusReason)
+                            Column {
+                                Repeater {
+                                    id: foundRep
+                                    model: root.found && root.found.results ? root.found.results : []
+                                    CardPlace {
+                                        id: foundPlace
+                                        width: 852; height: 134
+                                        card: foundCard
+                                        AppCard { id: foundCard; x: 2; y: 2; full: true; width: 836; app: foundPlace.modelData }
+                                    }
+                                }
                             }
                         }
                     }
@@ -273,54 +323,65 @@ Popup {
                             // The grid's margin: 2rem above and below, 1.6rem on the
                             // right; tiles 104 x 100 centred, 8 to a row.
                             width: parent.width; height: visible ? gridFlow.height + 40 : 0
-                            Flow {
-                                id: gridFlow
-                                // Teams' scroll area is 850 wide with a 16 px gutter.
-                                readonly property real area: root.width - 51.3 - 16
-                                readonly property int perRow: Math.max(1, Math.floor(area / 104))
-                                readonly property int count: root.gridItems.length
-                                width: Math.min(count, perRow) * 104
-                                x: (area - width) / 2
-                                y: 20
-                                Repeater {
-                                    model: root.gridItems
-                                    Item {
-                                        id: tile
-                                        required property var modelData
-                                        required property int index
-                                        readonly property bool more: !!modelData.seeAll || !!modelData.seeLess
-                                        // A short last row is centred, as Teams' flex wrap.
-                                        readonly property int row: Math.floor(index / gridFlow.perRow)
-                                        readonly property int lastRowCount: gridFlow.count - row * gridFlow.perRow
-                                        width: 104; height: 100
-                                        readonly property int lastRow: Math.floor((gridFlow.count - 1) / gridFlow.perRow)
-                                        transform: Translate { x: tile.lastRow > 0 && tile.row === tile.lastRow && tile.lastRowCount < gridFlow.perRow ? (gridFlow.perRow - tile.lastRowCount) * 52 : 0 }
-                                        Rectangle {
-                                            id: hcFill2
-                                            x: 2; y: 2; width: 100; height: 96; radius: 6
-                                            color: tileHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface
-                                            AppIcon { visible: !tile.more; x: 26; y: 8; width: 48; height: 48; src: tile.modelData.icon || ""; background: parent.color }
-                                            // See all / See less: the 16 px grid icon in a
-                                            // 49.3 px outlined box (radius 4, padding 16).
+                            CardGrid {
+                                x: (gridFlow.area - width) / 2; y: 20
+                                width: gridFlow.width; height: gridFlow.height
+                                cards: tileRep
+                                columns: gridFlow.perRow
+                                // (See all and See less are one stop: pressed,
+                                // the keyboard stays on the other.)
+                                keys: root.gridItems.map(a => a.seeAll || a.seeLess ? "more" : String(a.id))
+                                onEmptied: search.forceActiveFocus(Qt.OtherFocusReason)
+                                Flow {
+                                    id: gridFlow
+                                    // Teams' scroll area is 850 wide with a 16 px gutter.
+                                    readonly property real area: root.width - 51.3 - 16
+                                    readonly property int perRow: Math.max(1, Math.floor(area / 104))
+                                    readonly property int count: root.gridItems.length
+                                    width: Math.min(count, perRow) * 104
+                                    Repeater {
+                                        id: tileRep
+                                        model: root.gridItems
+                                        Item {
+                                            id: tile
+                                            required property var modelData
+                                            required property int index
+                                            readonly property Item card: hcFill2
+                                            readonly property bool more: !!modelData.seeAll || !!modelData.seeLess
+                                            // A short last row is centred, as Teams' flex wrap.
+                                            readonly property int row: Math.floor(index / gridFlow.perRow)
+                                            readonly property int lastRowCount: gridFlow.count - row * gridFlow.perRow
+                                            width: 104; height: 100
+                                            readonly property int lastRow: Math.floor((gridFlow.count - 1) / gridFlow.perRow)
+                                            transform: Translate { x: tile.lastRow > 0 && tile.row === tile.lastRow && tile.lastRowCount < gridFlow.perRow ? (gridFlow.perRow - tile.lastRowCount) * 52 : 0 }
                                             Rectangle {
-                                                visible: tile.more
-                                                x: 25.3; y: 7.3; width: 49.3; height: 49.3; radius: 4
-                                                color: root.th.surface
-                                                border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-                                                FluentIcon { anchors.centerIn: parent; name: "grid-16"; size: 16; color: root.th.text }
-                                            }
-                                            Text { x: 14; y: 62; width: 72; height: 32; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.modelData.name; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill2, root.th.text) }
-                                            HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
-                                            TapHandler {
-                                                onTapped: {
+                                                id: hcFill2
+                                                x: 2; y: 2; width: 100; height: 96; radius: 6
+                                                color: tileHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface
+                                                AppIcon { visible: !tile.more; x: 26; y: 8; width: 48; height: 48; src: tile.modelData.icon || ""; background: parent.color }
+                                                // See all / See less: the 16 px grid icon in a
+                                                // 49.3 px outlined box (radius 4, padding 16).
+                                                Rectangle {
+                                                    visible: tile.more
+                                                    x: 25.3; y: 7.3; width: 49.3; height: 49.3; radius: 4
+                                                    color: root.th.surface
+                                                    border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                                                    FluentIcon { anchors.centerIn: parent; name: "grid-16"; size: 16; color: root.th.text }
+                                                }
+                                                Text { x: 14; y: 62; width: 72; height: 32; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: tile.modelData.name; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill2, root.th.text) }
+                                                HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
+                                                function press() {
                                                     if (tile.modelData.seeAll) root.gridAll = true
                                                     else if (tile.modelData.seeLess) root.gridAll = false
                                                     else if (root.tabs) root.pickTabApp(tile.modelData)
                                                     else root.openApp(tile.modelData.id)
                                                 }
+                                                TapHandler { onTapped: hcFill2.press() }
+                                                FocusOutline { radius: 6 }
+                                                Accessible.role: Accessible.MenuItem
+                                                Accessible.name: tile.modelData.name
+                                                Accessible.onPressAction: hcFill2.press()
                                             }
-                                            Accessible.role: Accessible.MenuItem
-                                            Accessible.name: tile.modelData.name
                                         }
                                     }
                                 }
@@ -344,28 +405,47 @@ Popup {
                             text: qsTr("Something went wrong. Try again later."); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                         }
                         Repeater {
+                            id: colRep
                             model: root.collections
-                            Column {
+                            Collection {
                                 id: col
-                                required property var modelData
+                                seeAll: seeAllLink
                                 width: parent.width
                                 Item {
                                     width: parent.width; height: 78
                                     Text { y: 32; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: col.modelData.title; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                                     Text {
+                                        id: seeAllLink
                                         anchors.right: parent.right; anchors.rightMargin: 14; y: 26; height: 16; verticalAlignment: Text.AlignVCenter
                                         text: qsTr("See all"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brandForeground1
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: { root.seeAll = col.modelData; flick.contentY = 0 } }
+                                        TapHandler { onTapped: seeAllLink.open() }
+                                        function open() { root.seeAll = col.modelData; root.seeAllFrom = col.index; flick.contentY = 0 }
+                                        activeFocusOnTab: true
+                                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) openByKeys() }
+                                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) openByKeys() }
+                                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) openByKeys() }
+                                        // (Itself it goes with the overview.)
+                                        function openByKeys() { open(); backButton.forceActiveFocus(Qt.TabFocusReason) }
+                                        FocusOutline { anchors.margins: -2; over: null }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("See all") + " " + col.modelData.title
+                                        Accessible.onPressAction: openByKeys()
                                     }
                                 }
-                                Repeater {
-                                    model: col.modelData.apps.slice(0, 3)
-                                    Item {
-                                        required property var modelData
-                                        width: 850; height: 98
-                                        AppCard { x: 2; y: 2; app: parent.modelData }
+                                CardGrid {
+                                    cards: topRep
+                                    keys: col.modelData.apps.slice(0, 3).map(a => a.id)
+                                    Column {
+                                        Repeater {
+                                            id: topRep
+                                            model: col.modelData.apps.slice(0, 3)
+                                            CardPlace {
+                                                id: topPlace
+                                                width: 850; height: 98
+                                                card: topCard
+                                                AppCard { id: topCard; x: 2; y: 2; app: topPlace.modelData }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -376,12 +456,20 @@ Popup {
                         visible: !!root.seeAll
                         width: parent.width
                         Text { height: 54; verticalAlignment: Text.AlignTop; textFormat: Text.PlainText; text: root.seeAll ? root.seeAll.title : ""; lineHeight: 24; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                        Repeater {
-                            model: root.seeAll ? root.seeAll.apps : []
-                            Item {
-                                required property var modelData
-                                width: 864; height: 134
-                                AppCard { x: 2; y: 2; full: true; app: parent.modelData }
+                        CardGrid {
+                            cards: allRep
+                            keys: root.seeAll ? root.seeAll.apps.map(a => a.id) : []
+                            Column {
+                                Repeater {
+                                    id: allRep
+                                    model: root.seeAll ? root.seeAll.apps : []
+                                    CardPlace {
+                                        id: allPlace
+                                        width: 864; height: 134
+                                        card: allCard
+                                        AppCard { id: allCard; x: 2; y: 2; full: true; app: allPlace.modelData }
+                                    }
+                                }
                             }
                         }
                     }
@@ -398,23 +486,43 @@ Popup {
                 color: manageHover.hovered ? root.th.menuHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "apps-list-20"; size: 20; color: root.th.onFill(hcFill6, root.th.textStrong) }
                 HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { root.close(); root.manageApps() } }
-                ToolTip.visible: manageHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Manage your apps")
+                TapHandler { onTapped: hcFill6.press() }
+                function press() { root.close(); root.manageApps() }
+                ToolTip.visible: manageHover.hovered || hcFill6.activeFocus; ToolTip.delay: 500; ToolTip.text: qsTr("Manage your apps")
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Manage your apps")
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill6.press() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill6.press() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill6.press() }
+                FocusOutline {}
+                Accessible.onPressAction: hcFill6.press()
             }
             Rectangle {
-                id: hcFill3
+                id: backButton
                 visible: !!root.seeAll
                 x: 32; y: root.height - 52.7; width: 96; height: 31.3; radius: 4
                 color: backHover.hovered ? root.th.menuHover : "transparent"
                 Row {
                     anchors.centerIn: parent; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-20"; size: 20; color: root.th.onFill(hcFill3, root.th.text) }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.text) }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-20"; size: 20; color: root.th.onFill(backButton, root.th.text) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(backButton, root.th.text) }
                 }
                 HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.seeAll = null; flick.contentY = 0 } }
+                // (Itself it goes with See all: back on the one it came from.)
+                function press() {
+                    root.seeAll = null
+                    flick.contentY = 0
+                    const from = colRep.itemAt(root.seeAllFrom) as Collection
+                    ;(from ? from.seeAll : search).forceActiveFocus(Qt.TabFocusReason)
+                }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) backButton.press() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) backButton.press() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) backButton.press() }
+                FocusOutline {}
+                Accessible.onPressAction: backButton.press()
             }
             Row {
                 anchors.right: parent.right; anchors.rightMargin: 32
@@ -428,6 +536,12 @@ Popup {
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.close() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.close() }
+                    FocusOutline {}
+                    Accessible.onPressAction: root.close()
                 }
                 Rectangle {
                     id: hcFill5
@@ -435,8 +549,15 @@ Popup {
                     color: moreHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Get more apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, root.th.textOnBrand) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.close(); root.getMoreApps() } }
+                    TapHandler { onTapped: hcFill5.press() }
+                    function press() { root.close(); root.getMoreApps() }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Get more apps")
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill5.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill5.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill5.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: hcFill5.press()
                 }
             }
             }

@@ -46,6 +46,8 @@ Item {
     property bool canUpload: true
     /// The chat shown.
     property string chatId: ""
+    /// (close_popups.mjs)
+    readonly property var morePopups: [pillMenu, attach, cardMenu]
     /// Whether the tab shows (it loads when it first shows for a chat).
     property bool shown: false
     /// Open message `id` in the chat (Go to chat).
@@ -347,25 +349,45 @@ Item {
     CloudAttach {
         id: attach
         chatId: root.chatId
-        onUploadRequested: devicePicker.open()
-        onBusyChanged: root.sendPicked()
+        onUploadRequested: devicePicker.start()
         onPendingChanged: root.sendPicked()
+        onFailed: text => root.toast(text)
     }
+    /// What's picked, once all of it is read. (From the list itself: this
+    /// runs as the list changes, before attach.busy and attach.hasFiles
+    /// have followed it, TASK-1351.)
     function sendPicked() {
-        if (attach.busy || !attach.hasFiles) return
         const lines = attach.lines()
-        attach.clear()
-        root.chatApi.sendChatWindowFiles(root.chatId, lines.join("\n"), "")
-        again.restart()
+        if (!lines.length || attach.pending.some(c => c.loading || c.linking)) return
+        // (Not sent: they stay picked, and go with the next.)
+        if (root.upload(lines.join("\n"))) attach.clear()
+    }
+    /// These files (a line each) to `chat`, else the one shown; whether
+    /// they went, else why not in a toast.
+    function upload(lines, chat) {
+        const no = root.chatApi.sendChatWindowFiles(chat || root.chatId, lines, "")
+        if (no) root.toast(no)
+        else again.restart()
+        return !no
+    }
+    /// Send files to `chat`, the one they were picked for, unless someone
+    /// else is signed in by now. (One it can't be sent to any more, left or
+    /// closed, is refused by Teams, and said as any file that didn't go.)
+    function sendTo(chat, by, lines) {
+        if (!lines.length) return
+        if (!chat || by !== String(root.mainApi.userMri)) { root.toast(qsTr("Couldn't upload the file. Please try again.")); return }
+        root.upload(lines.join("\n"), chat)
     }
     FileDialog {
         id: devicePicker
+        // The chat it was opened for, and who was signed in: the system's
+        // dialog may still be open when another chat opens here.
+        property string chat: ""
+        property string by: ""
+        function start() { chat = root.chatId; by = String(root.mainApi.userMri); open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: {
-            root.chatApi.sendChatWindowFiles(root.chatId, selectedFiles.map(u => u.toString()).join("\n"), "")
-            again.restart()
-        }
+        onAccepted: root.sendTo(chat, by, selectedFiles.map(u => u.toString()))
     }
 
     // The content.
@@ -501,7 +523,7 @@ Item {
                                         sourceSize: Qt.size(88, 88)
                                         source: { root.mainApi.emoticonsVersion; return row.it.kind === "media" ? root.mainApi.picture(row.it.ams) : row.it.preview ? root.mainApi.cardImage(row.it.preview) : "" }
                                     }
-                                    FluentIcon { visible: row.it.kind === "link" && !row.it.preview; anchors.centerIn: parent; name: "link-20"; size: 20; color: root.ink2 }
+                                    FluentIcon { visible: row.it.kind === "link" && !row.it.preview; anchors.centerIn: parent; name: "link-20"; size: 20; color: root.ui.onFill(row, root.ink2) }
                                 }
                                 Item {
                                     width: grid.wName; height: 56
@@ -514,7 +536,7 @@ Item {
                                             text: row.it.name
                                             font.family: root.ui.font; font.pixelSize: 14; lineHeight: 16; lineHeightMode: Text.FixedHeight
                                             font.underline: nameHover.hovered
-                                            color: root.ink
+                                            color: root.ui.onFill(row, root.ink)
                                             HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }
                                         }
                                         Text {
@@ -523,7 +545,7 @@ Item {
                                             textFormat: Text.PlainText; elide: Text.ElideRight
                                             text: row.it.host
                                             font.family: root.ui.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                            color: root.ink3
+                                            color: root.ui.onFill(row, root.ink3)
                                         }
                                     }
                                 }
@@ -531,22 +553,23 @@ Item {
                                 // (as its kind has them; ··· always shows on a link).
                                 Row {
                                     width: 131; height: 56
-                                    RowButton { id: rowMore; icon: "more-horizontal-20"; tip: qsTr("More options"); shown: row.hot || row.it.kind === "link"; onClicked: root.popupMenu(row.it, rowMore) }
-                                    RowButton { icon: "chat-20"; tip: qsTr("Go to chat"); shown: row.hot && row.it.kind !== "link"; onClicked: root.goToMessage(row.it.message_id) }
+                                    RowButton { id: rowMore; under: row; icon: "more-horizontal-20"; tip: qsTr("More options"); shown: row.hot || row.it.kind === "link"; onClicked: root.popupMenu(row.it, rowMore) }
+                                    RowButton { under: row; icon: "chat-20"; tip: qsTr("Go to chat"); shown: row.hot && row.it.kind !== "link"; onClicked: root.goToMessage(row.it.message_id) }
                                     RowButton {
+                                        under: row
                                         icon: cardMenu.items[root.cardKey(row.it)] && cardMenu.items[root.cardKey(row.it)].favorite ? "star-20-filled" : "star-20"
                                         tip: qsTr("Favorite"); shown: row.hot && row.it.kind === "file"
                                         onClicked: { const k = cardMenu.items[root.cardKey(row.it)]; cardMenu.setFavorite(root.asCardFile(row.it), !(k && k.favorite)) }
                                     }
-                                    RowButton { icon: "share-20"; tip: qsTr("Share"); shown: row.hot && row.it.kind !== "link"; onClicked: root.act(row.it, "Share") }
+                                    RowButton { under: row; icon: "share-20"; tip: qsTr("Share"); shown: row.hot && row.it.kind !== "link"; onClicked: root.act(row.it, "Share") }
                                 }
                                 Item {
                                     width: 164; height: 56
-                                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.shortDate(row.it.shared); font.family: root.ui.font; font.pixelSize: 14; color: root.ink2 }
+                                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.shortDate(row.it.shared); font.family: root.ui.font; font.pixelSize: 14; color: root.ui.onFill(row, root.ink2) }
                                 }
                                 Item {
                                     width: 200; height: 56
-                                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.it.by_name; font.family: root.ui.font; font.pixelSize: 14; color: root.ink2
+                                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 8; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.it.by_name; font.family: root.ui.font; font.pixelSize: 14; color: root.ui.onFill(row, root.ink2)
                                         Accessible.name: qsTr("sent by %1").arg(row.it.by_name) }
                                 }
                             }
@@ -726,13 +749,15 @@ Item {
         property int iconSize: 20
         property string tip
         property bool shown: true
+        /// The row it lies on, lit when it is picked.
+        property Rectangle under: null
         signal clicked()
         width: 32; height: 32; radius: 4
         y: parent && parent.height > height ? (parent.height - height) / 2 : 0
         opacity: shown ? 1 : 0
         enabled: shown
         color: rbh.hovered ? root.ui.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: rb.icon; size: rb.iconSize; color: root.ui.onFill(rb, rbh.hovered ? root.ui.brand : root.ink2) }
+        FluentIcon { anchors.centerIn: parent; name: rb.icon; size: rb.iconSize; color: root.ui.onFill([rb, rb.under], rbh.hovered ? root.ui.brand : root.ink2) }
         HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor }
         // (An exclusive grab: the row, card or tile under it doesn't open.)
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rb.clicked() }

@@ -27,6 +27,7 @@
 #include <QtCore/QTranslator>
 #include <QtCore/QUrl>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QInputMethod>
 #include <QtGui/QWindow>
 #include <QtQml/QQmlComponent>
 #include <QtQml/QQmlContext>
@@ -82,12 +83,17 @@ public:
 // laid over a video (remote control's pointer area) maps its points into
 // the video's own coordinates. Text left-aligned to its block becomes
 // right-aligned (and right becomes left), unless the item sets
-// `ostAutoDirection` (it follows its content). Pictures are mirrored back
-// with Image.mirror, unless the item sets `ostMirrorsItself` (FluentIcon:
-// it leaves Teams' flipInRtl icons mirrored). Items are found by sweeping
-// the windows a few times a second; each is handled once. The sweeps stop
-// when the application is about to quit: the QML engine and its windows
-// go before the application does, and nothing may touch them then.
+// `ostAutoDirection` (it follows its content). What is written in a field
+// starts at the right too, Latin included: Teams' fields and its message
+// editor take the document's direction (web build 26334, async-entry's
+// languageDirection). A field's hint is a text inside it, in the field's
+// own unmirrored coordinates: it moves to where the field's text starts.
+// Pictures are mirrored back with Image.mirror, unless the item sets
+// `ostMirrorsItself` (FluentIcon: it leaves Teams' flipInRtl icons
+// mirrored). Items are found by sweeping the windows a few times a second;
+// each is handled once. The sweeps stop when the application is about to
+// quit: the QML engine and its windows go before the application does, and
+// nothing may touch them then.
 class RtlLayout : public QObject
 {
 public:
@@ -132,36 +138,85 @@ private:
         }
     }
 
+    // `_ostRtl` on an item: it has been handled; false while its text can't
+    // be told where to start yet (align).
     void visit(QQmlEngine *engine, QQuickItem *item)
     {
         for (QQuickItem *c : item->childItems()) {
             const Kind k = kindOf(c->metaObject());
-            if (c->property("_ostRtl").isNull()) {
-                c->setProperty("_ostRtl", true);
+            const QVariant handled = c->property("_ostRtl");
+            if (handled.isNull()) {
+                c->setProperty("_ostRtl", align(engine, c, k));
                 handle(engine, c, k);
+            } else if (!handled.toBool()) {
+                c->setProperty("_ostRtl", align(engine, c, k));
             }
             if (k == Other || k == Image)
                 visit(engine, c);
+            else if ((k == TextInput || k == TextEdit) && !followsContent(c))
+                visitHints(engine, c);
         }
+    }
+
+    // The texts in a field: its hint, and Qt Quick Controls' own placeholder.
+    void visitHints(QQmlEngine *engine, QQuickItem *field)
+    {
+        for (QQuickItem *c : field->childItems()) {
+            const QVariant handled = c->property("_ostRtl");
+            if (handled.toBool() || kindOf(c->metaObject()) != Text)
+                continue;
+            c->setProperty("_ostRtl", align(engine, c, Text));
+            if (handled.isNull())
+                addShift(engine, c);
+        }
+    }
+
+    static bool followsContent(const QQuickItem *c)
+    {
+        const QVariant own = c->property("ostAutoDirection");
+        return own.isValid() && own.toBool();
+    }
+
+    static bool rightToLeftInput() { return QGuiApplication::inputMethod()->inputDirection() == Qt::RightToLeft; }
+
+    // Starts an item's text at the right (at the left when the QML asks for
+    // the right). False: not to be told yet, ask again with the next sweep.
+    bool align(QQmlEngine *engine, QQuickItem *c, Kind k)
+    {
+        if ((k != Text && k != TextInput && k != TextEdit) || followsContent(c))
+            return true;
+        const int a = c->property("horizontalAlignment").toInt();
+        if (k == TextEdit) {
+            // What is only shown follows its content, as message bodies do.
+            // (A box can be opened for writing later.)
+            if (c->property("readOnly").toBool())
+                return false;
+            if (a == Qt::AlignLeft || a == Qt::AlignRight)
+                addBoxAlignment(engine, c);
+            return true;
+        }
+        const QString text = c->property("text").toString();
+        if (a == Qt::AlignLeft) {
+            c->setProperty("horizontalAlignment", int(Qt::AlignRight));
+        } else if (a == Qt::AlignRight) {
+            // Where people write from right to left, Qt calls a text that is
+            // empty right-aligned whatever the QML says. A field that is
+            // empty starts at the right; any other text is asked again once
+            // it has something to show.
+            const bool unknown = text.isEmpty() && rightToLeftInput();
+            if (unknown && k == Text)
+                return false;
+            c->setProperty("horizontalAlignment",
+                           int(unknown || text.isRightToLeft() ? Qt::AlignRight : Qt::AlignLeft));
+        }
+        return true;
     }
 
     void handle(QQmlEngine *engine, QQuickItem *c, Kind k)
     {
-        const QVariant autoDir = c->property("ostAutoDirection");
-        const bool followsContent = autoDir.isValid() && autoDir.toBool();
         switch (k) {
         case Text:
         case TextInput:
-            if (!followsContent) {
-                const int a = c->property("horizontalAlignment").toInt();
-                const QString text = c->property("text").toString();
-                if (a == Qt::AlignLeft)
-                    c->setProperty("horizontalAlignment", int(Qt::AlignRight));
-                else if (a == Qt::AlignRight && (text.isEmpty() || !text.isRightToLeft()))
-                    c->setProperty("horizontalAlignment", int(Qt::AlignLeft));
-            }
-            addScale(engine, c, nullptr);
-            break;
         case TextEdit:
         case Opaque:
             addScale(engine, c, nullptr);
@@ -181,29 +236,71 @@ private:
     // item's own.
     void addScale(QQmlEngine *engine, QQuickItem *item, QQuickItem *about)
     {
-        if (!m_scale || m_scale->engine() != engine) {
-            delete m_scale;
-            // Owned by its engine: it goes with it (the pointer then reads
-            // null), never after it.
-            m_scale = new QQmlComponent(engine, engine);
-            m_scale->setData(
-                    "import QtQuick\n"
-                    "Scale { property Item t; property Item w; xScale: -1\n"
-                    "  // the item's drawn centre: after its own scale about its transformOrigin\n"
-                    "  readonly property real cx: !t ? 0 : t.width / 2 + (t.scale - 1) * ([Item.TopLeft, Item.Left, "
-                    "Item.BottomLeft].indexOf(t.transformOrigin) >= 0 ? t.width / 2 : [Item.TopRight, Item.Right, "
-                    "Item.BottomRight].indexOf(t.transformOrigin) >= 0 ? -t.width / 2 : 0)\n"
-                    "  origin.x: !t ? 0 : w ? w.width / 2 - t.x : cx }\n",
-                    QUrl());
+        QObject *s
+                = make(engine, m_scale,
+                       "import QtQuick\n"
+                       "Scale { property Item t; property Item w; xScale: -1\n"
+                       "  // the item's drawn centre: after its own scale about its transformOrigin\n"
+                       "  readonly property real cx: !t ? 0 : t.width / 2 + (t.scale - 1) * ([Item.TopLeft, Item.Left, "
+                       "Item.BottomLeft].indexOf(t.transformOrigin) >= 0 ? t.width / 2 : [Item.TopRight, Item.Right, "
+                       "Item.BottomRight].indexOf(t.transformOrigin) >= 0 ? -t.width / 2 : 0)\n"
+                       "  origin.x: !t ? 0 : w ? w.width / 2 - t.x : cx }\n",
+                       item, about);
+        if (s)
+            QQmlListReference(item, "transform").append(s);
+    }
+
+    // Moves a field's hint to where the field's text starts, while the field
+    // is empty: a text placed by the letters written (the search box's
+    // styled words) stays with them.
+    void addShift(QQmlEngine *engine, QQuickItem *hint)
+    {
+        QObject *s = make(
+                engine, m_shift,
+                "import QtQuick\n"
+                "Translate { property Item t; readonly property Item f: t ? t.parent : null\n"
+                "  x: f && f.length === 0 ? f.leftPadding + f.width - f.rightPadding - 2 * t.x - t.width : 0 }\n",
+                hint);
+        if (s)
+            QQmlListReference(hint, "transform").append(s);
+    }
+
+    // Starts a box with several lines at the right, all of them. Where people
+    // write from right to left Qt turns the alignment asked for round while
+    // the box is empty: left is right then.
+    void addBoxAlignment(QQmlEngine *engine, QQuickItem *box)
+    {
+        make(engine, m_boxAlignment,
+             "import QtQuick\n"
+             "QtObject { property Item t\n"
+             "  readonly property bool turned: !!t && t.length === 0 && Qt.inputMethod.inputDirection === "
+             "Qt.RightToLeft\n"
+             "  function set() { t.horizontalAlignment = turned ? TextEdit.AlignLeft : TextEdit.AlignRight }\n"
+             "  onTurnedChanged: set()\n"
+             "  Component.onCompleted: set() }\n",
+             box);
+    }
+
+    // `qml`'s object for `item`, which owns it. Its component is made once and
+    // owned by its engine: it goes with it (the pointer then reads null),
+    // never after it.
+    static QObject *make(QQmlEngine *engine, QPointer<QQmlComponent> &component, const char *qml, QQuickItem *item,
+                         QQuickItem *about = nullptr)
+    {
+        if (!component || component->engine() != engine) {
+            delete component;
+            component = new QQmlComponent(engine, engine);
+            component->setData(qml, QUrl());
         }
-        QObject *s = m_scale->beginCreate(engine->rootContext());
-        if (!s)
-            return;
-        s->setProperty("t", QVariant::fromValue(item));
-        s->setProperty("w", QVariant::fromValue(about));
-        m_scale->completeCreate();
-        s->setParent(item);
-        QQmlListReference(item, "transform").append(s);
+        QObject *o = component->beginCreate(engine->rootContext());
+        if (!o)
+            return nullptr;
+        o->setProperty("t", QVariant::fromValue(item));
+        if (about)
+            o->setProperty("w", QVariant::fromValue(about));
+        component->completeCreate();
+        o->setParent(item);
+        return o;
     }
 
     // Qt Quick's item classes are private: known by name.
@@ -233,6 +330,8 @@ private:
 
     QTimer m_timer;
     QPointer<QQmlComponent> m_scale;
+    QPointer<QQmlComponent> m_shift;
+    QPointer<QQmlComponent> m_boxAlignment;
     bool m_quitting = false;
 };
 

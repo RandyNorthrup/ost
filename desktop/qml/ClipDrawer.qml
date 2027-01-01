@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A drawer of the clip recorder's effects (Stream's .fgr-drawer, measured
@@ -63,13 +64,13 @@ Item {
     component DrawerButton: Rectangle {
         id: b
         /// The window's theme, typed: read it as b.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: dr.th
         property string icon
         property string label
         signal clicked()
         width: 32; height: 40; radius: 4
         color: bHover.hovered ? b.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: b.icon; size: 20; color: b.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+        FluentIcon { anchors.centerIn: parent; name: b.icon; size: 20; color: b.th.onFill(b, b.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: bHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: b.clicked() }
         Accessible.role: Accessible.Button

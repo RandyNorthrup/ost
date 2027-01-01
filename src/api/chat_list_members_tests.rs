@@ -795,8 +795,8 @@ async fn a_chat_throttled_twice_is_left_for_a_later_read() {
 
 /// A work account's roster: Teams free people's addresses as they share
 /// them (one shared openly needs no second look-up, a private one is
-/// marked, one the service doesn't give stays empty), who is external, and
-/// members nobody can name left out.
+/// marked, one the service doesn't give stays empty), who is external,
+/// members nobody can name listed without one, and bots left out.
 #[tokio::test]
 async fn members_show_an_address_only_as_they_share_it() {
     let server = MockServer::start();
@@ -845,11 +845,9 @@ async fn members_show_an_address_only_as_they_share_it() {
         Reply::json(200, json!({ "resolvedUsers": users }))
     });
     // (A proxy's page instead of Graph's answer.)
-    server.on(
-        "GET",
-        &format!("https://graph.microsoft.com/v1.0/users/{lost_oid}"),
-        |_| Reply::text(200, "<html>Sign in to the network</html>"),
-    );
+    server.on("POST", "https://graph.microsoft.com/v1.0/$batch", |_| {
+        Reply::text(200, "<html>Sign in to the network</html>")
+    });
     let got = chat_members(&client, thread).await.unwrap();
     let rows: Vec<(&str, &str, &str, bool, bool)> = got
         .iter()
@@ -873,6 +871,7 @@ async fn members_show_an_address_only_as_they_share_it() {
             (silent, "Sil Silent", "", false, true),
             (stranger, "Stu Stranger", "", false, true),
             (fed, "Fay Federated", "fay@example.test", false, true),
+            (lost.as_str(), "", "", false, false),
         ]
     );
     // Asked for as the chat's inviter: only who gave no address.
@@ -886,7 +885,11 @@ async fn members_show_an_address_only_as_they_share_it() {
         [json!({ (silent): thread }), json!({ (stranger): thread })]
     );
     // Graph is asked about the work member without a profile, not the bot.
-    assert_eq!(server.requests_to("https://graph.microsoft.com/").len(), 1);
+    let graph = server.requests_to("https://graph.microsoft.com/");
+    assert_eq!(graph.len(), 1);
+    let asked = graph[0].json()["requests"].clone();
+    assert_eq!(asked.as_array().map(Vec::len), Some(1));
+    assert!(asked[0]["url"].as_str().unwrap().contains(lost_oid));
 }
 
 /// A personal account's roster comes from its own middle tier, the
@@ -1236,7 +1239,7 @@ fn a_batch_answer_to_no_request_names_nobody() {
         answer(json!(0), "Not text"),
     ]});
     assert_eq!(
-        batch_names(&asked, Some(&reply)),
+        batch_people(&asked, Some(&reply), graph_name),
         [
             ("8:orgid:a".to_string(), Err(true)),
             ("8:orgid:b".to_string(), Ok("Bea".to_string())),
@@ -1272,4 +1275,122 @@ fn an_endless_retention_horizon_is_none() {
     for v in ["Infinity", "inf", "NaN"] {
         assert_eq!(retention_horizon(&json!(v)), 0, "{v}");
     }
+}
+
+/// A title says what a chat is called, and only then the id or the sync: a
+/// titled one-on-one goes by its title and nobody is looked up for it, and
+/// a meeting is a planning group by its kind only once it has a title for
+/// Teams' prefix. An id with "meeting" in it is a group's, whatever it ends
+/// in, and a meeting the sync lists without members shows none.
+#[tokio::test]
+async fn a_title_goes_before_the_other_person_and_the_syncs_kind() {
+    let _turn = chat_list_turn().await;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-csa");
+    let (lou, max) = (
+        "06570000-0000-0000-0000-0000000000d1",
+        "06570000-0000-0000-0000-0000000000d2",
+    );
+    let titled = format!("19:{ME_OID}_{lou}@unq.gbl.spaces");
+    let plain = format!("19:{ME_OID}_{max}@unq.gbl.spaces");
+    let short = "19:meeting_short0657@unq.gbl.spaces";
+    let plan = "19:meeting_empty0657@thread.v2";
+    let untitled = "19:meeting_noname0657@thread.v2";
+    let said = |oid: &str, name: &str| {
+        json!({"content": "<p>hi</p>", "messagetype": "RichText/Html", "imdisplayname": name,
+            "from": format!("https://x/v1/users/ME/contacts/8:orgid:{oid}")})
+    };
+    server.json(
+        "GET",
+        SVC_LIST,
+        200,
+        page(
+            json!([
+                {"id": titled, "threadProperties": {"topic": "Lunch"}, "lastMessage": said(lou, "Lou Long")},
+                {"id": plain, "lastMessage": said(max, "Max Long")},
+                {"id": short, "threadProperties": {"topic": "Stand-up"}},
+                {"id": plan, "threadProperties": {"threadType": "meeting", "topic": "Weekly"}},
+                {"id": untitled, "threadProperties": {"threadType": "meeting"},
+                 "lastMessage": said(lou, "Lou Long")},
+            ]),
+            None,
+        ),
+    );
+    server.json(
+        "GET",
+        CLEAN_SYNC,
+        200,
+        json!({"chats": [
+            {"id": plan, "chatType": "meeting", "meetingChatType": "backroom", "members": []},
+            {"id": untitled, "chatType": "meeting", "meetingChatType": "backroom", "members": []},
+        ], "metadata": {"syncToken": "token-title0657"}}),
+    );
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![
+            json!({"mri": format!("8:orgid:{lou}"), "displayName": "Lou Long"}),
+            json!({"mri": format!("8:orgid:{max}"), "displayName": "Max Long"}),
+        ],
+    );
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    let got = |id: &str| {
+        let c = find(&chats, id);
+        (c.name.as_str(), c.is_group, c.backroom.as_str())
+    };
+    assert_eq!(got(&titled), ("Lunch", false, ""));
+    assert_eq!(got(&plain), ("Max Long", false, ""));
+    assert_eq!(got(short), ("Stand-up", true, ""));
+    assert_eq!(got(plan), ("Planning group: Weekly", true, "meeting"));
+    assert_eq!(got(untitled), ("Lou Long", true, ""), "no title yet");
+    let c = find(&chats, plan);
+    assert_eq!((c.member_names.len(), c.member_count), (0, 0));
+    let asked: Vec<String> = server
+        .requests_to(SHORT_PROFILE)
+        .iter()
+        .flat_map(|r| serde_json::from_slice::<Vec<String>>(&r.body).unwrap())
+        .collect();
+    assert!(asked.contains(&format!("8:orgid:{max}")), "{asked:?}");
+    assert!(!asked.contains(&format!("8:orgid:{lou}")), "{asked:?}");
+}
+
+/// The command line program's list has what there is to read: not a message
+/// you deleted, nor an event, which has no text of its own.
+#[tokio::test]
+async fn a_message_with_nothing_to_read_isnt_listed() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:nothing0657@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        crate::api::path_segment(chat)
+    );
+    let me = format!("https://x/v1/users/ME/contacts/{}", me_mri());
+    server.json(
+        "GET",
+        &url,
+        200,
+        json!({"messages": [
+            {"id": "3", "messagetype": "ThreadActivity/TopicUpdate", "imdisplayname": "", "from": me,
+             "content": "<topicupdate><eventtime>1790000000000</eventtime><initiator>8:orgid:a</initiator><value>New name</value></topicupdate>"},
+            {"id": "2", "messagetype": "Text", "content": "", "imdisplayname": "Test User", "from": me,
+             "properties": {"deletetime": "1790000000000"}},
+            {"id": "1", "messagetype": "Text", "content": "still here", "imdisplayname": "Test User", "from": me},
+        ]}),
+    );
+    let got = read_messages_data(&client, chat, 10).await.unwrap();
+    let said: Vec<&str> = got.iter().map(|m| m.content.as_str()).collect();
+    assert_eq!(said, ["still here"]);
+
+    // Deleted counts whatever text came with it, and blank text is none.
+    let view = |deleted: bool, text: &str| crate::api::messages::MessageView {
+        deleted,
+        text: text.into(),
+        ..Default::default()
+    };
+    let listed = |v| tui_message(v, None).map(|m| m.content);
+    assert_eq!(listed(view(false, " hi ")).as_deref(), Some("hi"));
+    assert_eq!(listed(view(true, "hi")), None, "deleted");
+    assert_eq!(listed(view(false, " \n")), None, "blank");
 }

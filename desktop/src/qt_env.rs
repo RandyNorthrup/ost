@@ -20,6 +20,12 @@
 //! to the Backend (native.cpp), which starts xdg-open with [`restore_for_child`].
 //! Every other package (.deb, .rpm, AUR `ost`, the Flatpak) uses the
 //! system's or its runtime's Qt and keeps them all.
+//!
+//! In every build, the flags OST gives its own Qt WebEngine
+//! (QTWEBENGINE_CHROMIUM_FLAGS, [`set_web_flags`]) stay OST's: the programs
+//! it starts, and OST itself when it restarts, get the person's value, or
+//! none, so a flag of OST's never comes back as if the person had set it
+//! (TASK-0970).
 
 use std::ffi::OsString;
 use std::sync::OnceLock;
@@ -72,8 +78,48 @@ pub fn take(
     kept
 }
 
+/// Qt WebEngine's flags for Chromium.
+const WEB_FLAGS: &str = "QTWEBENGINE_CHROMIUM_FLAGS";
+
+/// The person's value of [`WEB_FLAGS`] (None: not set), once OST changed it.
+static PERSONS_WEB_FLAGS: OnceLock<Option<OsString>> = OnceLock::new();
+
+/// Sets the flags OST's own Qt WebEngine reads (none: takes the variable
+/// out). The person's value is kept for the programs OST starts. Call it in
+/// `main` only, before any other thread.
+pub fn set_web_flags(flags: &str) {
+    PERSONS_WEB_FLAGS.get_or_init(|| std::env::var_os(WEB_FLAGS));
+    // SAFETY: called in `main` while it is the only thread, so nothing else
+    // reads or writes the environment meanwhile.
+    unsafe {
+        if flags.is_empty() {
+            std::env::remove_var(WEB_FLAGS);
+        } else {
+            std::env::set_var(WEB_FLAGS, flags);
+        }
+    }
+}
+
+/// [`WEB_FLAGS`] as the person set it, whatever OST made of it since.
+pub fn persons_web_flags() -> Option<OsString> {
+    match PERSONS_WEB_FLAGS.get() {
+        Some(theirs) => theirs.clone(),
+        None => std::env::var_os(WEB_FLAGS),
+    }
+}
+
+/// `cmd` with the person's flags in place of OST's: `theirs` is None when
+/// OST changed nothing, Some(None) when the person had set none.
+pub fn restore_web_flags(cmd: &mut std::process::Command, theirs: Option<&Option<OsString>>) {
+    match theirs {
+        Some(Some(value)) => cmd.env(WEB_FLAGS, value),
+        Some(None) => cmd.env_remove(WEB_FLAGS),
+        None => cmd,
+    };
+}
+
 /// Gives a program OST starts the user's values that [`shield`] took out of
-/// OST's own environment.
+/// OST's own environment, and the person's web flags.
 pub fn restore_for_child(cmd: &mut std::process::Command) {
     restore(cmd, kept());
 }
@@ -84,14 +130,21 @@ pub fn kept() -> &'static [(&'static str, OsString)] {
 }
 
 /// [`kept`] as `Command::envs` takes them, for a command that isn't a
-/// `std::process::Command` (tokio's) or is built in one expression.
+/// `std::process::Command` (tokio's) or is built in one expression. (`envs`
+/// can't take a variable out: where the person had set no web flags, their
+/// variable is empty, which Qt WebEngine reads as none.)
 pub fn kept_envs() -> impl Iterator<Item = (&'static str, &'static OsString)> {
-    kept().iter().map(|(name, value)| (*name, value))
+    static NONE: OsString = OsString::new();
+    let web = PERSONS_WEB_FLAGS
+        .get()
+        .map(|theirs| (WEB_FLAGS, theirs.as_ref().unwrap_or(&NONE)));
+    kept().iter().map(|(name, value)| (*name, value)).chain(web)
 }
 
-/// `kept`'s values, set on `cmd`.
+/// `kept`'s values, set on `cmd`, and the person's web flags.
 pub fn restore(cmd: &mut std::process::Command, kept: &[(&'static str, OsString)]) {
     for (name, value) in kept {
         cmd.env(name, value);
     }
+    restore_web_flags(cmd, PERSONS_WEB_FLAGS.get());
 }

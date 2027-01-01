@@ -17,10 +17,7 @@ use anyhow::Context;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use serde_json::{Value, json};
-use teams_cli::api::{
-    self,
-    client::{TeamsClient, retry_throttled},
-};
+use teams_cli::api::{self, client::TeamsClient};
 
 /// A folder from the user's XDG user dirs (`xdg-user-dir DESKTOP`).
 fn xdg_user_dir(name: &str) -> Option<std::path::PathBuf> {
@@ -49,6 +46,15 @@ pub fn request_ctrl_pressed() {
 pub fn request_activate() {
     if let Some(qt) = QT_THREAD.get() {
         let _ = qt.queue(|this| this.activate_requested());
+    }
+}
+
+/// A request of this window was refused, another account's sign-in being
+/// stored (teams_cli::auth::pin, TASK-1205): the window hears of it before
+/// the request's own error gets there.
+fn another_account_refused() {
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|this| this.another_accounts_sign_in_stored());
     }
 }
 
@@ -221,6 +227,8 @@ unsafe extern "C" {
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
     /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
     fn ost_banner_keys(title: *const core::ffi::c_char, on: bool, exclusive: bool);
+    /// Whether the pointer is over a banner's quick-reply target (src/native.cpp).
+    fn ost_banner_reply_hover(title: *const core::ffi::c_char, hovered: bool);
     /// Put the banner window in a corner, on the output Settings pins
     /// where the desktop has no primary one (src/native.cpp).
     fn ost_banner_place(
@@ -293,6 +301,11 @@ pub mod qobject {
         /// so every other change of the line drops it without clearing it.
         #[qproperty(QString, status_title)]
         #[qproperty(QString, status_title_for)]
+        /// Another account's sign-in is stored, so this window's requests
+        /// are refused and OST restarts (TASK-1205): no error of theirs is
+        /// shown, only what the restart says (`restart_status`).
+        #[qproperty(bool, errors_quiet)]
+        #[qproperty(QString, restart_status)]
         #[qproperty(bool, has_credentials)]
         /// Microsoft's sign-in page for the browser sign-in (Teams on the
         /// web's), shown in the sign-in screen's web view.
@@ -693,6 +706,15 @@ pub mod qobject {
         /// owner-only) for a screenshot; "" when it can't be made.
         #[qinvokable]
         fn feedback_file(self: &Backend, dir: &QString, name: &QString) -> QString;
+        /// A file was taken off a feedback report: deleted when the report
+        /// made it itself (a screenshot, a pasted picture), never one
+        /// attached from elsewhere (report_files, TASK-1259).
+        #[qinvokable]
+        fn feedback_file_removed(self: &Backend, path: &QString);
+        /// The feedback report with the folder `dir` was closed: one never
+        /// sent leaves none of the files it made, nor its folder.
+        #[qinvokable]
+        fn feedback_closed(self: &Backend, dir: &QString);
         /// Help (F1): the categories with their articles (docs/help):
         /// [{id, title, description, articles: [{id, category, title,
         /// description, featured, body}]}].
@@ -985,6 +1007,12 @@ pub mod qobject {
         #[qinvokable]
         fn photo_for(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
 
+        /// The picture photo_for would give at once, "" for none: nothing is
+        /// asked of the service (an avatar whose person has changed and
+        /// whose name may be about to, TASK-1366).
+        #[qinvokable]
+        fn photo_kept(self: Pin<&mut Backend>, id: &QString, name: &QString) -> QString;
+
         /// A person's display name ("8:orgid:<oid>" or "<oid>") if the
         /// session knows it; else "" and a lookup (their short profile),
         /// signalled with person_name_ready. An avatar whose name isn't
@@ -1028,6 +1056,18 @@ pub mod qobject {
         #[qinvokable]
         fn card_image(self: Pin<&mut Backend>, url: &QString) -> QString;
 
+        /// The drawings of the Fluent icon an Adaptive Card names, as the
+        /// JSON Teams' CDN has, through the engine's checked fetch (empty
+        /// until they land; emoticonsVersion then changes).
+        #[qinvokable]
+        fn card_icon(self: Pin<&mut Backend>, name: &QString) -> QString;
+
+        /// An emoji's or a sticker's picture in a message box's text (its
+        /// `<img>`, from Teams' static hosts): as `picture`, but nothing
+        /// from any other host.
+        #[qinvokable]
+        fn box_picture(self: Pin<&mut Backend>, url: &QString) -> QString;
+
         /// Any picture an Image shows (TASK-0583): an https address through
         /// the engine's checked fetch, as a local file URL once downloaded
         /// (empty until then; emoticonsVersion changes when it lands);
@@ -1036,6 +1076,12 @@ pub mod qobject {
         /// picture itself (desktop/tests/qml_remote_image.mjs).
         #[qinvokable]
         fn picture(self: Pin<&mut Backend>, url: &QString) -> QString;
+
+        /// Whether `picture(url)` failed (download error, refused address,
+        /// size/time cap or non-raster content): false while downloading,
+        /// ready, or for a local source (emoticonsVersion changes on failure).
+        #[qinvokable]
+        fn picture_failed(self: &Backend, url: &QString) -> bool;
 
         /// As picture, for an app catalog icon, which may be an SVG.
         #[qinvokable]
@@ -1108,7 +1154,8 @@ pub mod qobject {
         #[qinvokable]
         fn emoticon_catalog_json(self: Pin<&mut Backend>) -> QString;
         /// A reaction's name as Teams shows it ("Like", or the emoticon's
-        /// description).
+        /// description; its bare id until the catalogue is there, which
+        /// this starts to fetch). QML asks through EmojiNames.nameOf.
         #[qinvokable]
         fn emoticon_name(self: &Backend, key: &QString) -> QString;
 
@@ -1149,6 +1196,16 @@ pub mod qobject {
         /// Your tenant's id (web apps Teams embeds are told it).
         #[qinvokable]
         fn tenant_id(self: &Backend) -> QString;
+
+        /// Keep an unsaved webinar or town hall form (its template key and
+        /// its fields as JSON) as a refused sign-in closes its window
+        /// (TASK-1245).
+        #[qinvokable]
+        fn keep_event_form(self: &Backend, key: &QString, form: &QString);
+        /// The forms kept for the account signed in, by template key (JSON);
+        /// each is given back once.
+        #[qinvokable]
+        fn take_event_forms(self: &Backend) -> QString;
 
         /// Tell the service you've done an engagement action (Teams'
         /// tracked actions), unless it knows already.
@@ -1387,6 +1444,11 @@ pub mod qobject {
         /// go, TASK-0802).
         #[qinvokable]
         fn banner_window_keys(self: &Backend, on: bool, exclusive: bool);
+        /// Whether the pointer is over a banner's quick-reply target (wlroots:
+        /// arms on-demand only over the reply box so hovering the rest of the
+        /// banner never takes the keyboard, TASK-0802).
+        #[qinvokable]
+        fn banner_window_reply_hover(self: &Backend, hovered: bool);
         /// Put the banner window in Teams' place for `corner` (BR, TR, BL,
         /// TL).
         #[qinvokable]
@@ -1516,8 +1578,13 @@ macro_rules! either {
 // object of its own (Main.qml), registered in its slot when made.
 #[path = "backend_app_host.rs"]
 mod app_host;
+#[path = "backend_app_host_logic.rs"]
+mod app_host_logic;
 #[path = "backend_calendar.rs"]
 mod calendar;
+#[cfg(test)]
+#[path = "calendar_channel_series_net_tests.rs"]
+mod calendar_channel_series_net_tests;
 #[cfg(test)]
 #[path = "calendar_error_words_net_tests.rs"]
 mod calendar_error_words_net_tests;
@@ -1543,6 +1610,7 @@ mod chat_logic;
 #[path = "backend_kept_start.rs"]
 mod kept_start;
 use chat::CHAT;
+pub(crate) use chat::drafts_at_quit;
 #[path = "backend_files.rs"]
 mod files;
 #[path = "backend_files_logic.rs"]
@@ -1765,6 +1833,8 @@ pub struct BackendRust {
     status_text: QString,
     status_title: QString,
     status_title_for: QString,
+    errors_quiet: bool,
+    restart_status: QString,
     has_credentials: bool,
     sign_in_page: QString,
     device_sign_in_json: QString,
@@ -1856,11 +1926,38 @@ mod breakout_logic;
 /// What a call's end event ends (on_call_event's call end, TASK-0943).
 #[path = "call_end_logic.rs"]
 mod call_end_logic;
+/// A call that goes over to another one, another leg or someone else
+/// (on_call_event, TASK-0943.06).
+#[path = "call_handover_logic.rs"]
+mod call_handover_logic;
+/// A transferred call that replaces one of ours.
+#[path = "call_replacement_logic.rs"]
+mod call_replacement;
+/// Per-second call stats, muted speech and network strength decisions (spawn_call_stats_logger, TASK-0943.09).
+#[path = "call_stats_logic.rs"]
+mod call_stats_logic;
+/// A transfer asked of us: when its call is placed and what becomes of it.
+#[path = "call_transfer_logic.rs"]
+mod call_transfer;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
+
+/// Every call of this process ended at exit (TASK-1153).
+#[path = "call_teardown.rs"]
+mod call_teardown;
+pub(crate) use call_teardown::end_every_call_at_exit;
+/// The call's camera switched while it's on (TASK-1367).
+#[path = "camera_switch_logic.rs"]
+mod camera_switch;
+/// What a compliance recorder's lookup asks and learns (TASK-0943.10).
+#[path = "compliance_lookup_logic.rs"]
+mod compliance_lookup_logic;
 #[path = "content_share.rs"]
 mod content_share;
+/// What a conversation update changes (on_call_event, TASK-0943.01).
+#[path = "conversation_update_logic.rs"]
+mod conversation_update_logic;
 /// What a call's data-channel and speaker events say (TASK-0943).
 #[path = "data_channel_logic.rs"]
 mod data_channel_logic;
@@ -1878,9 +1975,25 @@ mod dropped_push_tests;
 /// The connected call, answered or placed (MediaCall, TASK-0943.11).
 #[path = "media_call_logic.rs"]
 mod media_call_logic;
+/// Copilot's execute_plan in OneDrive's knowledge agent (odsp_ka_run, TASK-0943.08).
+#[path = "odsp_ka_logic.rs"]
+mod odsp_ka_logic;
+/// Screen and content-camera capture offer decisions (offer_capture, TASK-0943.09).
+#[path = "offer_capture_logic.rs"]
+mod offer_capture_logic;
+/// The pre-join's preheated call (preheat_for_prejoin, TASK-0943.07).
+#[path = "prejoin_call_logic.rs"]
+mod prejoin_call_logic;
 /// What Teams Premium's entry points show (premium_view, TASK-0943.11).
 #[path = "premium_logic.rs"]
 mod premium_logic;
+/// What a joined call's roster starts with (seed_roster, TASK-0943.10).
+#[path = "roster_seed_logic.rs"]
+mod roster_seed_logic;
+/// The events of our calls that aren't the one shown (on_call_event,
+/// TASK-0943.04).
+#[path = "tagged_call_logic.rs"]
+mod tagged_call_logic;
 
 /// A new call (TASK-1153: never for a refused account): an invitation, as
 /// on_call_event rings by, but a transfer replacing ours; or a call on
@@ -1891,8 +2004,16 @@ fn is_new_call(json: &str) -> bool {
         || api::active_calls::is_user_call_push(json)
 }
 /// A call's callbacks registered again at a new push address (TASK-0914).
+#[path = "links_moves.rs"]
+mod links_moves;
 #[path = "links_update.rs"]
 mod links_update;
+/// Members no lookup named, asked for again (TASK-1350).
+#[path = "member_names.rs"]
+mod member_names;
+#[path = "messages_loads.rs"]
+mod messages_loads;
+use messages_loads::retry_throttled;
 #[path = "other_device.rs"]
 mod other_device;
 #[path = "presenting.rs"]
@@ -1915,6 +2036,14 @@ struct MoveUndo {
     compliance_json: QString,
 }
 
+/// An invitation being answered: whose updates are its (its callback tag),
+/// where they are noted, and the mute its media starts with.
+struct AnsweringInvite {
+    tag: Option<String>,
+    news: teams_cli::calling::invitation_news::InvitationNews,
+    mute: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
 /// The call this app is ringing for or in. Lives on the engine side so the
 /// media keeps running independently of the Qt thread.
 #[derive(Default)]
@@ -1927,6 +2056,9 @@ struct CallSlot {
     /// by <name>" (raced on testpc2 2026-12-12: Teams desktop's accept
     /// lost to OST's, and OST's answer got a 412 when Teams' won).
     answering: Option<String>,
+    /// That call's invitation while its answer is out: its meeting's
+    /// updates go there, with no call to take them yet.
+    answering_invite: Option<AnsweringInvite>,
     /// That loss's end came: the answer's failure (its 412) is the loss's,
     /// not an error to show.
     answer_lost: bool,
@@ -1939,6 +2071,10 @@ struct CallSlot {
     /// The main meeting on hold while its organizer is in a breakout room
     /// (Teams' Join on a room's menu), with its link and title.
     held_main: Option<(OutgoingCall, QString, QString)>,
+    /// Leave room was pressed and the room hasn't answered yet: the callback
+    /// tag of the main meeting that comes back then. Until then it stays in
+    /// `held_main` (TASK-1361).
+    way_back: Option<String>,
     /// Going back from a breakout room into a main meeting that holds us in
     /// its lobby: Teams stays in the room (its window and call) until the
     /// main meeting lets us in, then leaves it (watched on winpc
@@ -1957,6 +2093,15 @@ struct CallSlot {
     /// those of the joined call is applied once the join shows
     /// (`replay_early_rosters`).
     early_rosters: Vec<(std::time::Instant, String, String)>,
+    /// What the updates that came while a call was answered or joined (no
+    /// call here yet to take them) say of its recording consent, by the
+    /// call's callback tag: the call takes its own once it's stored
+    /// (`early_consent_for`, TASK-1200).
+    early_consent: Vec<(String, teams_cli::calling::recording_consent::Kept)>,
+    /// A placed or joined call took kept consent changes as it was stored
+    /// (`adopt_early_consent_placed`): the window is told its consent once
+    /// the join shows (`replay_early_rosters`).
+    early_consent_adopted: bool,
     /// The second call of a consult (Teams' Consult then transfer, Merge
     /// Calls) while the first waits on hold, its callback tag, where the
     /// consult stands, and what withdraws it while it rings.
@@ -1978,6 +2123,9 @@ struct CallSlot {
     /// (`call_waiting::waiting_key`): answered muted too. Taken whenever a
     /// call is answered, so it counts only for that very invitation.
     replacement_muted: Option<(Option<String>, Option<String>)>,
+    /// The replacements answered or rung, by call id (the newest few):
+    /// one delivered again does nothing.
+    replacements_seen: std::collections::VecDeque<String>,
     /// Each remote person's merge leg from roster events, by lowercase MRI,
     /// whatever call was in the slot then: an answered call's first roster
     /// arrives with its acceptance, before the call is stored, and the
@@ -1985,10 +2133,13 @@ struct CallSlot {
     roster_legs: std::collections::HashMap<String, serde_json::Value>,
     cancel_consult: Option<tokio::sync::oneshot::Sender<()>>,
     /// The screen picked to share, waiting for Teams to take our re-offer.
-    share_pending: Option<(
-        teams_cli::calling::screencast::ScreenCapture,
-        std::sync::mpsc::Receiver<teams_cli::calling::camera::YuvFrame>,
-    )>,
+    share_pending: Option<PendingShare>,
+    /// The videos turned on in 1:1 calls that wait for the call's answer.
+    camera_starts: camera_switch::WaitingStarts,
+    /// The calls (by their queues) whose sharing line is open with nothing
+    /// of ours on it, still to be told: something is in the way
+    /// ([`idle_line_on`]). Asked each time the slot is let go (TASK-1369).
+    share_lines_owed: Vec<OpQueue>,
     /// The meeting the pre-join window shows, joined hidden (Teams'
     /// preheat) until Join now or Cancel.
     preheat: Option<Preheat>,
@@ -2018,6 +2169,18 @@ struct CallSlot {
     /// The window went back to the held call: when, and that call (the
     /// second call's late ends are its own).
     waiting_restored: Option<call_waiting::Restored>,
+}
+
+/// A share that is starting in a 1:1 call: its capture runs, and sending
+/// starts when the call answers our re-offer ([`calling::reoffer_reply`]).
+struct PendingShare {
+    /// The call it was offered to, by its operations' queue.
+    queue: OpQueue,
+    /// The capture (a screen, or content from a camera) and its frames.
+    media: (
+        teams_cli::calling::screencast::ScreenCapture,
+        std::sync::mpsc::Receiver<teams_cli::calling::camera::YuvFrame>,
+    ),
 }
 
 /// How many calls that rang while busy are remembered.
@@ -2143,6 +2306,85 @@ impl CallSlot {
             || call_waiting::held_count(self) > 0
     }
 
+    /// A recording consent change (`v`) that came while no call was here to
+    /// take it (one being answered or joined, or on its way back from hold),
+    /// kept for the call with `tag` (`early_consent_for`): what counts of it
+    /// for us (`me`), whatever else comes and however long the call rings
+    /// (it's attached, with its callbacks, as it begins to: RING_TIMEOUT).
+    /// Early rosters are limited by number and age; a change lost here would
+    /// leave a recording that asks nobody (Codex on #1139). A call that never
+    /// comes, or is over, leaves no more than a few short updates. Whether
+    /// any of it was kept.
+    fn keep_early_consent(&mut self, tag: String, v: &serde_json::Value, me: &str) -> bool {
+        let kept = self
+            .early_consent
+            .iter_mut()
+            .find(|(of, _)| of.eq_ignore_ascii_case(&tag));
+        if let Some((_, kept)) = kept {
+            return kept.note(v, me);
+        }
+        let mut kept = teams_cli::calling::recording_consent::Kept::default();
+        let counts = kept.note(v, me);
+        if counts {
+            self.early_consent.push((tag, kept));
+        }
+        counts
+    }
+
+    /// The mic a call being set up starts its media with (`mute`), as the
+    /// recording consent kept for its `tag` has it: shut once that asks for
+    /// our agreement, so nothing is heard between the media's start and the
+    /// call stored, which takes the consent over and asks (Codex on #1131).
+    /// Never opened here. Whether it asks.
+    fn shut_starting_mic(
+        &self,
+        tag: Option<&str>,
+        mute: &std::sync::atomic::AtomicBool,
+        me: &str,
+    ) -> bool {
+        let asks = tag.is_some_and(|tag| {
+            self.early_consent
+                .iter()
+                .any(|(of, kept)| of.eq_ignore_ascii_case(tag) && kept.required(me))
+        });
+        if asks {
+            mute.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        asks
+    }
+
+    /// [`Self::shut_starting_mic`] for the call being answered, if any.
+    fn shut_answering_mic(&self) -> bool {
+        self.answering_invite.as_ref().is_some_and(|a| {
+            self.shut_starting_mic(a.tag.as_deref(), &a.mute, &user_mri_any_thread())
+        })
+    }
+
+    /// Our answer to `call`, whose media starts with `mute`, goes out:
+    /// another device taking it first now ends our window on "Call was
+    /// answered by …", and what its meeting says is still noted.
+    fn answer_out(
+        &mut self,
+        call: &IncomingCall,
+        mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        self.answering = Some(call.call_id().unwrap_or_default());
+        self.answering_invite = Some(AnsweringInvite {
+            tag: call.callback_tag(),
+            news: call.news().clone(),
+            mute: mute.clone(),
+        });
+        self.answer_lost = false;
+        // (Its recording may have begun while it rang.)
+        self.shut_answering_mic();
+    }
+
+    /// The answer is no longer out: its call is stored, or there is none.
+    fn answer_done(&mut self) {
+        self.answering = None;
+        self.answering_invite = None;
+    }
+
     /// Whether `id` is the call ringing or answered now (an invitation can
     /// come again while it rings, and its end is its own).
     fn is_current_call(&self, id: &str) -> bool {
@@ -2224,6 +2466,18 @@ impl CallSlot {
             }
         }
         Dropped { active, outgoing }
+    }
+
+    /// Notes a replacement as answered or rung (`replacements_seen`).
+    fn note_replacement(&mut self, id: Option<String>) {
+        if let Some(id) = id
+            && !self.replacements_seen.contains(&id)
+        {
+            if self.replacements_seen.len() >= UNANSWERED_WHILE_BUSY {
+                self.replacements_seen.pop_front();
+            }
+            self.replacements_seen.push_back(id);
+        }
     }
 
     /// Whether an event (by its callback tag) is a call's we left.
@@ -2424,8 +2678,22 @@ impl MediaCall<'_> {
         either!(self, c => c.stop_share())
     }
 
+    fn camera_on(&self) -> bool {
+        either!(self, c => c.camera_on())
+    }
+
     fn is_sharing(&self) -> bool {
         either!(self, c => c.is_sharing())
+    }
+
+    /// Whether our media is held (nothing sent or played).
+    fn is_held(&self) -> bool {
+        either!(self, c => c.is_held())
+    }
+
+    /// Our media held or let go (the service's hold is the op's).
+    fn set_held(&self, held: bool) {
+        either!(self, c => c.set_held(held))
     }
 
     fn share_ended(&self) -> bool {
@@ -2468,17 +2736,54 @@ async fn media_op<T: 'static>(
     media_op_now(prepare).await
 }
 
+/// [`media_op`] that doesn't wait for its turn in the call's queue: our
+/// hold, when the share's re-offer it ended is still out after
+/// [`HOLD_SHARE_WAIT`] (TASK-1220).
+async fn media_op_unqueued<T: 'static>(
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
+    media_op_in_turn(prepare, None, false).await
+}
+
+/// [`media_op`] for the call whose operations go through `queue`, shown
+/// or not (a held call, a consult's first one): its turn in that queue.
+async fn media_op_for<T: 'static>(
+    queue: OpQueue,
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
+    media_op_in_turn(prepare, Some(queue), true).await
+}
+
 /// [`media_op`] without sending a held answer first: that answer itself.
 async fn media_op_now<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
+    media_op_in_turn(prepare, None, true).await
+}
+
+/// [`media_op_now`] in `queue` (None: the shown call's), waiting for its
+/// turn only when `queued`.
+async fn media_op_in_turn<T: 'static>(
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+    queue: Option<OpQueue>,
+    queued: bool,
 ) -> Option<anyhow::Result<T>> {
     use teams_cli::calling::call_request::Apply;
     enum Sent<T> {
         Answered(Apply<ActiveCall, T>),
         Placed(Apply<OutgoingCall, T>),
     }
-    let queue = MediaCall::of(&mut *call_slot().lock().await).map(|c| c.queue().clone())?;
-    let _turn = queue.turn().await;
+    let queue = match queue {
+        Some(q) => q,
+        None => MediaCall::of(&mut *call_slot().lock().await).map(|c| c.queue().clone())?,
+    };
+    let _turn = if queued {
+        Some(queue.turn().await)
+    } else {
+        None
+    };
     // `prepare` finds the call by its queue (media_by_queue): it may have
     // moved while this waited for its turn.
     let mut op = prepare(&mut *call_slot().lock().await, &queue)?;
@@ -2949,115 +3254,143 @@ async fn offer_capture(
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
         // Nothing is shared while the meeting needs our agreement to be
-        // recorded (it may have started while the picker was open).
-        if slot.outgoing.as_ref().is_some_and(|c| {
-            let (details, consent) = c.recording_consent();
-            details.required(consent)
-        }) {
-            return Err(anyhow::Error::new(ConsentNeeded));
-        }
+        // recorded (it may have started while the picker was open; the
+        // call's own consent, placed or answered: TASK-1200).
+        let consent_required = consent_blocks(slot);
         // Only to the call it was asked for (the picker and a token
         // refresh are awaited first).
-        let mut call = MediaCall::of(slot)
-            .filter(|c| is_expected(c, expected) && c.queue().same(&queue))
-            .context("The call has ended")?;
-        if call.describes_media() {
-            // The policy as it is now: it may have changed while the token
-            // and the call's turn were awaited (TASK-0642).
-            if !calling::share_still_allowed() {
-                tracing::info!("share: your meeting policy doesn't allow it");
-                anyhow::bail!("Your meeting policy doesn't allow sharing this");
+        let call_state = MediaCall::of(slot).map(|c| offer_capture_logic::TurnCall {
+            id: media_call_id(&c),
+            same_queue: c.queue().same(&queue),
+            held: c.is_held(),
+            describes_media: c.describes_media(),
+        });
+        match offer_capture_logic::on_turn(
+            consent_required,
+            call_state.as_ref(),
+            expected,
+            calling::share_still_allowed,
+        )? {
+            offer_capture_logic::TurnAction::StartAndDescribe => {
+                let (capture, frames) = share.take().context("Nothing to share")?;
+                let mut call = MediaCall::of(slot).context("The call has ended")?;
+                call.start_share(capture, frames)?;
+                let queue = call.queue().clone();
+                Some((describe_of(slot), queue))
             }
-            let (capture, frames) = share.take().context("Nothing to share")?;
-            call.start_share(capture, frames)?;
-            let queue = call.queue().clone();
-            Some((describe_of(slot), queue))
-        } else {
-            None
+            offer_capture_logic::TurnAction::Reoffer => None,
         }
     };
     // A re-offer below takes the turn itself.
     drop(turn);
     if let Some((describe, queue)) = describe {
-        if let Err(e) = describe_media(describe).await {
-            // The share stops on the call that started it (another may
-            // have taken its place meanwhile).
-            if let Some(mut call) = media_by_queue(&mut *call_slot().lock().await, &queue) {
-                call.stop_share();
-            }
-            return Err(e);
-        }
-        if undo_unconsented(&queue, false, true).await {
-            return Err(anyhow::Error::new(ConsentNeeded));
-        }
-        return Ok(true);
+        return offer_capture_logic::complete_described(
+            describe_media(describe),
+            || async {
+                // The share stops on the call that started it (another may
+                // have taken its place meanwhile).
+                if let Some(mut call) = media_by_queue(&mut *call_slot().lock().await, &queue) {
+                    call.stop_share();
+                }
+            },
+            || undo_unconsented(&queue, false, true),
+        )
+        .await;
     }
     // The call whose capture waits for its answer.
     let mut waiting = None;
     let offered = media_op(|slot, queue| {
-        let mut call = shown_media(slot, queue).filter(|c| is_expected(c, expected))?;
+        let mut call =
+            shown_media(slot, queue).filter(|c| is_expected(c, expected) && !c.is_held())?;
         let op = call.offer_media_op(&auth, Reoffer::Share(true));
+        let goes_out = media_call_logic::awaits_answer(&op);
+        let call_queue = goes_out.then(|| call.queue().clone());
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
         // (another one still waits for its answer) leaves that one's alone.
-        if !op.is_failed() {
-            waiting = Some(call.queue().clone());
-            slot.share_pending = share.take();
+        let of = queue.clone();
+        let keep = |media| PendingShare { queue: of, media };
+        if offer_capture_logic::stage_reoffer_share(
+            goes_out,
+            &mut share,
+            &mut slot.share_pending,
+            keep,
+        ) {
+            waiting = call_queue;
         }
         Some(op)
     })
-    .await
-    .context("The call has ended")?;
-    if offered.is_err()
-        && let Some(queue) = waiting
-    {
-        let mut slot = call_slot().lock().await;
-        if MediaCall::of(&mut slot).is_some_and(|c| c.queue().same(&queue)) {
-            slot.share_pending = None;
+    .await;
+    offer_capture_logic::complete_reoffer(offered, waiting.is_some(), || async {
+        if let Some(queue) = waiting {
+            let mut slot = call_slot().lock().await;
+            let same_queue = MediaCall::of(&mut slot).is_some_and(|c| c.queue().same(&queue));
+            offer_capture_logic::clear_pending_share(same_queue, &mut slot.share_pending);
         }
+    })
+    .await
+}
+
+/// What became of a camera or share that started, once its meeting has
+/// been told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Started {
+    Runs,
+    /// The recording asks for our agreement: it's stopped.
+    Asks,
+    /// Stopped meanwhile, and nothing asks any more: a recording asked and
+    /// we agreed while the meeting was being told. It doesn't come back by
+    /// itself (Codex on #1139).
+    Stopped,
+}
+
+/// Stops what started on that call (`queue`) if its recording needs our
+/// consent by now, and says what became of it.
+fn stop_unconsented(slot: &mut CallSlot, queue: &OpQueue, camera: bool, share: bool) -> Started {
+    let asks = consent_needed_on(slot, queue);
+    let Some(mut call) = media_by_queue(slot, queue) else {
+        return Started::Runs;
+    };
+    if !asks {
+        let stopped = (camera && !call.camera_on()) || (share && !call.is_sharing());
+        return if stopped {
+            Started::Stopped
+        } else {
+            Started::Runs
+        };
     }
-    offered.map(|()| false)
+    if camera {
+        let _ = either!(&mut call, c => c.set_camera(false, None));
+    }
+    if share {
+        call.stop_share();
+    }
+    Started::Asks
 }
 
 /// The meeting's recording began needing our consent while our camera or
 /// share was being described (no lock is held across that any more): what
 /// started stops again on that call (`queue`) and the meeting is told.
-/// Whether it did.
-async fn undo_unconsented(queue: &OpQueue, camera: bool, share: bool) -> bool {
-    let describe = {
+async fn undo_unconsented(queue: &OpQueue, camera: bool, share: bool) -> Started {
+    let (describe, became) = {
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
-        let required = slot
-            .outgoing
-            .as_ref()
-            .filter(|c| c.queue().same(queue))
-            .is_some_and(|c| {
-                let (details, consent) = c.recording_consent();
-                details.required(consent)
-            });
-        if !required {
-            return false;
+        let became = stop_unconsented(slot, queue, camera, share);
+        if became == Started::Runs {
+            return became;
         }
-        let Some(mut call) = media_by_queue(slot, queue) else {
-            return false;
-        };
         tracing::info!(
             camera,
             share,
+            ?became,
             "recording consent needed: what just started stops"
         );
-        if camera {
-            let _ = either!(&mut call, c => c.set_camera(false, None));
-        }
-        if share {
-            call.stop_share();
-        }
-        describe_of(slot)
+        (describe_of(slot), became)
     };
     if let Err(e) = describe_media(describe).await {
         tracing::warn!("media descriptions (consent needed): {}", short_error(&e));
     }
-    true
+    became
 }
 
 /// Re-offer the meeting's audio when spatial audio wants it the other way
@@ -3122,6 +3455,19 @@ static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
 /// Camera turns (Camera on and off), as [`SHARE_TURNS`]: only the latest
 /// changes the window, or undoes what failed.
 static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether the latest of them was one off, in the call shown (TASK-1367).
+static LAST_CAMERA_TURN: camera_switch::LastTurn = camera_switch::LastTurn::new();
+
+impl camera_switch::OwnCamera for MediaCall<'_> {
+    fn is_on(&self) -> bool {
+        self.camera_on()
+    }
+    fn turn(&mut self, on: bool, device: Option<String>) -> anyhow::Result<()> {
+        either!(self, c => c.set_camera(on, device))
+    }
+}
+
 /// The call's camera starts that failed in a row because another app has
 /// the camera: (call generation, count). Teams' errorCount for
 /// InUseByAnotherProcess.
@@ -3599,6 +3945,18 @@ fn channel_action_outcome(
             outcome["req"] = req;
         }
     }
+    // Which team it was about, a failed one's too (two can be asked for).
+    if matches!(op, "team-join" | "team-join-info") {
+        let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
+        outcome["groupId"] = json!(a["groupId"].as_str().unwrap_or_default());
+    }
+    // An invite's answer names the invite, and the team it was accepted for:
+    // Pick a team shows why under that team (TASK-1277).
+    if op == "invitation-answer" {
+        let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
+        outcome["id"] = a["id"].clone();
+        outcome["thread"] = json!(a["thread"].as_str().unwrap_or_default());
+    }
     // Discover's answers name the request they answer, failed ones too:
     // the main window's Discover and its own window both hear every answer.
     if op.starts_with("discover-") {
@@ -3608,8 +3966,9 @@ fn channel_action_outcome(
         }
     }
     // Each outcome of these is told, though the same as the last (a second
-    // failed Leave channel or team fold must show again; a group picked in
-    // a new form has the people it had in the last one).
+    // failed Leave channel or team fold must show again, as a team code
+    // tried again or a Join refused again; a group picked in a new form has
+    // the people it had in the last one).
     if matches!(
         op,
         "people-list-add"
@@ -3620,6 +3979,10 @@ fn channel_action_outcome(
             | "group-people"
             | "tag-members"
             | "shared-with"
+            | "team-join"
+            | "team-join-code"
+            | "team-join-info"
+            | "invitation-answer"
     ) {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         outcome["seq"] = json!(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
@@ -3950,6 +4313,27 @@ fn settle_start(
     value
 }
 
+/// [`settle_start`] for a placed or joined call whose reply already asks
+/// for our agreement to recording (TASK-1200): its mic is shut there,
+/// under the slot's lock, whatever a click while it started said, as an
+/// answered call's is; the window, told one hop later, asks. Otherwise as
+/// settle_start.
+fn settle_start_gated(
+    mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    consent_required: bool,
+    call_flag: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    set_call: impl FnOnce(bool),
+) -> bool {
+    if consent_required {
+        tracing::info!("recording consent asked at the start: the mic stays shut");
+        mute.store(true, std::sync::atomic::Ordering::SeqCst);
+        set_call(true);
+        end_start(mute);
+        return true;
+    }
+    settle_start(mute, call_flag, set_call)
+}
+
 /// An answered call stored in the slot (under its lock): its mute settled
 /// ([`settle_start`]: a click while it connected counts) and told to the
 /// others as it is then, as Teams' callee does on accepting (TASK-1143).
@@ -4035,6 +4419,35 @@ fn answered_server_mute(active: &ActiveCall, json: &str) -> Option<(bool, bool)>
     let was = active.is_server_muted();
     active.set_server_muted(now);
     Some((now, was))
+}
+
+/// Whether Join now joins muted: the pre-join's mic off, without the
+/// computer's audio, or our agreement to the meeting's recording needed and
+/// not given (`asks`): the mic then waits for it, as in the call.
+fn joins_muted(mic_on: bool, with_audio: bool, asks: bool) -> bool {
+    !mic_on || !with_audio || asks
+}
+
+/// A joined meeting's call about to be stored, under the slot's lock: it
+/// takes the recording consent changes kept for it while it joined, before
+/// anything of ours starts on it (its camera starts once the join shows),
+/// and its mic is shut if our agreement is needed ([`settle_start_gated`]).
+/// `view`, read before, shows the consent it has now. The mute the window
+/// shows from here is returned.
+fn settle_joined(
+    slot: &mut CallSlot,
+    call: &mut OutgoingCall,
+    mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    view: &mut JoinedView,
+) -> bool {
+    adopt_early_consent_placed(slot, call);
+    view.recording_consent = call.recording_consent();
+    settle_start_gated(
+        mute,
+        call.recording_consent_required(),
+        call.mute_flag().as_ref(),
+        |m| call.set_muted(m),
+    )
 }
 
 /// What a call shown takes of the window's mute once it's shown
@@ -4206,7 +4619,7 @@ mod join_audio_tests {
 
     /// The starting registry and the window's mirror are the process's:
     /// the tests on them one at a time.
-    static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(super) static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     // TASK-1131: the call being started takes the flag a click sets, from
     // its start on, until it's in the slot; another start doesn't end it.
@@ -4284,6 +4697,60 @@ mod join_audio_tests {
         assert_eq!(as_shown_step(true, false, false), AsShown::Unmute);
         assert_eq!(as_shown_step(true, true, false), AsShown::ShowMuted);
         assert_eq!(as_shown_step(false, false, true), AsShown::Nothing);
+    }
+
+    // TASK-1324: a consult whose recording asks shuts the mic. The call held
+    // for it is muted with the window, in the same step and again before
+    // it's taken off hold: never an open mic under a window that shows
+    // "muted". A click then opens it.
+    #[test]
+    fn a_consult_that_asks_leaves_the_first_call_no_open_mic() {
+        use teams_cli::calling::consult::{Consult, Person};
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let window = || WINDOW_MUTED.load(std::sync::atomic::Ordering::SeqCst);
+        // You talk in the first call, then start a consult.
+        let talking = || {
+            window_shows_muted(false);
+            let slot = CallSlot {
+                active: Some(ActiveCall::invited_for_tests(
+                    serde_json::json!({ "links": {} }),
+                    None,
+                )),
+                consult_tag: Some("cccccccccccc".into()),
+                consult_state: Consult::Connected {
+                    target: Person {
+                        mri: "8:orgid:abc".into(),
+                        name: "Ada".into(),
+                    },
+                },
+                ..Default::default()
+            };
+            assert!(!mic_shut(&slot));
+            slot
+        };
+        fn mic_shut(slot: &CallSlot) -> bool {
+            slot.active.as_ref().unwrap().mic_muted_for_tests()
+        }
+        // Its recording asks while you consult.
+        let slot = talking();
+        shut_for_consult(&slot);
+        assert!(window() && mic_shut(&slot), "the first call's mic is open");
+        // It asked as it was answered: the window shows its mute.
+        let mut slot = talking();
+        window_shows_muted(true);
+        assert!(consult_over(&mut slot), "the first call isn't resumed");
+        assert!(
+            window() && mic_shut(&slot),
+            "the first call comes back with an open mic, shown muted"
+        );
+        // Nothing holds a click back now.
+        assert!(!consent_blocks(&slot) && !consult_blocks(&slot));
+        slot.active.as_ref().unwrap().set_muted(false);
+        assert!(!mic_shut(&slot));
+        // Nothing asked: the first call comes back as it was.
+        let mut slot = talking();
+        assert!(consult_over(&mut slot));
+        assert!(!window() && !mic_shut(&slot), "muted for nothing");
     }
 
     // The mirror has one writer, where the mute is decided: a window update
@@ -4677,10 +5144,7 @@ mod join_audio_tests {
         assert!(
             links
                 > event
-                    .rfind(concat!(
-                        ".and_then(|call| call.apply_unmute_",
-                        "link(&v).then(|| call.can_ask_unmute()));"
-                    ))
+                    .rfind("conversation_update_logic::answered_unmute_link(")
                     .unwrap(),
             "read again before the answered call's link is"
         );
@@ -4999,7 +5463,10 @@ enum PrejoinPick {
 /// roster.", seen 2026-11-19). Up (Teams leaves it after a minute) and for
 /// this meeting: taken to be promoted.
 async fn pick_prejoin_preheat(url: &str) -> PrejoinPick {
-    let mut slot = call_slot().lock().await;
+    pick_preheat(&mut *call_slot().lock().await, url)
+}
+
+fn pick_preheat(slot: &mut CallSlot, url: &str) -> PrejoinPick {
     if let Some(p) = slot.preheat.as_mut()
         && p.url == url
         && p.call.is_none()
@@ -5020,26 +5487,30 @@ async fn pick_prejoin_preheat(url: &str) -> PrejoinPick {
             // Not up yet, or another meeting's: withdraw it and join
             // afresh.
             p.stop.notify_one();
-            dispose_preheat(p);
+            dispose_preheat(slot, p);
             PrejoinPick::Fresh
         }
         None => PrejoinPick::Fresh,
     }
 }
 
-fn dispose_preheat(mut p: Preheat) {
+/// Leave the preheated call `p`, just taken out of `slot`, or withdraw it
+/// while it's being placed. Its events are a left call's from here on,
+/// under the lock it was taken with: any of them (its roster, its
+/// conversation ending as we leave) handled before it's left would else
+/// be taken for the shown call's (TASK-1287).
+fn dispose_preheat(slot: &mut CallSlot, mut p: Preheat) {
+    slot.left_tags.push(p.tag);
     if let Some(cancel) = p.cancel.take() {
         let _ = cancel.send(());
     }
-    let call = p.call.take();
+    let Some(call) = p.call.take() else {
+        return;
+    };
     runtime().spawn(async move {
-        // Its conversation ending as we leave is its own, not a call's.
-        call_slot().lock().await.left_tags.push(p.tag.clone());
-        if let Some(call) = call {
-            match call.leave().await {
-                Ok(()) => tracing::info!("left the preheated call"),
-                Err(e) => tracing::warn!("leaving the preheated call: {}", short_error(&e)),
-            }
+        match call.leave().await {
+            Ok(()) => tracing::info!("left the preheated call"),
+            Err(e) => tracing::warn!("leaving the preheated call: {}", short_error(&e)),
         }
     });
 }
@@ -5132,13 +5603,14 @@ async fn preheat_for_prejoin(
     link: outgoing::MeetingLink,
     request: PrejoinRequest,
 ) {
-    use teams_cli::calling::phone_audio::{
-        PSTN_CAPABILITIES_TIMEOUT, has_meeting_details, prejoin_fallback, prejoin_pstn,
-    };
+    use teams_cli::calling::phone_audio::PSTN_CAPABILITIES_TIMEOUT;
     let opened = tokio::time::Instant::now();
     let tag = outgoing::new_call_tag();
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    // An exit waits for this placement (TASK-1153): until its call is in
+    // the slot, where the exit finds it, or its cancel is out.
+    let mut placing = Some(call_teardown::running());
     {
         let mut slot = call_slot().lock().await;
         let preheat = Preheat {
@@ -5155,9 +5627,7 @@ async fn preheat_for_prejoin(
             return;
         }
     }
-    let ours = |slot: &CallSlot| {
-        request.is_current() && slot.preheat.as_ref().is_some_and(|p| p.tag == tag)
-    };
+    let ours = |slot: &CallSlot| prejoin_call_logic::is_ours(slot, request.is_current(), &tag);
     let publish = async |available: bool, how: &'static str| {
         if !ours(&*call_slot().lock().await) {
             return;
@@ -5175,7 +5645,7 @@ async fn preheat_for_prejoin(
     let mut checks = teams_cli::calling::join_checks::JoinChecks::default();
     let mut info_out = false;
     // (Our MRI: the checks in a later update are ours.)
-    let me_mri = teams_cli::config::Config::load()
+    let me_mri = teams_cli::config::Config::of_window()
         .ok()
         .and_then(|c| c.self_mri())
         .unwrap_or_default();
@@ -5186,8 +5656,7 @@ async fn preheat_for_prejoin(
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
     let mut placed = false;
-    let mut decided = false;
-    let mut latest: Option<serde_json::Value> = None;
+    let mut phone = prejoin_call_logic::PhoneChoice::default();
     let mut expires: Option<tokio::time::Instant> = None;
     // The meeting's masking as the preheat learns it (TASK-0901): from the
     // join answer, then each update that names the masking or changes the
@@ -5205,11 +5674,11 @@ async fn preheat_for_prejoin(
             r = &mut start, if !placed => {
                 placed = true;
                 let mut slot = call_slot().lock().await;
-                match r {
-                    Ok(call) if ours(&slot) => {
+                match prejoin_call_logic::answer(r, ours(&slot)) {
+                    prejoin_call_logic::Answer::Preheated(call) => {
                         tracing::info!(in_lobby = call.in_lobby(), "pre-join: the call is preheated");
                         if let Some(d) = call.joined_details() {
-                            latest = Some(d.clone());
+                            phone.answered(d);
                             // Its title and times, for a pre-join opened
                             // from a link (Teams' pre-join shows them).
                             if let Some(i) = teams_cli::calling::meeting_info::from_join_response(d) {
@@ -5302,7 +5771,7 @@ async fn preheat_for_prejoin(
                         // A town hall we present in: Teams' split Join now.
                         let e = call.event();
                         let ev = if e.streaming && !call.streaming() {
-                            let me = teams_cli::config::Config::load().ok().and_then(|c| c.object_id()).unwrap_or_default();
+                            let me = teams_cli::config::Config::of_window().ok().and_then(|c| c.object_id()).unwrap_or_default();
                             let organizer = call.organizer_oid().is_some_and(|o| o.eq_ignore_ascii_case(&me));
                             serde_json::json!({ "joinAs": if organizer { "Organizer" } else { "Presenter" } }).to_string()
                         } else {
@@ -5322,11 +5791,14 @@ async fn preheat_for_prejoin(
                         if let Some(m) = feed.masking() {
                             m.apply(&qt, request.id());
                         }
+                        let mut call = call;
+                        for v in early_consent_for(&mut slot, Some(&tag)) {
+                            placed_consent(&mut call, &v);
+                        }
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             // What came while it was being placed (the
                             // recorder it brought in, measured live).
-                            let mut call = call;
                             let early = std::mem::take(&mut p.early);
                             if !early.is_empty() {
                                 tracing::info!(events = early.len(), "pre-join: events from while it was placed, noted");
@@ -5336,9 +5808,9 @@ async fn preheat_for_prejoin(
                             }
                             p.call = Some(call);
                         }
-                        expires = Some(tokio::time::Instant::now() + PREHEAT_TIMEOUT);
+                        expires = Some(prejoin_call_logic::leave_at(tokio::time::Instant::now()));
                     }
-                    Ok(call) => {
+                    prejoin_call_logic::Answer::Withdrawn(call) => {
                         // Cancelled while it was being placed.
                         drop(slot);
                         if let Err(e) = call.leave().await {
@@ -5346,20 +5818,18 @@ async fn preheat_for_prejoin(
                         }
                         return;
                     }
-                    Err(_) if !ours(&slot) => return,
-                    Err(e) => {
+                    prejoin_call_logic::Answer::Nothing => return,
+                    prejoin_call_logic::Answer::Failed(e) => {
                         tracing::info!("pre-join: preheat failed: {}", short_error(&e));
-                        if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
-                            p.cancel = None;
-                        }
+                        prejoin_call_logic::placing_failed(&mut slot, &tag);
                     }
                 }
                 drop(slot);
-                if !decided && let Some(available) = latest.as_ref().and_then(|d| prejoin_pstn(d, false)) {
-                    decided = true;
+                drop(placing.take());
+                if let Some(available) = phone.settle() {
                     publish(available, "details").await;
                 }
-                if decided && expires.is_none() {
+                if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                     return;
                 }
             }
@@ -5416,10 +5886,7 @@ async fn preheat_for_prejoin(
                 if ev.kind != teams_cli::event_hub::EventKind::Call {
                     continue;
                 }
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(&ev.json) else { continue };
-                if v["callTag"].as_str() != Some(tag.as_str()) {
-                    continue;
-                }
+                let Some(v) = prejoin_call_logic::own_event(&ev.json, &tag) else { continue };
                 // (A capability or your role that the join answer left out
                 // and an update brings: the chat is masked from then on.
                 // One that comes while the call is placed is kept for it.)
@@ -5428,16 +5895,13 @@ async fn preheat_for_prejoin(
                 {
                     m.apply(&qt, request.id());
                 }
-                if teams_cli::calling::incoming::is_call_end_event(&ev.json) && placed {
+                if prejoin_call_logic::ends_it(&ev.json, placed) {
                     // The meeting ended it (or we left): nothing to keep.
                     tracing::info!("pre-join: the preheated call ended");
                     let mut slot = call_slot().lock().await;
-                    if ours(&slot) {
-                        slot.preheat = None;
-                        slot.left_tags.push(tag.clone());
-                    }
+                    prejoin_call_logic::ended(&mut slot, request.is_current(), &tag);
                     expires = None;
-                    if decided {
+                    if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                         return;
                     }
                     continue;
@@ -5456,33 +5920,31 @@ async fn preheat_for_prejoin(
                         calling::set_prejoin_info_json(QString::from(i.to_string().as_str()));
                     });
                 }
-                if has_meeting_details(&v) {
-                    latest = Some(v);
-                    if !decided && let Some(available) = latest.as_ref().and_then(|d| prejoin_pstn(d, false)) {
-                        decided = true;
-                        publish(available, "details").await;
-                    }
+                if let Some(available) = phone.updated(v) {
+                    publish(available, "details").await;
                 }
             }
-            _ = tokio::time::sleep_until(fallback_at), if !decided => {
-                decided = true;
-                publish(prejoin_fallback(latest.as_ref()), "fallback").await;
-                if placed && expires.is_none() {
+            _ = tokio::time::sleep_until(fallback_at), if !phone.decided() => {
+                publish(phone.fall_back(), "fallback").await;
+                if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                     return;
                 }
             }
             _ = tokio::time::sleep_until(expires.unwrap_or(opened)), if expires.is_some() => {
                 // Teams leaves its preheated call after a minute.
-                let p = {
+                // (Handed over before the slot goes: an exit finds the call
+                // in one place or the other, TASK-1153.)
+                {
                     let mut slot = call_slot().lock().await;
-                    if ours(&slot) { slot.preheat.take() } else { None }
-                };
-                if let Some(p) = p {
-                    tracing::info!("pre-join: the preheated call timed out");
-                    dispose_preheat(p);
+                    if let Some(p) =
+                        prejoin_call_logic::take_expired(&mut slot, request.is_current(), &tag)
+                    {
+                        tracing::info!("pre-join: the preheated call timed out");
+                        dispose_preheat(&mut slot, p);
+                    }
                 }
                 expires = None;
-                if decided {
+                if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                     return;
                 }
             }
@@ -5500,6 +5962,8 @@ async fn preheat_for_prejoin(
 /// without a call, so its updates keep coming and going back posts the
 /// call straight to it (captured 2026-11-17).
 async fn leave_and_keep_main(main: OutgoingCall, main_url: String) {
+    // (Between the leave and the conversation kept there is no call yet.)
+    let _running = call_teardown::running();
     let conversation = main.conversation_url();
     match main.leave_or_hang_up().await {
         Ok(()) => tracing::info!("left the main meeting for its breakout room"),
@@ -5554,6 +6018,36 @@ async fn leave_moved_from(call: OutgoingCall) {
     match call.hang_up().await {
         Ok(()) => tracing::info!("left the meeting we moved out of"),
         Err(e) => tracing::warn!("leaving the meeting we moved out of: {}", short_error(&e)),
+    }
+}
+
+/// Hang up a call we answered, on the sign-in it was answered under
+/// (Leave, and End meeting on such a call).
+async fn hang_up_answered(call: ActiveCall) {
+    if let Err(e) = call.leave().await {
+        tracing::warn!("hang up failed: {}", short_error(&e));
+    }
+}
+
+/// What End meeting ends (boxed: a call is some kilobytes, `Nothing` none).
+enum EndMeeting {
+    /// The meeting we placed or joined: ended for everyone.
+    ForEveryone(Box<OutgoingCall>),
+    /// A call we answered: there is no End meeting for it, so it's hung up
+    /// rather than left going on behind a closed window (Codex on #1131).
+    HangUp(Box<ActiveCall>),
+    Nothing,
+}
+
+/// Take the call End meeting ends out of the slot, in Leave's order (the
+/// call we placed or joined first).
+fn end_meeting_takes(slot: &mut CallSlot) -> EndMeeting {
+    if let Some(call) = slot.outgoing.take() {
+        EndMeeting::ForEveryone(Box::new(call))
+    } else if let Some(call) = slot.active.take() {
+        EndMeeting::HangUp(Box::new(call))
+    } else {
+        EndMeeting::Nothing
     }
 }
 
@@ -5723,19 +6217,30 @@ fn leave_dropped(dropped: Dropped) {
         return;
     }
     runtime().spawn(async move {
-        if let Some(call) = outgoing
-            && let Err(e) = call.hang_up().await
-        {
-            tracing::warn!("leaving the call handed over: {}", short_error(&e));
-        }
-        if let Some(call) = active
-            && let Ok(auth) = CallAuth::load(call.key()).await
-            && let Err(e) = auth.hang_up(call).await
-        {
-            tracing::warn!("leaving the call handed over: {}", short_error(&e));
-        }
+        leave_calls(outgoing, active, "leaving the call handed over").await;
         tracing::info!("left the call handed over");
     });
+}
+
+/// Leave these calls (one, as a rule): each stops its media before it waits
+/// for anything, the other's hang-up included. `what` names it in the log.
+async fn leave_calls(outgoing: Option<OutgoingCall>, active: Option<ActiveCall>, what: &str) {
+    let placed = async {
+        match outgoing {
+            Some(call) => call.hang_up().await,
+            None => Ok(()),
+        }
+    };
+    let answered = async {
+        match active {
+            Some(call) => call.leave().await,
+            None => Ok(()),
+        }
+    };
+    let (placed, answered) = tokio::join!(placed, answered);
+    for e in [placed, answered].into_iter().filter_map(Result::err) {
+        tracing::warn!("{what}: {}", short_error(&e));
+    }
 }
 
 fn call_slot() -> &'static CallSlotLock {
@@ -5785,7 +6290,9 @@ impl CallSlotLock {
     }
 }
 
-/// The locked call slot: letting go publishes the calls' ids to the window.
+/// The locked call slot: letting go publishes the calls' ids to the window,
+/// ends a share still starting whose call left the slot, and closes the
+/// sharing lines left open that nothing is in the way of any more.
 struct CallSlotGuard<'a>(
     tokio::sync::MutexGuard<'a, CallSlot>,
     &'static std::panic::Location<'static>,
@@ -5807,15 +6314,26 @@ impl std::ops::DerefMut for CallSlotGuard<'_> {
 
 impl Drop for CallSlotGuard<'_> {
     fn drop(&mut self) {
+        end_share_of_a_gone_call(&mut self.0);
+        // OST leaving: a call stored since the exit took the slot goes to
+        // the exit's leaves, never stays (TASK-1153).
+        if call_teardown::leaving() {
+            call_teardown::take_late(&mut self.0);
+        }
+        end_camera_starts_that_wait_no_more(&mut self.0);
+        CAMERA_START_WAITS.store(self.0.camera_starts.any(), Ordering::SeqCst);
+        // (Last: a call the exit just took is gone, its line with it.)
+        for queue in share_lines_due(&mut self.0) {
+            runtime().spawn(close_share_line(queue));
+        }
         publish_call_ids(CallIds::of(&self.0));
         // The call shown's post in its chat: what the meeting's masking is
         // kept under (TASK-0901).
-        identity_mask::note_call_post(
-            self.0
-                .outgoing
-                .as_ref()
-                .map(|c| (c.thread(), c.message_id())),
-        );
+        identity_mask::note_call_post(match (&self.0.outgoing, &self.0.active) {
+            (Some(c), _) => Some((c.thread(), c.message_id())),
+            (None, Some(c)) => c.meeting_post(),
+            (None, None) => None,
+        });
         // A call that landed (joined, admitted, back from a breakout room)
         // with callbacks at an older address than the live session's: the
         // conversation is told (TASK-0914).
@@ -5829,6 +6347,7 @@ impl Drop for CallSlotGuard<'_> {
                 .held_main
                 .as_ref()
                 .is_some_and(|(c, _, _)| c.callbacks_behind_live_session())
+            || links_moves::behind(&self.0)
         {
             links_update::nudge().notify_one();
         }
@@ -5978,6 +6497,378 @@ fn watch_reoffer(call: &MediaCall<'_>) {
     });
 }
 
+/// A conversation or roster update's recording consent, taken by the
+/// call it's for (TASK-1200): the placed or joined call, else the one we
+/// answered (before, an answered call never took it, so it was never
+/// asked). When it makes our agreement needed, that call's mic is muted
+/// here and its camera and sharing stop with the change itself
+/// (`apply_recording_consent`), under the slot's lock, before the window
+/// is told: nothing of ours goes out meanwhile. (The window then only
+/// shows it, tells the call and asks.) The consent as it now stands when
+/// it changed.
+fn consent_update(
+    slot: &mut CallSlot,
+    v: &serde_json::Value,
+) -> Option<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    if let Some(call) = slot.outgoing.as_mut() {
+        return placed_consent(call, v).then(|| call.recording_consent());
+    }
+    let call = slot.active.as_mut()?;
+    let was = call.recording_consent_required();
+    if !call.apply_recording_consent(v) {
+        return None;
+    }
+    if call.recording_consent_required() && !was {
+        call.set_muted(true);
+    }
+    Some(call.recording_consent())
+}
+
+/// A placed or joined call takes a recording consent change, wherever it
+/// is: once our agreement is needed, its mic is shut there and then.
+/// Whether it changed.
+fn placed_consent(call: &mut OutgoingCall, v: &serde_json::Value) -> bool {
+    let was = call.recording_consent_required();
+    let changed = call.apply_recording_consent(v);
+    if changed && call.recording_consent_required() && !was {
+        call.set_muted(true);
+    }
+    changed
+}
+
+/// Whether a call event may say that its meeting asks something before it
+/// lets anyone in.
+fn names_join_checks(json: &str) -> bool {
+    json.contains("enforceConsentToJoin") || json.contains("enableCaptcha")
+}
+
+/// What a meeting says of itself while its invitation rings (it's attached
+/// then) or our answer is out, before there's a call to take it: what it
+/// asks of us (`me`) before it lets us in, and its capability (whether it
+/// hides attendee names). Noted on the invitation whose callback tag the
+/// event carries (the ringing one, the one waiting beside a call, or the
+/// one being answered), where it counts as the attach's answer does. One
+/// that is protected by then asks too, for Teams' alert to be seen. Asked
+/// while our answer is out, the mic is shut: the answer stops, or the call
+/// is left as it would be stored. Whether it asks anything.
+fn ringing_meeting_asks(
+    slot: &CallSlot,
+    tag: Option<&str>,
+    json: &str,
+    me: impl FnOnce() -> String,
+) -> bool {
+    if !names_join_checks(json) && !json.contains("meetingCapability") {
+        return false;
+    }
+    let (Some(tag), Ok(v)) = (tag, serde_json::from_str::<serde_json::Value>(json)) else {
+        return false;
+    };
+    let own = |t: Option<String>| t.is_some_and(|t| t.eq_ignore_ascii_case(tag));
+    let rings = [slot.ringing.as_ref(), slot.waiting.as_ref()]
+        .into_iter()
+        .flatten()
+        .find(|c| own(c.callback_tag()));
+    if let Some(call) = rings {
+        return call.news().note(&v, &me());
+    }
+    let Some(out) = slot
+        .answering_invite
+        .as_ref()
+        .filter(|a| own(a.tag.clone()))
+    else {
+        return false;
+    };
+    let asks = out.news.note(&v, &me());
+    if asks {
+        out.mute.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    asks
+}
+
+/// Whether a call event may say something of recording consent.
+fn names_consent(json: &str) -> bool {
+    json.contains("recordingConsentDetails")
+        || json.contains("meetingCapability")
+        || json.contains("onsentToRecording")
+}
+
+/// A recording consent change of a call of ours that isn't the one shown,
+/// taken by that call where it is (TASK-1200): the main meeting on hold for
+/// a breakout room or waiting in its lobby, the meeting a move is leaving
+/// (it still sends), the pre-join's preheated call, a consult (TASK-1324).
+/// Its mic, camera and sharing are shut with the change; the window asks
+/// once the call is shown. Whether it changed.
+fn consent_elsewhere(slot: &mut CallSlot, tag: &str, v: &serde_json::Value) -> bool {
+    let held = slot.held_main.as_mut().map(|(c, _, _)| c);
+    let lobby = slot.lobby_return.as_mut().map(|(c, _, _)| c);
+    let preheat = slot.preheat.as_mut().and_then(|p| p.call.as_mut());
+    let consult = slot.consult.as_mut();
+    let Some(call) = [held, lobby, slot.moved_from.as_mut(), preheat, consult]
+        .into_iter()
+        .flatten()
+        .find(|c| c.call_tag().eq_ignore_ascii_case(tag))
+    else {
+        // The preheated call or the consult still being placed: kept for it.
+        let placing = slot.preheat.as_ref().map(|p| p.tag.as_str());
+        let own = |t: Option<&str>| t.is_some_and(|t| t.eq_ignore_ascii_case(tag));
+        if own(placing) || own(slot.consult_tag.as_deref()) {
+            slot.keep_early_consent(tag.to_string(), v, &user_mri_any_thread());
+        }
+        return false;
+    };
+    placed_consent(call, v)
+}
+
+/// The consult's recording asks for our agreement: its mic stays shut until
+/// it's the call shown, whose window can ask (TASK-1324).
+fn consult_blocks(slot: &CallSlot) -> bool {
+    slot.consult
+        .as_ref()
+        .is_some_and(|c| c.recording_consent_required())
+}
+
+/// The mic is shut for the consult, whose recording asks: the window shows
+/// it (its mute is the consult's while that's up).
+fn show_consult_muted(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, slot: &CallSlot) {
+    shut_for_consult(slot);
+    let _ = qt.queue(|_| calling::set_call_muted_shown(true));
+}
+
+/// Its part under the slot's lock: the window's mute, and the first call's
+/// in the same step.
+fn shut_for_consult(slot: &CallSlot) {
+    window_shows_muted(true);
+    first_takes_window_mute(slot);
+}
+
+/// The first call of a consult, waiting on hold, is muted while the window
+/// says so: off hold it would else send with the window showing "muted".
+/// Never unmuted here (that's a click's, with its checks). The others are
+/// told, as after a click.
+fn first_takes_window_mute(slot: &CallSlot) {
+    if !WINDOW_MUTED.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let told = [
+        slot.active.as_ref().map(|call| mute_answered(call, true)),
+        slot.outgoing.as_ref().map(|call| {
+            call.set_muted(true);
+            call.publish_mute_request(true)
+        }),
+    ];
+    runtime().spawn(async move {
+        for told in told.into_iter().flatten() {
+            if let Err(e) = told.await {
+                tracing::warn!("mute state: {}", short_error(&e));
+            }
+        }
+    });
+}
+
+/// A conversation or roster update's recording consent: taken by the call
+/// in the slot ([`consent_update`]), or, with no call here yet (one being
+/// answered or joined), kept for it by its tag (TASK-1200: else it was
+/// lost, and the recording asked nobody). The consent as the call now has
+/// it when it changed.
+fn consent_event(
+    slot: &mut CallSlot,
+    tag: Option<String>,
+    v: &serde_json::Value,
+) -> Option<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    // Without a tag: what of it is the call here's (with another on hold it
+    // could be that one's).
+    let shown;
+    let v = if tag.is_none() {
+        shown = call_waiting::untagged_consent(slot, v)?;
+        &shown
+    } else {
+        v
+    };
+    let empty = slot.outgoing.is_none() && slot.active.is_none();
+    // Another call's (one answered or joined while this one is still in
+    // the slot, such as a transfer's replacement): kept for it, never
+    // taken by the call here. One without a tag is no call's being set up:
+    // its callbacks carry its tag whether its invitation names a call id or
+    // not (IncomingCall::callback_tag).
+    if empty || tag.as_deref().is_some_and(|t| !slot_owns_tag(slot, t)) {
+        if let Some(tag) = tag
+            && slot.keep_early_consent(tag, v, &user_mri_any_thread())
+        {
+            tracing::info!("recording consent: kept for the call being set up");
+            slot.shut_answering_mic();
+        }
+        return None;
+    }
+    consent_update(slot, v)
+}
+
+/// Whether an event's callback tag `tag` is the call's in the slot (the
+/// placed call's, else the answered call's). An event with a tag is never
+/// that of an answered call without one, as [`tag_owns`] has it: it's
+/// another call's, one being answered over it (Codex on #1139). (Every
+/// invitation gives a tag, so no answered call should be without.)
+fn slot_owns_tag(slot: &CallSlot, tag: &str) -> bool {
+    let own = match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+        (Some(c), _) => Some(c.call_tag()),
+        (None, Some(c)) => c.call_tag(),
+        (None, None) => None,
+    };
+    own.is_some_and(|own| own.eq_ignore_ascii_case(tag))
+}
+
+/// The consent the window is told once a join shows: always the one the
+/// call has now. What the join shows was read before the call was stored,
+/// so a change that came in between, shown already, would be undone by it.
+fn consent_once_shown(
+    slot: &mut CallSlot,
+) -> Option<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    let kept = std::mem::take(&mut slot.early_consent_adopted);
+    let state = slot.outgoing.as_ref()?.recording_consent();
+    if kept {
+        tracing::info!(?state, "recording consent changed while joining");
+    }
+    Some(state)
+}
+
+/// An answered call about to be stored takes the consent changes kept for
+/// it while it was answered (TASK-1200), under the slot's lock.
+fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
+    for v in early_consent_for(slot, call.call_tag()) {
+        call.apply_recording_consent(&v);
+    }
+}
+
+/// A placed or joined call about to be stored (one back from hold too:
+/// ci on #1139) takes the consent changes kept for it meanwhile
+/// (TASK-1200), under the slot's lock, before any live update can reach
+/// it: in the order they came, never after a newer one, and its mic and
+/// camera are shut if our agreement is needed. Before, they were replayed
+/// once the join showed, and an older "not required" could undo a newer
+/// "required" (Codex on #1139). The window is told once the join shows.
+fn adopt_early_consent_placed(slot: &mut CallSlot, call: &mut OutgoingCall) {
+    let early = early_consent_for(slot, Some(call.call_tag()));
+    let mut changed = false;
+    for v in early {
+        changed |= placed_consent(call, &v);
+    }
+    slot.early_consent_adopted |= changed;
+}
+
+/// The window is told the consent the call just stored has now, queued
+/// while the slot is still ours: for the starts that don't go through
+/// `show_joined` (a placed call, a group call, a transfer's new call, a
+/// consult that becomes the call).
+fn tell_stored_consent(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    slot: &mut CallSlot,
+) {
+    slot.early_consent_adopted = false;
+    if let Some(state) = slot.outgoing.as_ref().map(|c| c.recording_consent()) {
+        let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
+    }
+}
+
+/// The recording consent changes kept for the call with `tag`
+/// ([`CallSlot::keep_early_consent`]), its own only, in the order they
+/// came; another call's stay for it (TASK-1200).
+fn early_consent_for(slot: &mut CallSlot, tag: Option<&str>) -> Vec<serde_json::Value> {
+    let own = slot
+        .early_consent
+        .iter()
+        .position(|(of, _)| tag.is_some_and(|t| of.eq_ignore_ascii_case(t)));
+    own.map(|i| slot.early_consent.remove(i).1.into_updates().collect())
+        .unwrap_or_default()
+}
+
+/// Our agreement to the recording of the call `queue` is for is needed and
+/// not given, as the call itself has it (placed or answered: TASK-1200).
+fn consent_needed_on(slot: &CallSlot, queue: &OpQueue) -> bool {
+    slot.outgoing
+        .as_ref()
+        .filter(|c| c.queue().same(queue))
+        .is_some_and(|c| c.recording_consent_required())
+        || slot
+            .active
+            .as_ref()
+            .filter(|c| c.queue().same(queue))
+            .is_some_and(|c| c.recording_consent_required())
+}
+
+/// Our agreement to the recording of the call in the slot is needed and
+/// not given, as the call itself has it (under the slot's lock, before the
+/// window hears of it: TASK-1200). Nothing may open its mic meanwhile.
+fn consent_blocks(slot: &CallSlot) -> bool {
+    slot.outgoing
+        .as_ref()
+        .is_some_and(|c| c.recording_consent_required())
+        || slot
+            .active
+            .as_ref()
+            .is_some_and(|c| c.recording_consent_required())
+}
+
+/// What a camera click does under the slot's lock.
+#[derive(Debug, PartialEq)]
+enum CameraClick {
+    /// No call to turn it on.
+    NoCall,
+    /// Another call is shown by now (the click waited for the lock): it is
+    /// neither turned nor asked (Codex on #1139).
+    CallChanged,
+    /// The call's recording consent is asked (TASK-1200): nothing starts,
+    /// and the question is put.
+    Ask,
+    Turn,
+}
+
+/// A camera click for the call `expected` (turning it on when `on`), as
+/// the slot now stands: that call is checked first, then its consent.
+fn camera_click(slot: &mut CallSlot, on: bool, expected: Option<&str>) -> CameraClick {
+    match MediaCall::of(slot) {
+        None => return CameraClick::NoCall,
+        Some(call) if !is_expected(&call, expected) => return CameraClick::CallChanged,
+        Some(_) => {}
+    }
+    if on && consent_blocks(slot) {
+        CameraClick::Ask
+    } else {
+        CameraClick::Turn
+    }
+}
+
+/// A camera that is on switched to `device` (another camera, or the
+/// avatar's), under the slot's lock. Whether it's on is the call's own to
+/// say, and `going_off` that its turn off is under way (TASK-1367). A
+/// recording that began asking between the click and the lock (the window
+/// stopping the camera one hop later) gets no camera started again here:
+/// [`consent_blocks`] decides that, as for every other start.
+fn switch_camera(
+    slot: &mut CallSlot,
+    going_off: bool,
+    device: Option<String>,
+) -> camera_switch::Switched {
+    let blocked = consent_blocks(slot);
+    let Some(mut call) = MediaCall::of(slot) else {
+        return camera_switch::Switched::NoCall;
+    };
+    camera_switch::switch(
+        &mut call,
+        going_off,
+        blocked,
+        device,
+        calling::video_allowed_now,
+    )
+}
+
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
 /// else placed), from its mirror of the slot: what a click is for. Its
 /// action is dropped if, by the time it's prepared, the call shown is
@@ -5992,7 +6883,7 @@ fn shown_call_id(rust: &calling::CallRust) -> Option<String> {
 
 /// Whether `call` is the one a click was for (None: any).
 fn is_expected(call: &MediaCall<'_>, expected: Option<&str>) -> bool {
-    expected.is_none_or(|e| media_call_id(call).as_deref() == Some(e))
+    offer_capture_logic::matches_expected(media_call_id(call).as_deref(), expected)
 }
 
 /// The connected call shown, if its operations go through `queue`: what
@@ -6040,6 +6931,151 @@ async fn outgoing_op<T: 'static>(
     .await
 }
 
+/// Raise or lower our hand in the meeting shown: over the join's links, or
+/// those of the call we answered (a meeting that called us in, TASK-1238).
+/// None without a call.
+async fn raise_hand_op(up: bool, skin_tone: u8) -> Option<anyhow::Result<()>> {
+    let Some(auth) = auth_unless_placed().await else {
+        return outgoing_op(|call| call.raise_hand_op(up, skin_tone)).await;
+    };
+    let auth = Some(auth);
+    queued_op(
+        |s| s.active.as_mut(),
+        ActiveCall::queue,
+        active_by_queue,
+        |call: &mut ActiveCall| {
+            Some(match loaded_auth(&auth) {
+                Ok(auth) => call.raise_hand_op(auth, up, skin_tone),
+                Err(e) => Op::fail(e),
+            })
+        },
+    )
+    .await
+}
+
+/// Our hand's state id as the roster names it, for the call shown.
+fn note_hand(slot: &mut CallSlot, id: Option<String>) {
+    if let Some(call) = slot.outgoing.as_mut() {
+        call.note_hand(id);
+    } else if let Some(call) = slot.active.as_mut() {
+        call.note_hand(id);
+    }
+}
+
+/// Send a reaction in the meeting shown, joined or answered. None without
+/// a call.
+async fn send_reaction(name: &str, skin_tone: u8) -> Option<anyhow::Result<()>> {
+    let auth = auth_unless_placed().await;
+    let request = {
+        let slot = call_slot().lock().await;
+        match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+            (Some(call), _) => call.send_reaction_request(name, skin_tone),
+            (None, Some(call)) => match loaded_auth(&auth) {
+                Ok(auth) => call.send_reaction_request(auth, name, skin_tone),
+                Err(e) => return Some(Err(e)),
+            },
+            (None, None) => return None,
+        }
+    };
+    Some(request.await)
+}
+
+/// The call in the slot, by its queue: the placed or joined one, else the
+/// answered one, in the order its recording consent is taken
+/// ([`consent_update`]) and a mute is set.
+fn slot_call(slot: &CallSlot) -> Option<&OpQueue> {
+    slot.outgoing
+        .as_ref()
+        .map(OutgoingCall::queue)
+        .or_else(|| slot.active.as_ref().map(ActiveCall::queue))
+}
+
+/// The call something in the window is for, noted on the Qt thread as it
+/// happens: the slot's call as the window knows it ([`CallIds::call`]) and
+/// the call's generation. By its queue, not its id: an answered call may
+/// have none.
+#[derive(Clone, Debug)]
+struct WindowCall {
+    call: Option<OpQueue>,
+    generation: u64,
+}
+
+impl WindowCall {
+    /// The call the window shows now.
+    fn shown(rust: &calling::CallRust) -> Self {
+        Self {
+            call: rust.call_ids.call.clone(),
+            generation: call_generation(),
+        }
+    }
+
+    /// Whether `call`, with `generation` the one now, is still that call.
+    /// One that was in no slot yet as it was noted (being placed, joined or
+    /// answered) goes by its generation alone.
+    fn is(&self, call: Option<&OpQueue>, generation: u64) -> bool {
+        self.generation == generation && self.call.as_ref().is_none_or(|c| Some(c) == call)
+    }
+}
+
+/// The call an answer to the recording question goes to: the one the
+/// window shows as the person answers (`now`), if it's the one the
+/// `question` was put in. None once another call is shown or none is: the
+/// answer then goes to no call.
+fn consent_answer_call(question: Option<WindowCall>, now: WindowCall) -> Option<OpQueue> {
+    let question = question?;
+    now.call
+        .filter(|call| question.is(Some(call), now.generation))
+}
+
+/// Our answer to the recording consent of the call `asked` (as
+/// [`consent_answer_call`] settled it) and of no other: over the placed or
+/// joined call's link, or the answered call's own (TASK-1200). The consent
+/// as it then stands. None once that call isn't the one shown when its
+/// turn comes, or ended before the reply: never a reason to try another
+/// call in the slot, whose own question nobody answered (Codex on #1139).
+async fn consent_answer_op(
+    asked: &OpQueue,
+    agree: bool,
+) -> Option<
+    anyhow::Result<(
+        teams_cli::calling::recording_consent::Details,
+        teams_cli::calling::recording_consent::Consent,
+    )>,
+> {
+    let placed = call_slot()
+        .lock()
+        .await
+        .outgoing
+        .as_ref()
+        .is_some_and(|c| c.queue().same(asked));
+    if placed {
+        return queued_op(
+            |s| s.outgoing.as_mut(),
+            OutgoingCall::queue,
+            outgoing_by_queue,
+            |call| {
+                let its = call.queue().same(asked);
+                its.then(|| call.publish_recording_consent_op(agree))
+            },
+        )
+        .await;
+    }
+    let auth = answered_call_auth().await;
+    queued_op(
+        |s| s.active.as_mut(),
+        ActiveCall::queue,
+        active_by_queue,
+        |call: &mut ActiveCall| {
+            let its = call.queue().same(asked);
+            its.then(|| match loaded_auth(&auth) {
+                Ok(auth) => call.publish_recording_consent_op(auth, agree),
+                Err(e) => Op::fail(e),
+            })
+        },
+    )
+    .await
+}
+
 /// A queued operation on the meeting `call_id` only (the next step of
 /// something begun in it, or what the window shows done already), prepared
 /// in its queue wherever it is by its turn: shown, or held for a waiting
@@ -6073,6 +7109,8 @@ struct CallIds {
     placed: Option<(String, String, String, String)>,
     /// The call we answered.
     answered: Option<String>,
+    /// The call in the slot ([`slot_call`]).
+    call: Option<OpQueue>,
     /// The main meeting held while we're in one of its breakout rooms.
     held_main: Option<String>,
     /// The calls held for waiting ones (call waiting), and one merged
@@ -6080,6 +7118,8 @@ struct CallIds {
     held_waiting: Vec<String>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
+    /// The meeting's thread, when someone in a meeting calls you into it.
+    ringing_meeting: Option<String>,
     /// Which call rings ([`call_waiting::waiting_key`]): the one an
     /// Accept is for.
     ringing: Option<(Option<String>, Option<String>)>,
@@ -6090,6 +7130,7 @@ impl CallIds {
         Self {
             placed: slot.outgoing.as_ref().map(placed_ids),
             answered: slot.active.as_ref().and_then(|c| c.call_id()),
+            call: slot_call(slot).cloned(),
             held_main: slot
                 .held_main
                 .as_ref()
@@ -6102,8 +7143,15 @@ impl CallIds {
                 .ringing
                 .as_ref()
                 .and_then(|c| c.group_thread().map(str::to_string)),
+            ringing_meeting: slot.ringing.as_ref().and_then(|c| c.meeting_thread()),
             ringing: slot.ringing.as_ref().map(call_waiting::waiting_key),
         }
+    }
+
+    /// The call shown is one we answered (its id may be missing). Not so
+    /// between two calls of a move, with none in the slot.
+    fn is_answered(&self) -> bool {
+        self.placed.is_none() && self.call.is_some()
     }
 
     /// The placed call's id and thread ("" without one).
@@ -6131,7 +7179,10 @@ fn publish_call_ids(ids: CallIds) {
         }
         *last = ids.clone();
     }
-    CALL.queue(move |mut call| call.as_mut().rust_mut().call_ids = ids);
+    CALL.queue(move |mut call| {
+        call.as_mut().set_call_answered(ids.is_answered());
+        call.as_mut().rust_mut().call_ids = ids;
+    });
 }
 
 /// Publish a call that is joining (not in the slot yet) as the placed
@@ -6244,6 +7295,11 @@ fn cancel_placing() -> std::sync::MutexGuard<'static, PlacingCancel> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
 }
+
+/// Tests that put calls in the one call slot, or read what it holds, run
+/// one at a time.
+#[cfg(test)]
+static CALL_SLOT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Tests that set the placing call's cancel run one at a time.
 #[cfg(test)]
@@ -6465,8 +7521,33 @@ enum Placement {
 /// queue without holding the slot; only the call `expected` (the one a
 /// click or a switch was for, None: any), if it's still the call shown.
 async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result<()> {
+    // Our own media is held at the press, before anything is awaited but
+    // the slot: nothing of our mic or camera goes while the share's end
+    // and the service's answer are waited for (TASK-1220).
+    let pressed = if held {
+        hold_media_at_press(expected).await
+    } else {
+        None
+    };
+    let _press = HOLD_PRESS.lock().await;
+    // A Resume still out at the press had the call held then; once it has
+    // answered (it let our media go), the press holds it now.
+    let pressed = match pressed {
+        None if held => hold_media_at_press(expected).await,
+        p => p,
+    };
+    // Our share ends first; its re-offer goes before the hold, which waits
+    // for it [`HOLD_SHARE_WAIT`] at most (offline or a slow answer never
+    // holds up Hold), and then goes past it.
+    let mut unqueued = false;
+    if held && let Some(reoffer) = end_share_for_hold(expected).await {
+        unqueued = outlasts(reoffer, HOLD_SHARE_WAIT).await;
+        if unqueued {
+            tracing::warn!("hold: the share's re-offer is still out; the hold goes now");
+        }
+    }
     let auth = answered_call_auth().await;
-    media_op(|slot, queue| {
+    let prepare = |slot: &mut CallSlot, queue: &OpQueue| {
         let call = shown_media(slot, queue).filter(|c| is_expected(c, expected))?;
         Some(match call {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
@@ -6475,9 +7556,285 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
             }),
             MediaCall::Placed(call) => MediaOp::Placed(call.hold_op(held)),
         })
+    };
+    let result = if unqueued {
+        media_op_unqueued(prepare).await
+    } else {
+        media_op(prepare).await
+    }
+    .unwrap_or_else(|| Err(anyhow::anyhow!("No call")));
+    // Refused or failed: what the press held is let go again.
+    if result.is_err()
+        && let Some(press) = pressed
+    {
+        put_back_hold(press).await;
+    }
+    result
+}
+
+/// One hold or resume of ours at a time (TASK-1220): a hold that went past
+/// the share's re-offer has no turn in its call's queue, and a Resume
+/// prepared while it's out would find the call held here only and resume
+/// it locally, the service keeping its hold.
+static HOLD_PRESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Our media held at a Hold press: the call's queue, and its hold epoch
+/// then ([`OpQueue::hold_epoch`]).
+struct PressHold {
+    queue: OpQueue,
+    epoch: u64,
+}
+
+impl PressHold {
+    /// Whether a refused hold lets our media go again: only when nothing
+    /// held the call meanwhile (a waiting call taken).
+    fn puts_back(&self) -> bool {
+        self.queue.hold_epoch() == self.epoch
+    }
+}
+
+/// Holds our media in the call `expected` (None: the call shown) at the
+/// press, None when it was held already (then a refusal lets nothing go).
+async fn hold_media_at_press(expected: Option<&str>) -> Option<PressHold> {
+    let mut guard = call_slot().lock().await;
+    let call = MediaCall::of(&mut guard).filter(|c| is_expected(c, expected))?;
+    if call.is_held() {
+        return None;
+    }
+    call.set_held(true);
+    tracing::info!("hold: our media held at the press");
+    Some(PressHold {
+        queue: call.queue().clone(),
+        epoch: call.queue().hold_epoch(),
     })
-    .await
-    .unwrap_or_else(|| Err(anyhow::anyhow!("No call")))
+}
+
+/// A refused or failed hold: our media let go again, wherever the call is.
+async fn put_back_hold(press: PressHold) {
+    let mut guard = call_slot().lock().await;
+    if !press.puts_back() {
+        tracing::info!("hold refused: the call was held meanwhile; it stays held");
+        return;
+    }
+    if let Some(call) = media_by_queue(&mut guard, &press.queue) {
+        call.set_held(false);
+        tracing::info!("hold refused: our media goes again");
+    }
+}
+
+/// How long our hold waits for the re-offer of the share it ended.
+const HOLD_SHARE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Waits for `task` `wait` at most: whether it's still going (it goes on).
+async fn outlasts(task: tokio::task::JoinHandle<()>, wait: std::time::Duration) -> bool {
+    tokio::time::timeout(wait, task).await.is_err()
+}
+
+/// Our hold ends our share first, as Teams' (its hold stops screen sharing
+/// before the call is held; Resume doesn't start it again): the capture
+/// ends here and now, and the window says it isn't sharing; the share's
+/// re-offer (a token refresh, the service's answer) goes on in the task
+/// returned, None when we weren't sharing. The media's hold gate is the
+/// safety net behind it (TASK-1220).
+async fn end_share_for_hold(expected: Option<&str>) -> Option<tokio::task::JoinHandle<()>> {
+    let ended = {
+        let mut slot = call_slot().lock().await;
+        end_share_now(&mut slot, expected)
+    };
+    let (queue, running) = ended?;
+    tracing::info!(running, "hold: our share ended first");
+    // A turn of its own: a share asked before it doesn't show again.
+    SHARE_TURNS.fetch_add(1, Ordering::SeqCst);
+    if let Some(qt) = call_qt() {
+        let _ = qt.queue(|_| calling::set_call_sharing(false));
+    }
+    // One that was starting still has its re-offer out, and no other goes
+    // before that one's answer: the answer takes it back
+    // ([`calling::reoffer_reply`]), and the hold doesn't wait for it.
+    if !running {
+        return None;
+    }
+    Some(tokio::spawn(async move {
+        if let Err(e) = stop_screen_on(queue).await {
+            tracing::warn!("hold: share's re-offer: {}", short_error(&e));
+        }
+    }))
+}
+
+/// Ends our share in the call `expected` (None: the call shown): the one
+/// it sends, and the one still starting there, whose re-offer waits for its
+/// answer. Which call that was, by its queue, and whether it was sent;
+/// None when there was neither. A share starting in another call goes on.
+fn end_share_now(slot: &mut CallSlot, expected: Option<&str>) -> Option<(OpQueue, bool)> {
+    let mut call = MediaCall::of(slot).filter(|c| is_expected(c, expected))?;
+    let queue = call.queue().clone();
+    let running = call.is_sharing();
+    if running {
+        call.stop_share();
+    }
+    let starting = share_waits_on(slot, &queue);
+    if starting {
+        slot.share_pending = None;
+    }
+    (running || starting).then_some((queue, running))
+}
+
+/// Whether a share waits for the answer of the call whose operations go
+/// through `queue`.
+fn share_waits_on(slot: &CallSlot, queue: &OpQueue) -> bool {
+    slot.share_pending
+        .as_ref()
+        .is_some_and(|p| p.queue.same(queue))
+}
+
+/// Ends a share still starting whose call is gone: hung up by either side,
+/// transferred, parked or merged away, its re-offer gets no answer, and
+/// nothing else would end the capture (TASK-1369). Asked each time the slot
+/// is let go, so no way a call ends can miss it. One whose call only moved
+/// within the slot goes on.
+fn end_share_of_a_gone_call(slot: &mut CallSlot) {
+    let Some(queue) = slot.share_pending.as_ref().map(|p| p.queue.clone()) else {
+        return;
+    };
+    if media_by_queue(slot, &queue).is_none() {
+        slot.share_pending = None;
+        tracing::info!("share: its call ended before it started; the capture ends");
+    }
+}
+
+/// Whether a video turned on in a 1:1 call still waits for the call's answer
+/// ([`CallSlot::camera_starts`], as the slot was last let go). The window
+/// shows your video off meanwhile.
+static CAMERA_START_WAITS: AtomicBool = AtomicBool::new(false);
+
+/// Lets go of the videos turned on whose re-offer waits for no answer any
+/// more: it was answered or refused, couldn't be sent, got no answer or was
+/// let go (its call held for another), or its call is gone. One refused for
+/// glare that goes again still waits. Asked each time the slot is let go, as
+/// for a share.
+fn end_camera_starts_that_wait_no_more(slot: &mut CallSlot) {
+    let mut starts = std::mem::take(&mut slot.camera_starts);
+    starts.keep(|queue| {
+        media_by_queue(slot, queue).is_some_and(|c| c.reoffer_pending() || c.glare_waiting())
+    });
+    slot.camera_starts = starts;
+}
+
+/// Our share's end told to the call whose operations go through `queue`,
+/// wherever it is by then: never to another call (a consult's, a waiting
+/// one's, one switched to), and still to this one when the hold went past
+/// the re-offer and the call isn't shown any more (else the service would
+/// go on believing we share, TASK-1220).
+async fn stop_screen_on(queue: OpQueue) -> anyhow::Result<()> {
+    media_by_queue(&mut *call_slot().lock().await, &queue)
+        .context("The call has ended")?
+        .stop_share();
+    tell_share_ended(queue, |_, _| true).await
+}
+
+/// Tells that call that we don't share, if `now` says so in the very lock
+/// that makes the request.
+async fn tell_share_ended(
+    queue: OpQueue,
+    now: fn(&mut CallSlot, &OpQueue) -> bool,
+) -> anyhow::Result<()> {
+    let describe = {
+        let mut slot = call_slot().lock().await;
+        if !now(&mut slot, &queue) {
+            return Ok(());
+        }
+        let call = media_by_queue(&mut slot, &queue).context("The call has ended")?;
+        call.describes_media().then(|| describe_call(&call))
+    };
+    if let Some(describe) = describe {
+        return describe_media(describe).await;
+    }
+    let auth = answered_call_auth().await;
+    let mut asked = true;
+    let told = media_op_for(queue, |slot, queue| {
+        asked = now(slot, queue);
+        if !asked {
+            return None;
+        }
+        media_by_queue(slot, queue).map(|mut c| c.offer_media_op(&auth, Reoffer::Share(false)))
+    })
+    .await;
+    if !asked {
+        return Ok(());
+    }
+    told.context("The call has ended")?
+}
+
+/// The call took our screen and nothing of it runs: its sharing line is
+/// closed again. Not while a newer share of ours waits on that call: the
+/// line stays owed until that one runs on it, or comes to nothing (refused,
+/// unanswered, not sent), and is closed then (TASK-1369).
+async fn close_share_line(queue: OpQueue) {
+    tracing::info!("share: the call took it and nothing runs; the call is told");
+    if let Err(e) = tell_share_ended(queue, line_closes_now).await {
+        tracing::warn!("share: its end not told: {}", short_error(&e));
+    }
+}
+
+/// What becomes of that call's sharing line with nothing of ours on it, as
+/// the slot stands: only one re-offer of ours is out at a time, so any that
+/// waits for its answer, or to go again after glare, is in the way.
+fn idle_line_on(slot: &mut CallSlot, queue: &OpQueue) -> calling_logic::IdleLine {
+    let starting = share_waits_on(slot, queue);
+    let Some(call) = media_by_queue(slot, queue) else {
+        return calling_logic::IdleLine::Settled;
+    };
+    let waits = starting || call.reoffer_pending() || call.glare_waiting();
+    calling_logic::idle_line(call.is_sharing(), waits)
+}
+
+/// Whether that call's sharing line is closed now; one that something is
+/// in the way of is owed ([`share_lines_due`]).
+fn line_closes_now(slot: &mut CallSlot, queue: &OpQueue) -> bool {
+    let line = idle_line_on(slot, queue);
+    if line == calling_logic::IdleLine::Waits {
+        tracing::info!("share: a re-offer of ours is out on that call; its line waits");
+        take_line_owed(slot, queue);
+        slot.share_lines_owed.push(queue.clone());
+    }
+    line == calling_logic::IdleLine::Closes
+}
+
+/// Whether that call's sharing line was still to be closed; it isn't owed
+/// any more.
+fn take_line_owed(slot: &mut CallSlot, queue: &OpQueue) -> bool {
+    let owed = slot.share_lines_owed.len();
+    slot.share_lines_owed.retain(|q| !q.same(queue));
+    slot.share_lines_owed.len() < owed
+}
+
+/// The calls whose sharing line can be closed now, each given once. Those
+/// still waiting stay owed; one that a newer share runs on, or whose call
+/// is gone, isn't owed any more.
+fn share_lines_due(slot: &mut CallSlot) -> Vec<OpQueue> {
+    use calling_logic::IdleLine;
+    let mut due = Vec::new();
+    for queue in std::mem::take(&mut slot.share_lines_owed) {
+        match idle_line_on(slot, &queue) {
+            IdleLine::Closes => due.push(queue),
+            IdleLine::Waits => slot.share_lines_owed.push(queue),
+            IdleLine::Settled => {}
+        }
+    }
+    due
+}
+
+/// [`describe_of`] for `call` itself, shown or not.
+fn describe_call(call: &MediaCall<'_>) -> Describe {
+    match call {
+        MediaCall::Answered(a) => match a.media_descriptions_request() {
+            Some((link, body)) => Describe::Answered(a.key().clone(), link, body),
+            None => Describe::Nothing,
+        },
+        MediaCall::Placed(o) => {
+            Describe::Placed(o.describe_media_request(o.camera_on(), o.is_sharing()))
+        }
+    }
 }
 
 /// Show the consult as it stands in the call window.
@@ -6500,6 +7857,17 @@ fn consult_ended(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
 ) -> Option<String> {
+    let resume = consult_over(slot);
+    publish_consult(qt, slot);
+    if !resume {
+        return None;
+    }
+    MediaCall::of(slot).and_then(|c| media_call_id(&c))
+}
+
+/// The slot's part of [`consult_ended`]: whether the first call is to be
+/// resumed.
+fn consult_over(slot: &mut CallSlot) -> bool {
     use teams_cli::calling::consult::{Action, Event};
     let (next, action) = slot.consult_state.step(Event::ConsultEnded);
     slot.consult_state = next;
@@ -6510,12 +7878,11 @@ fn consult_ended(
         // The reconnect watch read the consult call's media path: it reads
         // the first call's own session's again.
         watch_shown_media(slot);
+        // Before it's off hold: the window's mute, whatever the consult
+        // shut it for.
+        first_takes_window_mute(slot);
     }
-    publish_consult(qt, slot);
-    if !resume {
-        return None;
-    }
-    MediaCall::of(slot).and_then(|c| media_call_id(&c))
+    resume
 }
 
 /// The call shown's own media session's call health counts (an
@@ -6564,6 +7931,7 @@ async fn resume_first(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, f
 /// for itself): None when it isn't.
 async fn resume_if_idle(first: &str) -> Option<anyhow::Result<()>> {
     use teams_cli::calling::consult::Consult;
+    let _press = HOLD_PRESS.lock().await;
     let auth = answered_call_auth().await;
     media_op(|slot, queue| {
         if !matches!(slot.consult_state, Consult::Idle) {
@@ -6888,15 +8256,6 @@ const KA_PARALLEL_PLANS: usize = 2;
 const KA_PLAN_SLOT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 static KA_PLAN_SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(KA_PARALLEL_PLANS);
 
-/// One of the [`KA_PARALLEL_PLANS`] plan slots, waiting up to `wait` for
-/// one; None when all stay taken.
-async fn ka_plan_slot(wait: std::time::Duration) -> Option<tokio::sync::SemaphorePermit<'static>> {
-    tokio::time::timeout(wait, KA_PLAN_SLOTS.acquire())
-        .await
-        .ok()?
-        .ok()
-}
-
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod ka_plan_slot_tests {
@@ -6905,19 +8264,25 @@ mod ka_plan_slot_tests {
     #[tokio::test]
     async fn only_a_few_plans_run_at_once() {
         let short = std::time::Duration::from_millis(50);
-        let held: Vec<_> =
-            futures::future::join_all((0..KA_PARALLEL_PLANS).map(|_| ka_plan_slot(short))).await;
+        let held: Vec<_> = futures::future::join_all(
+            (0..KA_PARALLEL_PLANS).map(|_| odsp_ka_logic::plan_slot(&KA_PLAN_SLOTS, short)),
+        )
+        .await;
         assert!(
             held.iter().all(Option::is_some),
             "the first plans get a slot"
         );
         assert!(
-            ka_plan_slot(short).await.is_none(),
+            odsp_ka_logic::plan_slot(&KA_PLAN_SLOTS, short)
+                .await
+                .is_none(),
             "a further plan is refused while they run"
         );
         drop(held);
         assert!(
-            ka_plan_slot(short).await.is_some(),
+            odsp_ka_logic::plan_slot(&KA_PLAN_SLOTS, short)
+                .await
+                .is_some(),
             "a slot is free again once one ends"
         );
     }
@@ -6937,56 +8302,8 @@ async fn odsp_ka_run(
     qt: cxx_qt::CxxQtThread<qobject::Backend>,
 ) -> anyhow::Result<serde_json::Value> {
     static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    use api::knowledge_agent as ka;
-    use std::sync::{Arc, Mutex};
-    let started = teams_cli::clock::now_ms();
-    let args: serde_json::Value = serde_json::from_str(args_json).unwrap_or_default();
-    let code = args["code"].as_str().unwrap_or_default().to_string();
-    let fail = |code: &str, message: String, retriable: bool| {
-        let end = ka::PlanEnd::Failed {
-            code: code.into(),
-            message,
-            retriable,
-        };
-        Ok(json!({ "resultJSON": ka::plan_output(&end, &[], 0, false, 0, 0).to_string() }))
-    };
-    let refuse = |message: String| fail("INVALID_INPUT", message, false);
-    if code.trim().is_empty() || code.len() > 50_000 {
-        return refuse(
-            "code must be a non-empty plain JavaScript string of at most 50000 characters.".into(),
-        );
-    }
-    let data = match ka::plan_data(&args) {
-        Ok(d) => d,
-        Err(m) => return refuse(m),
-    };
-    // Only a few plans run at once, each in its own sandbox (review
-    // H-08.f): a page asking for plan after plan waits, then is told to
-    // try again, instead of starting sandboxes without end.
-    let Some(_slot) = ka_plan_slot(KA_PLAN_SLOT_WAIT).await else {
-        tracing::warn!("knowledge agent plan refused: {KA_PARALLEL_PLANS} already running");
-        return fail(
-            "THROTTLED",
-            "Another plan is still running; try again shortly.".into(),
-            true,
-        );
-    };
-    let scope = Arc::new(ka::Scope::load(client).await?);
-    let records: Arc<Mutex<Vec<ka::CallRecord>>> = Arc::new(Mutex::new(Vec::new()));
-    let sources: Arc<Mutex<Vec<serde_json::Value>>> = Arc::new(Mutex::new(Vec::new()));
-    let plan = crate::ka_sandbox::Plan {
-        code,
-        data_json: data,
-        globals: ka::plan_globals(&args),
-        timeout_ms: ka::PLAN_TIMEOUT_MS,
-    };
-    let bounds = crate::ka_sandbox::Bounds {
-        max_calls: ka::MAX_TOOL_CALLS,
-        parallel: ka::MAX_PARALLEL,
-        call_timeout: std::time::Duration::from_millis(ka::CALL_TIMEOUT_MS),
-    };
-    let progress_id = format!("{id}#progress");
-    let emit = move |qt: &cxx_qt::CxxQtThread<qobject::Backend>, v: serde_json::Value| {
+    let progress_id = odsp_ka_logic::progress_id(id);
+    let emit = move |v: serde_json::Value| {
         let (pid, text) = (progress_id.clone(), v.to_string());
         let _ = qt.queue(move |mut this| {
             let (pid, text) = (QString::from(pid.as_str()), QString::from(text.as_str()));
@@ -6994,88 +8311,19 @@ async fn odsp_ka_run(
             this.as_mut().events_reply(pid, text)
         });
     };
-    let run = crate::ka_sandbox::run(
-        crate::ka_sandbox::command()?,
-        plan,
-        bounds,
-        |t| ka::side_effect(t).is_some(),
-        |c| {
-            let (scope, records, sources, qt, emit) = (
-                scope.clone(),
-                records.clone(),
-                sources.clone(),
-                qt.clone(),
-                emit.clone(),
-            );
-            async move {
-                let t0 = teams_cli::clock::now_ms();
-                let mut rec = ka::CallRecord::new(
-                    &c.tool,
-                    format!("{}:{}:{t0}", c.tool, c.call_id),
-                    &c.args,
-                    t0,
-                );
-                emit(&qt, ka::progress(&rec, false));
-                let answer = ka::call_with_sources(client, &scope, &c.tool, &c.args).await;
-                rec.ended = teams_cli::clock::now_ms();
-                let result = match answer {
-                    Ok((v, cited)) => {
-                        if let Ok(mut s) = sources.lock() {
-                            s.extend(cited);
-                        }
-                        let out = v.to_string();
-                        rec.set_output(&out);
-                        crate::ka_sandbox::CallResult {
-                            call_id: c.call_id,
-                            success: true,
-                            result_json: Some(out),
-                            error_json: None,
-                        }
-                    }
-                    Err(e) => {
-                        rec.error_code = Some(e.code.to_string());
-                        let env = e.envelope(&c.tool, &rec.call_id).to_string();
-                        crate::ka_sandbox::CallResult {
-                            call_id: c.call_id,
-                            success: false,
-                            result_json: None,
-                            error_json: Some(env),
-                        }
-                    }
-                };
-                emit(&qt, ka::progress(&rec, true));
-                if let Ok(mut r) = records.lock() {
-                    r.push(rec);
-                }
-                result
-            }
+    odsp_ka_logic::run_plan(
+        client,
+        args_json,
+        conversation,
+        odsp_ka_logic::RunLimits {
+            slots: &KA_PLAN_SLOTS,
+            slot_wait: KA_PLAN_SLOT_WAIT,
+            runs: &RUNS,
         },
+        crate::ka_sandbox::command,
+        emit,
     )
-    .await;
-    let end = crate::ka_sandbox::plan_end(&run.finish);
-    tracing::info!(
-        calls = run.tool_calls,
-        ok = matches!(end, ka::PlanEnd::Returned(_)),
-        "knowledge agent: plan finished"
-    );
-    let calls = records.lock().map(|r| r.clone()).unwrap_or_default();
-    let mut out = ka::plan_output(
-        &end,
-        &calls,
-        run.tool_calls,
-        run.budget_spent,
-        run.exec_ms,
-        teams_cli::clock::now_ms() - started,
-    );
-    let cited = sources.lock().map(|s| s.clone()).unwrap_or_default();
-    let n = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-    let scope_id = if ka::valid_conversation_id(conversation) {
-        conversation
-    } else {
-        "ost"
-    };
-    ka::add_sources(&mut out, &cited, &format!("cm-{scope_id}-{n}"));
-    Ok(json!({ "resultJSON": out.to_string() }))
+    .await
 }
 
 fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
@@ -7095,102 +8343,79 @@ fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>)
 fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     spawn_call_park_check(qt.clone());
     runtime().spawn(async move {
-        let mut tick = 0u64;
-        let mut muted_speech = teams_cli::calling::muted_speech::Detector::new();
+        let mut state = call_stats_logic::CallStatsState::new();
         // Call health's 15 s window starts with the call.
         *health_sampler().lock().unwrap_or_else(|e| e.into_inner()) =
             teams_cli::calling::call_health::Sampler::new();
-        let mut speaking_muted = false;
-        // Your network strength as told to the meeting (TASK-0646).
-        let mut nsi_report = teams_cli::calling::network_quality::Reporter::default();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            tick += 1;
+            let now_ms = teams_cli::clock::now_ms();
             health_sampler()
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .sample(
-                    &teams_cli::calling::call_health::current(),
-                    teams_cli::clock::now_ms(),
-                );
-            // Talking with the mic off (Teams checks with each stats poll).
-            let muted = {
+                .sample(&teams_cli::calling::call_health::current(), now_ms);
+            let snap = {
                 let slot = call_slot().lock().await;
-                match (slot.active.as_ref(), slot.outgoing.as_ref()) {
-                    (Some(call), _) => Some(call.is_muted()),
-                    (None, Some(call)) => Some(call.is_muted() || call.is_server_muted()),
-                    (None, None) => None,
+                call_stats_logic::CallSnapshot {
+                    active: slot
+                        .active
+                        .as_ref()
+                        .map(|c| (c.is_muted(), c.network_strength())),
+                    outgoing: slot.outgoing.as_ref().map(|c| {
+                        (
+                            c.is_muted(),
+                            c.is_server_muted(),
+                            c.network_strength(),
+                            calling::ROSTER_PEOPLE.load(std::sync::atomic::Ordering::Relaxed),
+                        )
+                    }),
                 }
             };
-            if let Some(muted) = muted {
-                let signal = teams_cli::calling::audio::take_mic_signal();
-                let strength = {
-                    let slot = call_slot().lock().await;
-                    slot.outgoing.as_ref().map(|c| c.network_strength())
-                };
-                if let (Some(w), Some(strength)) = (
-                    echo_watch()
+            let action = state.step(
+                &snap,
+                now_ms,
+                teams_cli::calling::audio::take_mic_signal,
+                teams_cli::calling::audio::mic_recent_level,
+                |muted, signal, strength| {
+                    if let Some(w) = echo_watch()
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .as_mut(),
-                    strength,
-                ) {
-                    w.second(muted, signal, strength);
-                    w.devices(&teams_cli::calling::device_health::devices());
-                }
-                let now = muted_speech.report(muted, teams_cli::calling::audio::mic_recent_level());
-                if now != speaking_muted {
-                    speaking_muted = now;
-                    tracing::info!(speaking_muted = now, "speaking while muted");
-                    let _ = qt.queue(move |_| calling::set_call_speaking_while_muted(now));
-                }
-            }
-            // Teams' network strength (your name tag's bars), each second.
-            let strength = {
-                let slot = call_slot().lock().await;
-                if let Some(call) = slot.active.as_ref() {
-                    Some(call.network_strength())
-                } else {
-                    slot.outgoing.as_ref().map(|c| c.network_strength())
-                }
-            };
-            let Some(strength) = strength else {
-                if speaking_muted {
-                    let _ = qt.queue(|_| calling::set_call_speaking_while_muted(false));
-                }
-                return;
-            };
-            let name = strength.name();
-            let _ = qt.queue(move |_| {
-                if calling::call_network_strength().to_string() != name {
-                    calling::set_call_network_strength(QString::from(name));
-                }
-            });
-            // A meeting's others see your bars from what you tell it
-            // (Teams' reportToRemote: changes, at most every 10 s).
-            let people = {
-                let slot = call_slot().lock().await;
-                slot.outgoing
-                    .as_ref()
-                    .map(|_| calling::ROSTER_PEOPLE.load(std::sync::atomic::Ordering::Relaxed))
-            };
-            match people {
-                Some(people) => {
-                    if let Some(level) =
-                        nsi_report.due(strength, teams_cli::clock::now_ms(), people)
+                        .as_mut()
                     {
-                        tokio::spawn(async move {
-                            if let Some(Err(e)) =
-                                outgoing_op(|call| call.network_state_op(level)).await
-                            {
-                                tracing::debug!("network strength not told: {}", short_error(&e));
-                            }
-                        });
+                        call_stats_logic::record_echo_tick(
+                            w,
+                            muted,
+                            signal,
+                            strength,
+                            &teams_cli::calling::device_health::devices(),
+                        );
                     }
+                },
+            );
+            if let Some(now) = action.speaking_muted {
+                if action.keep_running {
+                    tracing::info!(speaking_muted = now, "speaking while muted");
                 }
-                None => nsi_report = Default::default(),
+                let _ = qt.queue(move |_| calling::set_call_speaking_while_muted(now));
             }
-            if !tick.is_multiple_of(5) {
+            if !action.keep_running {
+                return;
+            }
+            if let Some(name) = action.strength_name {
+                let _ = qt.queue(move |_| {
+                    if calling::call_network_strength().to_string() != name {
+                        calling::set_call_network_strength(QString::from(name));
+                    }
+                });
+            }
+            if let Some(level) = action.report_level {
+                tokio::spawn(async move {
+                    if let Some(Err(e)) = outgoing_op(|call| call.network_state_op(level)).await {
+                        tracing::debug!("network strength not told: {}", short_error(&e));
+                    }
+                });
+            }
+            if !action.log_audio {
                 continue;
             }
             let slot = call_slot().lock().await;
@@ -7350,24 +8575,52 @@ async fn picked_conversation(
     want.sort();
     want.dedup();
     for chat in group_chats {
-        if let Ok(mut members) = api::thread_member_ids(client, chat).await {
-            members.sort();
-            if members == want {
-                return Ok(chat.clone());
+        match api::thread_member_ids(client, chat).await {
+            Ok(mut members) => {
+                members.sort();
+                if members == want {
+                    return Ok(chat.clone());
+                }
             }
+            // (Held: this may be the very chat, and a new one would be a
+            // second group with the same people; TASK-1179.)
+            Err(e) if api::client::is_throttled(&e) => return Err(e),
+            Err(_) => {}
         }
     }
     api::create_group_chat(client, &want, "").await
 }
 
+/// Forward the messages `ids` of `source`, with a note, to the conversation
+/// of the picked `targets` ([`picked_conversation`]): one try of it. That is
+/// found, or a new group chat made, once: `picked` keeps it for the tries
+/// after a hold, so that none makes a second group. (A 429 to making one
+/// says none was made: asked again. A failure that may have made one isn't
+/// a hold and ends the forward; TASK-1179.)
+pub(crate) async fn forward_picked(
+    client: &TeamsClient,
+    source: &str,
+    ids: &[String],
+    targets: &[serde_json::Value],
+    group_chats: &[String],
+    picked: &tokio::sync::OnceCell<String>,
+    note_html: &str,
+) -> anyhow::Result<Vec<String>> {
+    let target = picked
+        .get_or_try_init(|| picked_conversation(client, targets, group_chats))
+        .await?;
+    api::msgactions::forward(client, source, ids, target, note_html).await
+}
+
 /// Your group chats' ids (for finding an existing chat with exactly some
-/// people).
+/// people), one made in Skype too. Never a meeting's chat: Teams takes only
+/// chats of the type "Chat" (TASK-1352).
 fn group_chat_ids(chats_json: &str) -> Vec<String> {
     serde_json::from_str::<Vec<serde_json::Value>>(chats_json)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|c| c.get("id").and_then(|i| i.as_str()).map(str::to_string))
-        .filter(|i| i.ends_with("@thread.v2"))
+        .filter(|i| api::is_group_chat_id(i))
         .collect()
 }
 
@@ -7681,6 +8934,54 @@ fn save_premium_marks(user: &str, marks: &api::premium::EntryMarks) {
     }
 }
 
+/// How often Teams asks whether a trial being set up is active.
+const TRIAL_ASKED_EVERY: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Starts the Teams Premium trial for the sign-in `sign_in`, as Teams:
+/// acquire (the trial comes back setting up, state 0), then ask for it
+/// `every` so often until it is active (state 1), then renew the licence
+/// (authz). `false` once that sign-in has ended: nothing more is asked,
+/// which would be for the account signed in next (TASK-1264).
+async fn start_trial(
+    http: &reqwest::Client,
+    sign_in: u64,
+    every: std::time::Duration,
+) -> anyhow::Result<bool> {
+    let ended = || sign_in != teams_cli::auth::sign_in();
+    // (The one request that starts something for the account it reaches.)
+    if ended() {
+        return Ok(false);
+    }
+    let first = api::premium::acquire(http).await?;
+    let mut entity = first
+        .get("lowFrictionEntityDetails")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    for _ in 0..60 {
+        if api::premium::entity_state(&entity) == Some(1) {
+            break;
+        }
+        tokio::time::sleep(every).await;
+        if ended() {
+            return Ok(false);
+        }
+        if let Some(e) = api::premium::entity(http).await? {
+            entity = e;
+        }
+    }
+    if ended() {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        api::premium::entity_state(&entity) == Some(1),
+        "The trial didn't become active"
+    );
+    let _ = api::ecs::refresh_license().await;
+    // (Style my room's licence check reads it again.)
+    crate::video_effects::licence_refreshed();
+    Ok(true)
+}
+
 /// Teams Premium as Teams' title bar and ··· menu show it, for QML: the
 /// pill ("days" with daysLeft, "get" for Get Premium, or ""), the menu
 /// row ("unlock", "benefits", "get" or ""), benefitsRow (Teams' separate
@@ -7781,6 +9082,7 @@ fn graphics_data_uri(path: &std::path::Path, sticker: bool) -> anyhow::Result<(S
 /// Where downloads go: Settings ▸ Files and links' location, else
 /// $XDG_DOWNLOAD_DIR, else ~/Downloads.
 fn download_dir() -> Option<std::path::PathBuf> {
+    use teams_cli::private_fs::env_os;
     // The folder the organization's policy sets, made when it's missing;
     // never another one (no download when it can't be made).
     if setting_locked("downloadDir") {
@@ -7803,9 +9105,9 @@ fn download_dir() -> Option<std::path::PathBuf> {
     {
         return Some(std::path::PathBuf::from(dir));
     }
-    std::env::var_os("XDG_DOWNLOAD_DIR")
+    env_os("XDG_DOWNLOAD_DIR")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")))
+        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")))
 }
 
 /// Teams' notification for a finished download, "1 file was downloaded."
@@ -7943,11 +9245,31 @@ async fn sender_short_name(mri: &str, display: &str) -> String {
 }
 
 /// Recognition's voice recording in progress: the microphone (kept open
-/// while it lives), what it recorded, and the call microphone to restore.
+/// while it lives) and what it recorded.
 struct VoiceCapture {
     _capture: teams_cli::calling::audio::AudioCapture,
     samples: std::sync::Arc<std::sync::Mutex<Vec<i16>>>,
-    previous: (Option<String>, Option<String>),
+}
+
+impl VoiceCapture {
+    /// Record from the microphone `mic`, else from the calls' one; None when
+    /// it doesn't open.
+    fn start(mic: Option<String>) -> Option<Self> {
+        let (capture, frames) = teams_cli::calling::audio::AudioCapture::start_on(16000, mic)?;
+        let samples = std::sync::Arc::new(std::sync::Mutex::new(Vec::<i16>::new()));
+        let sink = samples.clone();
+        std::thread::spawn(move || {
+            while let Ok(f) = frames.recv() {
+                if let Ok(mut s) = sink.lock() {
+                    s.extend_from_slice(&f);
+                }
+            }
+        });
+        Some(Self {
+            _capture: capture,
+            samples,
+        })
+    }
 }
 
 /// The face capture's accepted photos and their signatures, until the
@@ -7956,32 +9278,6 @@ type FaceSession = std::sync::Mutex<Vec<(Vec<u8>, serde_json::Value)>>;
 
 fn face_session() -> &'static FaceSession {
     static SLOT: OnceLock<FaceSession> = OnceLock::new();
-    SLOT.get_or_init(Default::default)
-}
-
-/// "Test mic and speaker": the looping test sound and the mic monitor
-/// running, and the test sound once fetched.
-#[derive(Default)]
-struct AudioTest {
-    tone: Option<teams_cli::calling::audio_test::Running>,
-    monitor: Option<teams_cli::calling::audio_test::Running>,
-    sound: Option<std::sync::Arc<Vec<[i16; 2]>>>,
-    /// Bumped by every start and stop, so a late fetch doesn't start a
-    /// stopped tone.
-    generation: u64,
-    /// The same for the monitor: one opened after it was stopped closes.
-    monitor_generation: u64,
-    meter: Option<teams_cli::calling::audio_test::Running>,
-    meter_generation: u64,
-}
-
-fn audio_test() -> &'static std::sync::Mutex<AudioTest> {
-    static SLOT: OnceLock<std::sync::Mutex<AudioTest>> = OnceLock::new();
-    SLOT.get_or_init(Default::default)
-}
-
-fn voice_capture() -> &'static std::sync::Mutex<Option<VoiceCapture>> {
-    static SLOT: OnceLock<std::sync::Mutex<Option<VoiceCapture>>> = OnceLock::new();
     SLOT.get_or_init(Default::default)
 }
 
@@ -8013,6 +9309,28 @@ fn banner_preview(previews: bool, label: bool, text: &str) -> String {
     } else {
         tr("Message preview hidden")
     }
+}
+
+/// Settles the words of `m`'s banner and whether they are a label: a message
+/// that @mentions you (`mentioned`) is its own text, also beside a picture or
+/// a file (Teams' Mention toast is text; TASK-1140). The own text goes with
+/// it: an urgent message's reminders start from the masked banner, and must
+/// not find the text as it came again (TASK-0642).
+fn settle_banner_words(m: &mut teams_cli::event_hub::PushedMessage, mentioned: bool) {
+    let own = std::mem::take(&mut m.own_text);
+    if mentioned && !own.is_empty() {
+        (m.text, m.label) = (own, false);
+    }
+}
+
+/// The call's chat bubble shows up to 200 characters, a longer message its
+/// first 199 and "…" (Teams' `chatBubblePreviewLength`).
+fn bubble_preview(text: &str) -> String {
+    const LONGEST: usize = 200;
+    if text.chars().count() <= LONGEST {
+        return text.to_string();
+    }
+    text.chars().take(LONGEST - 1).chain(['…']).collect()
 }
 
 /// Settings ▸ Notifications and activity as OST honours them: the synced
@@ -8336,8 +9654,7 @@ const TYPING_MAX_MEMBERS: usize = 20;
 pub(crate) fn typing_goes_to(chat_id: &str, members: usize) -> bool {
     !(chat_id.is_empty()
         || chat_id.contains(";messageid=")
-        || chat_id.ends_with("@thread.tacv2")
-        || chat_id.ends_with("@thread.skype")
+        || api::is_channel_thread(chat_id)
         || chat_id.contains("preview-")
         || chat_id == "newchat"
         || members <= 1
@@ -8677,7 +9994,8 @@ fn forget_kept_listings() {
     share_info_kept().lock().unwrap().clear();
 }
 
-/// [`forget_kept_listings`], and the ones on disk too (sign-out).
+/// [`forget_kept_listings`], and the ones on disk too (sign-out, or
+/// another account here).
 fn forget_kept_listings_everywhere() {
     forget_kept_listings();
     if let Some(d) = listings_disk() {
@@ -8714,10 +10032,20 @@ fn is_from_disk(age: std::time::Duration) -> bool {
 /// once, as Teams does, and revalidates them.
 fn listings_disk() -> Option<&'static api::drive_speed::DiskKept> {
     static DISK: OnceLock<Option<api::drive_speed::DiskKept>> = OnceLock::new();
-    DISK.get_or_init(|| {
-        api::disk_cache::base().map(|b| api::drive_speed::DiskKept::new(b.join("listings"), 80))
-    })
-    .as_ref()
+    DISK.get_or_init(|| listings_dir().map(|d| api::drive_speed::DiskKept::new(d, 80)))
+        .as_ref()
+}
+
+#[cfg(not(test))]
+fn listings_dir() -> Option<std::path::PathBuf> {
+    api::disk_cache::base().map(|b| b.join("listings"))
+}
+
+/// Tests' own (their process's), never the person's.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn listings_dir() -> Option<std::path::PathBuf> {
+    Some(std::env::temp_dir().join(format!("ost-test-listings-{}", std::process::id())))
 }
 
 /// A kept listing and its age: the one in memory, else the one kept on
@@ -8946,6 +10274,16 @@ fn profile_card_shown(card: &str) -> Option<String> {
 /// go on in (Teams' chatsWithUsers searches its whole local store).
 static UNNAMED_GROUP_CHATS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// The chat list's chats for [`UNNAMED_GROUP_CHATS`], one made in Skype too
+/// (TASK-1352).
+fn unnamed_group_chats(chats: &[api::ChatInfo]) -> Vec<String> {
+    chats
+        .iter()
+        .filter(|c| c.is_group && !c.named && api::is_group_chat_id(&c.id))
+        .map(|c| c.id.clone())
+        .collect()
+}
+
 /// A meeting chat's row once Teams' answer to what you did in it has been
 /// written (api::meeting_wake, TASK-0894): unmuted (its alerts say
 /// something now, so your settings no longer mute it), and listed again
@@ -8967,7 +10305,40 @@ fn apply_woken(rows: &mut [serde_json::Value], w: &api::meeting_wake::Woken) -> 
     w.wake.any()
 }
 
-async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
+/// Whether the chat list has a row for this conversation. 48:… threads are
+/// system streams (call logs, notifications, mentions), not chats; Teams
+/// doesn't list them. A channel is listed under its team.
+fn has_chat_row(id: &str) -> bool {
+    !id.starts_with("48:") && !api::is_channel_thread(id)
+}
+
+/// Whether a chat is a group's or a meeting's, by its id alone: a group made
+/// in Skype too, never a team's channel, nor a one-on-one with a thread's id
+/// (a chat a Teams free user started) once the chat list has named it.
+fn is_group_thread(id: &str) -> bool {
+    (api::is_group_chat_id(id) || id.starts_with("19:meeting_"))
+        && !api::known_one_on_one_thread(id)
+}
+
+/// What [`load_overview`] read.
+struct Overview {
+    /// Your name.
+    name: String,
+    chats: Vec<serde_json::Value>,
+    /// How many times pushes had been lost when the list's read began (None:
+    /// the list wasn't read). Noted ([`note_list_read`]) once its rows are the
+    /// window's: until then an open goes by the rows before it (TASK-1376).
+    losses: Option<u64>,
+}
+
+async fn load_overview() -> anyhow::Result<Overview> {
+    load_overview_as(false).await
+}
+
+/// `after_loss`: the read more after a report of lost pushes (`loss_read`):
+/// your favorites as last read, so it asks nothing of the settings, which the
+/// service gives an account only so many times.
+async fn load_overview_as(after_loss: bool) -> anyhow::Result<Overview> {
     let client = TeamsClient::new().await?;
     // (This account's kept ECS settings before the list is decided: its
     // meeting chats' RSVP mode reads them. Codex on #823.)
@@ -8979,14 +10350,12 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     let personal = client.identity().is_some_and(|i| i.is_personal());
     // (Read whole with no push lost meanwhile: the rows' newest messages
     // say which kept timelines are current, TASK-0917.)
-    let losses = losses_now();
+    let mut losses = Some(losses_now());
     let mut chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
-        Ok(c) => {
-            note_list_read(losses);
-            chat_logic::recover_cached_titles(c, client.self_mri()).await?
-        }
+        Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
+            losses = None;
             Vec::new()
         }
         Err(e) => return Err(e),
@@ -8999,28 +10368,26 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         }
     }
     if let Ok(mut g) = UNNAMED_GROUP_CHATS.lock() {
-        *g = chats
-            .iter()
-            .filter(|c| {
-                c.is_group
-                    && !c.named
-                    && c.id.ends_with("@thread.v2")
-                    && !c.id.starts_with("19:meeting_")
-            })
-            .map(|c| c.id.clone())
-            .collect();
+        *g = unnamed_group_chats(&chats);
     }
     // Channels' last activity (the new chat form's local channel search
-    // orders by it).
+    // orders by it; readers look up only listed channels in teams_json).
     if let Ok(mut m) = CHANNEL_ACTIVITY.lock() {
-        for c in chats.iter().filter(|c| c.id.ends_with("@thread.tacv2")) {
+        for c in chats
+            .iter()
+            .filter(|c| chat_logic::is_channel_activity_candidate(&c.id))
+        {
             m.insert(c.id.clone(), c.activity_ms);
         }
     }
-    let favorites = api::messages::favorites(&client).await.unwrap_or_else(|e| {
-        tracing::debug!("favorites unavailable: {}", short_error(&e));
-        Vec::new()
-    });
+    let favorites = if after_loss {
+        api::messages::favorites_known(&client)
+    } else {
+        api::messages::favorites(&client).await.unwrap_or_else(|e| {
+            tracing::debug!("favorites unavailable: {}", short_error(&e));
+            Vec::new()
+        })
+    };
     let fav_rank = |id: &str| favorites.iter().position(|f| f == id);
     // Your own chat (Teams' "notes" thread), listed as "<you> (You)".
     let notes = chats.iter().find(|c| c.id == "48:notes");
@@ -9041,12 +10408,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     })];
     let rest: Vec<_> = chats
         .iter()
-        // 48:… threads are system streams (call logs, notifications,
-        // mentions), not chats; Teams does not list them.
-        .filter(|c| !c.id.starts_with("48:"))
-        // Channels (…@thread.tacv2 / @thread.skype) are listed under their
-        // team, not with the chats.
-        .filter(|c| !c.id.ends_with("@thread.tacv2") && !c.id.ends_with("@thread.skype"))
+        .filter(|c| has_chat_row(&c.id))
         .map(|c| {
             let mut row = json!({
                 "id": c.id,
@@ -9130,7 +10492,11 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         })
         .collect();
     list.extend(rest);
-    Ok((me.display_name, list))
+    Ok(Overview {
+        name: me.display_name,
+        chats: list,
+        losses,
+    })
 }
 
 /// The newest message each chat was last marked read up to, so a reload
@@ -9405,10 +10771,16 @@ fn take_beyond_latest(ids: &[String]) -> HashSet<String> {
 mod beyond_latest_tests {
     use super::*;
 
+    /// Held by the tests of what the process keeps of its account and no
+    /// other lock guards: the chats read back after a message loss, the
+    /// answered chat requests, the calls' tags, the kept listings.
+    pub(super) static ACCOUNT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     // Codex on #486: a check takes the chats it covers from the set of
     // those read back after a message loss; the others wait for theirs.
     #[test]
     fn a_check_takes_only_the_read_back_chats_it_reads() {
+        let _turn = ACCOUNT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         unread_check_beyond_latest().lock().unwrap().extend([
             "19:beyond-a@thread.v2".to_string(),
             "19:beyond-b@thread.v2".to_string(),
@@ -9575,6 +10947,32 @@ fn emoticon_catalog() -> &'static std::sync::RwLock<Option<std::sync::Arc<api::e
     C.get_or_init(Default::default)
 }
 
+/// Fetches the catalogue, once at a time; emoticonsVersion changes when it
+/// is there, and every name and picture asked for before is asked again. A
+/// failed download is tried again with the next one asked for.
+fn load_emoticon_catalog(qt: cxx_qt::CxxQtThread<qobject::Backend>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static LOADING: AtomicBool = AtomicBool::new(false);
+    if LOADING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    runtime().spawn(async move {
+        match api::emoticons::load_catalog(&cache_base()).await {
+            Ok(c) => {
+                *emoticon_catalog().write().unwrap() = Some(std::sync::Arc::new(c));
+                let _ = qt.queue(|mut this| {
+                    let v = this.rust().emoticons_version + 1;
+                    this.as_mut().set_emoticons_version(v);
+                });
+            }
+            Err(e) => {
+                tracing::warn!("emoticons unavailable: {}", short_error(&e));
+                LOADING.store(false, Ordering::SeqCst);
+            }
+        }
+    });
+}
+
 /// Emoticon (and card, custom emoji) image URL → local file URL; a failed
 /// download is tried again later, not kept (`FetchMap`).
 fn emoticon_files() -> &'static api::disk_cache::FetchMap {
@@ -9595,6 +10993,9 @@ fn emoticon_landed(qt: &cxx_qt::CxxQtThread<qobject::Backend>) {
         QUEUED.store(false, std::sync::atomic::Ordering::Release);
         let v = this.rust().emoticons_version + 1;
         this.as_mut().set_emoticons_version(v);
+        // SAFETY: no arguments; this closure runs on the GUI thread, where
+        // rich text's documents live.
+        unsafe { crate::ost_rich_pictures_landed() };
     });
     if queued.is_err() {
         QUEUED.store(false, std::sync::atomic::Ordering::Release);
@@ -9625,16 +11026,31 @@ fn picture_source(url: &str) -> PictureSource {
     });
     match scheme.map(str::to_ascii_lowercase).as_deref() {
         Some("https") => PictureSource::Remote(t.to_string()),
-        Some("http" | "ftp" | "ws" | "wss") => PictureSource::Refused,
+        // (Qt has schemes of its own that connect: preconnect-https,
+        // unix+http and local+http.)
+        Some(s) if s.contains("http") || matches!(s, "ftp" | "ws" | "wss") => {
+            PictureSource::Refused
+        }
         _ if t.starts_with("//") || t.starts_with("\\\\") => PictureSource::Refused,
         _ => PictureSource::Local,
+    }
+}
+
+/// Whether `picture(url)` has failed: true for refused network schemes and
+/// remote fetches recorded as failed in `map`, false while in flight, ready,
+/// or local.
+fn picture_failed_in(map: &api::disk_cache::FetchMap, url: &str) -> bool {
+    match picture_source(url) {
+        PictureSource::Remote(u) => map.is_failed(&u),
+        PictureSource::Refused => true,
+        PictureSource::Local => false,
     }
 }
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod picture_source_tests {
-    use super::{PictureSource, picture_source};
+    use super::{PictureSource, picture_failed_in, picture_source};
 
     #[test]
     fn only_https_goes_to_the_checked_fetch() {
@@ -9652,6 +11068,10 @@ mod picture_source_tests {
             "HTTP://a.example/p",
             "//a.example/p.png",
             "ftp://a/p",
+            "preconnect-https://a.example",
+            "Preconnect-HTTP://a.example/p.png",
+            "unix+http://a/p.png",
+            "local+http://a/p.png",
         ] {
             assert_eq!(picture_source(u), PictureSource::Refused, "{u}");
         }
@@ -9667,6 +11087,29 @@ mod picture_source_tests {
             assert_eq!(picture_source(u), PictureSource::Local, "{u}");
         }
     }
+
+    #[test]
+    fn picture_failed_reports_refused_and_failed_fetches() {
+        let map = teams_cli::api::disk_cache::FetchMap::new();
+        let u = "https://a.example/shot.png";
+        assert!(!picture_failed_in(&map, u), "not started");
+        assert!(!picture_failed_in(&map, "../assets/logo.png"), "local");
+        assert!(picture_failed_in(&map, "http://a.example/shot.png"), "http");
+        assert!(
+            picture_failed_in(&map, "//a.example/shot.png"),
+            "schemeless"
+        );
+        let _ = map.begin(u);
+        assert!(!picture_failed_in(&map, u), "in flight");
+        map.failed(u);
+        assert!(picture_failed_in(&map, u), "failed");
+        assert!(
+            picture_failed_in(&map, "  https://a.example/shot.png  "),
+            "trimmed remote matches key"
+        );
+        map.done(u, "file:///tmp/ok.png".into());
+        assert!(!picture_failed_in(&map, u), "ready");
+    }
 }
 
 /// The state files each account keeps (`state_file` stems): a removed
@@ -9677,8 +11120,15 @@ const REQUESTS_STEM: &str = "chat-requests";
 /// The account (its MRI) whose queued sends, drafts and answered chat
 /// requests this profile keeps, recorded beside them (0.6.1).
 const ACCOUNT_STEM: &str = "account";
-/// Scheduled messages' cancels still on their way (TASK-1178).
+/// Scheduled messages' cancels still on their way, as earlier versions kept
+/// them (TASK-1178): in user-actions now, which takes this file over once
+/// (TASK-1204). Still one of the state files: a profile not started since
+/// the update has it.
 pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+/// The drafts sent or cleared here whose delete isn't answered (TASK-1381).
+const DRAFT_DELETES_STEM: &str = "draft-deletes";
+/// Your posts for several channels that didn't reach each of them (TASK-1335).
+const MISSED_CHANNELS_STEM: &str = "missed-channels";
 /// The sign-in's own account (its token's identity, lowercased as my_mri
 /// is), or None while none is known (TASK-1178). Not my_mri: that copy
 /// may lag behind an account change.
@@ -9707,12 +11157,17 @@ pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> 
     Ok(client)
 }
 
-const PROFILE_STATE_STEMS: [&str; 5] = [
+const PROFILE_STATE_STEMS: &[&str] = &[
     OUTBOX_STEM,
+    crate::event_forms_kept::STEM,
     DRAFTS_STEM,
+    HELD_STEM,
     REQUESTS_STEM,
+    USER_ACTIONS_STEM,
     ACCOUNT_STEM,
     CANCELS_STEM,
+    DRAFT_DELETES_STEM,
+    MISSED_CHANNELS_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
@@ -9776,6 +11231,16 @@ fn state_file(stem: &str) -> Option<std::path::PathBuf> {
     ))
 }
 
+/// A person's own actions still waiting out a hold (TASK-1179), and
+/// scheduled messages' cancels on their way (TASK-1204).
+pub(crate) const USER_ACTIONS_STEM: &str = "user-actions";
+
+/// The kept actions' file (TASK-1179), for the code outside this module
+/// that opens the store.
+pub(crate) fn user_actions_file() -> Option<std::path::PathBuf> {
+    state_file(USER_ACTIONS_STEM)
+}
+
 /// `dir` is OST's state folder (`private_fs::state_dir`).
 fn profile_state_path(
     dir: &std::path::Path,
@@ -9796,10 +11261,12 @@ fn outbox() -> &'static std::sync::Arc<api::outbox::Outbox> {
     OUTBOX.get_or_init(open_outbox)
 }
 
-/// This profile's outbox; a sent message's file that one of its drafts
-/// still names stays.
+/// This profile's outbox; a sent message's file that one of its drafts or
+/// held messages (TASK-1083) still names stays.
 fn open_outbox() -> std::sync::Arc<api::outbox::Outbox> {
-    api::outbox::Outbox::open_keeping(state_file(OUTBOX_STEM), |p| state_names(&[DRAFTS_STEM], p))
+    api::outbox::Outbox::open_keeping(state_file(OUTBOX_STEM), |p| {
+        state_names(&[DRAFTS_STEM, HELD_STEM], p)
+    })
 }
 
 /// Whether one of this profile's state files (`stems`) names the file `p`
@@ -10065,9 +11532,9 @@ fn apply_pushed_to_open(
     Some((changed, newest_ids(timeline)))
 }
 
-/// No Seen on any of these messages while your messaging policy turns read
-/// receipts off (TASK-1177): a timeline kept, in memory or on disk, from
-/// before the policy was known still has them.
+/// No Seen on any of these messages while your read receipts are off, by
+/// your messaging policy (TASK-1177) or your own switch (TASK-1263): a
+/// timeline kept, in memory or on disk, from before still has them.
 fn hide_seen_as_policy(timeline: &mut [api::messages::MessageView]) {
     if api::receipts_policy::hides_seen() {
         for m in timeline.iter_mut() {
@@ -10999,7 +12466,9 @@ fn launch_profile(profile: &str) {
 
 /// [`launch_profile`], opening a Teams link once signed in.
 fn launch_profile_with(profile: &str, link: Option<&str>) {
-    let Ok(exe) = std::env::current_exe() else {
+    // (The new OST once an update replaced this one, as a restart takes it:
+    // the running file's own name is gone then, TASK-1323.)
+    let Ok(exe) = std::env::current_exe().map(|e| installed_path(&e)) else {
         return;
     };
     let mut cmd = std::process::Command::new(exe);
@@ -11064,12 +12533,11 @@ fn delegation_change(cur: &serde_json::Value, v: &serde_json::Value) -> serde_js
                 .iter_mut()
                 .filter(|x| x["userMri"].as_str() == Some(mri))
             {
-                let body = cd::edit_body(
-                    &x["allowedActions"],
-                    v["action"].as_str().unwrap_or_default(),
-                    v["on"].as_bool().unwrap_or(false),
-                );
-                x["allowedActions"] = body["allowedActions"].clone();
+                let on = v["on"].as_bool().unwrap_or(false);
+                let action = v["action"].as_str().unwrap_or_default();
+                if let Some(body) = cd::edit_body(x, action, on) {
+                    x["allowedActions"] = body["allowedActions"].clone();
+                }
             }
         }
         "tone" => d["playWarningTone"] = json!(v["on"].as_bool().unwrap_or(false)),
@@ -11436,9 +12904,7 @@ pub fn machine_lock_changed(locked: bool) {
         if *this.call_camera_on() {
             this.as_mut().toggle_camera();
         }
-        if !*this.call_muted() {
-            this.as_mut().toggle_mute();
-        }
+        this.as_mut().mute_mic();
     });
 }
 
@@ -11516,6 +12982,14 @@ fn save_feedback_details(dir: &std::path::Path, text: &str) -> std::io::Result<(
 
 pub fn restart_requested() -> bool {
     RESTART.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// --restart-test (tools/ci/audio-start-test.sh): this run ends by
+/// restarting, as Save and restart does.
+#[cfg(feature = "test-harness")]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn request_restart_for_test() {
+    RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 /// The embedded pages' web profile storage name (Main.qml's
@@ -11618,10 +13092,11 @@ pub fn wipe_web_storage_if_signed_out() {
         return;
     };
     // A sign-out made elsewhere (`teams-cli logout`) leaves the kept
-    // timelines and the account's state files too: they go here, before
-    // anything can show or send them (a draft saved as the window closed
-    // after signing out goes too).
+    // timelines and listings and the account's state files too: they go
+    // here, before anything can show or send them (a draft saved as the
+    // window closed after signing out goes too).
     crate::timeline_cache::clear();
+    forget_kept_listings_everywhere();
     remove_profile_state_files();
     wipe_marked_web_storage(&marker, &web_storage_dirs());
 }
@@ -11691,6 +13166,22 @@ fn remove_account_files() {
     }
 }
 
+/// Another account's sign-in ended the account before's actions still
+/// waiting (TASK-1179): said at the next start, as the sign-out notices are
+/// (OST restarts in the same turn).
+fn keep_ended_actions_notice(ws: &[crate::user_actions::Waiting]) {
+    let Some(count) = crate::user_actions::ended(ws) else {
+        return;
+    };
+    let Some(state) = teams_cli::private_fs::state_dir() else {
+        return;
+    };
+    crate::account_files::keep_sign_out_notice(
+        &state,
+        crate::account_files::SignOutNotice::UnsavedActions { count },
+    );
+}
+
 /// The texts of what sign-outs did with edited documents since this was
 /// last called (each once), as toasts: (text, intent).
 pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
@@ -11711,8 +13202,83 @@ pub(crate) fn take_sign_out_notices() -> Vec<(String, &'static str)> {
                     .replace("%1", &kept.display().to_string()),
                 "error",
             ),
+            SignOutNotice::UnsavedActions { count } => {
+                (crate::user_actions::ended_line(count), "error")
+            }
         })
         .collect()
+}
+
+/// What an earlier run of the account signed in now left waiting
+/// (user_actions::run_left): a message's edit, delete, undelete and
+/// reactions are sent now, once their message was read (TASK-1204); the rest
+/// is said once at this start, with what was dropped (TASK-1179). An edit
+/// that isn't sent is back as its message's edit draft, and the note says
+/// so. On the Qt thread, once the account is settled (another account's
+/// state already gone); it runs at every refresh, so nothing left reads
+/// nothing more, and one worker goes at a time (a refresh meanwhile makes it
+/// look again at once). All stays on disk until it's sent or told, and the
+/// toast checks the account again.
+pub(crate) fn tell_left_actions() {
+    crate::user_actions::open(state_file(USER_ACTIONS_STEM));
+    if !crate::user_actions::any_left() {
+        return;
+    }
+    let Some(me) = crate::user_actions::me() else {
+        return;
+    };
+    let _ = crate::user_actions::SHOWN.set(kept_action_shown);
+    if !crate::user_actions::start(&me) {
+        return;
+    }
+    let account = me.clone();
+    let say = move |line: String| {
+        tracing::info!("an earlier run's waiting changes: told");
+        let me = me.clone();
+        if let Some(qt) = QT_THREAD.get() {
+            let _ = qt.queue(move |this| {
+                if signed_in_account().as_deref() != Some(me.as_str()) {
+                    return;
+                }
+                CHAT.with(|c| c.publish_failed_actions());
+                this.toast_for(&line, "error", FOLDER_TOAST_MS);
+            });
+        }
+    };
+    runtime().spawn(crate::user_actions::run_left(account, say));
+}
+
+/// A kept action changed a message of `chat`, or was dropped there: the
+/// chat follows where it shows.
+fn kept_action_shown(chat: &str) {
+    let chat = chat.to_string();
+    CHAT.queue(move |mut c| {
+        c.as_mut().refresh_lies();
+        c.reload_where(&chat);
+    });
+}
+
+/// `timeline` of `chat` with "Retrying..." on each message whose edit,
+/// delete or undelete an earlier run left and still waits (TASK-1204), as
+/// mark_retrying says it of this run's.
+pub(crate) fn with_kept_actions(
+    chat: &str,
+    mut timeline: Vec<api::messages::MessageView>,
+) -> Vec<api::messages::MessageView> {
+    let waiting = crate::user_actions::still_waiting(chat);
+    if waiting.is_empty() {
+        return timeline;
+    }
+    for m in timeline.iter_mut().filter(|m| m.send_state.is_empty()) {
+        if waiting.contains(&m.id) {
+            m.send_state = "retrying".into();
+            m.send_note = api::outbox::pending_tooltip(
+                api::outbox::SendState::Retrying,
+                Some("SERVICE_THROTTLED"),
+            );
+        }
+    }
+    timeline
 }
 
 /// [`take_sign_out_notices`] shown now, on the Qt thread, as one toast.
@@ -11767,7 +13333,9 @@ pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
         return None;
     };
     let profile = teams_cli::config::profile();
-    let own = [OUTBOX_STEM, DRAFTS_STEM].map(|s| profile_state_path(&state, s, profile.as_deref()));
+    // (A held message's recording is named in its held file: kept.)
+    let own = [OUTBOX_STEM, DRAFTS_STEM, HELD_STEM]
+        .map(|s| profile_state_path(&state, s, profile.as_deref()));
     let downloads = download_dir();
     let moved = crate::account_files::clean_up_at_start(
         &state,
@@ -11795,25 +13363,33 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
     }
 }
 
-/// Signing out of this profile's account (the first account's too, whose
-/// profile stays): the messages queued to send, the drafts and the
-/// answered chat requests go, in memory and on disk, so a later sign-in
-/// here neither shows nor sends them under another account.
-/// `upn`: the account's address, read before the sign-out cleared it.
-pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
-    // (Its org pinned to the app bar: its address is no longer an
-    // account here, TASK-0995.)
-    if let Some(upn) = upn
-        && let Err(e) = teams_cli::config::set_hub_pin(upn, false)
-    {
-        tracing::warn!("pinned org not removed: {e}");
-    }
-    outbox().clear();
+/// What this run holds of its account goes: at its sign-out, and when
+/// another account signs in or starts here. One list for both, so what one
+/// of them clears the other can't leave (TASK-0967). The listings, the
+/// timelines, the queued sends and the cancels go from the disk with it.
+/// (The drafts are each caller's: they live in the chat's object.)
+/// Its actions that were still waiting, to say so (TASK-1179).
+fn forget_what_is_held(outbox: &api::outbox::Outbox) -> Vec<crate::user_actions::Waiting> {
+    // The kept OneDrive and channel Files listings (TASK-0511).
+    forget_kept_listings_everywhere();
+    // The timelines (TASK-0493).
+    crate::timeline_cache::clear();
+    // The organization's backgrounds (TASK-0641).
+    crate::video_effects::forget_tenant();
+    outbox.clear();
     // (The edits that weren't saved, kept in memory, TASK-1012.)
     crate::edit_drafts::clear();
     // (Cancels of its scheduled messages still on their way: never sent
     // with another sign-in, TASK-1178.)
     crate::scheduled_cancels::clear();
+    // (Its own actions still waiting out a hold: forgotten, the file too,
+    // which has the cancels as well, and a worker on its way writes nothing
+    // again, TASK-1179.)
+    let ended = crate::user_actions::forget();
+    // (Its drafts still to be deleted: nor those, TASK-1381.)
+    crate::draft_deletes::clear();
+    // (Which channels its posts didn't reach, TASK-1335.)
+    api::cross_post::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -11823,6 +13399,26 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
         s.clear();
     }
     teams_cli::calling::outgoing::forget_call_tags();
+    ended
+}
+
+/// Signing out of this profile's account (the first account's too, whose
+/// profile stays): what this run holds of it ([`forget_what_is_held`]), the
+/// messages queued to send, the drafts and the answered chat requests among
+/// it, go in memory and on disk, so a later sign-in here neither shows nor
+/// sends them under another account.
+/// `upn`: the account's address, read before the sign-out cleared it.
+pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
+    // (Its org pinned to the app bar: its address is no longer an
+    // account here, TASK-0995.)
+    if let Some(upn) = upn
+        && let Err(e) = teams_cli::config::set_hub_pin(upn, false)
+    {
+        tracing::warn!("pinned org not removed: {e}");
+    }
+    // (Its actions still waiting go unsaid: the sign-out's dialog said its
+    // offline data goes, TASK-1179.)
+    forget_what_is_held(outbox());
     remove_profile_state_files();
 }
 
@@ -11909,20 +13505,21 @@ pub(crate) fn forget_another_accounts_state() {
         return;
     };
     let profile = teams_cli::config::profile();
+    // (What an earlier run left waiting is read before its file may go:
+    // the account before's is told at the next start, TASK-1179.)
+    crate::user_actions::open(state_file(USER_ACTIONS_STEM));
     if !forget_another_accounts_files_in(&dir, profile.as_deref(), &me, &outbox().senders()) {
         return;
     }
     tracing::info!("signed in as another account than the kept sends and drafts are: they went");
-    outbox().clear();
-    crate::scheduled_cancels::clear();
-    if let Ok(mut m) = answered_requests().lock() {
-        m.clear();
-    }
+    let ended = forget_what_is_held(outbox());
+    // (Its actions still waiting: said once at the next start, a count
+    // only, never whose, nor their chats or words, TASK-1179.)
+    keep_ended_actions_notice(&ended);
     api::emoticons::forget_fun_media(&cache_base());
     remove_account_files();
     crate::launcher_badge::clear_own_up_next();
     remove_fetchable_account_content();
-    crate::timeline_cache::clear();
     roam_slots().lock().unwrap().clear();
     CHAT.with(|c| c.forget_kept_drafts());
 }
@@ -11985,7 +13582,7 @@ fn regional_in_effect() -> &'static (String, api::regional::Formats) {
 /// ~/.cache/ost/i18n/<locale>.json. Until it has them (offline, say) OST
 /// shows its English, as Teams does without its strings, left to right.
 /// The start's chat list load, begun before the window is made.
-type OverviewLoad = tokio::task::JoinHandle<anyhow::Result<(String, Vec<serde_json::Value>)>>;
+type OverviewLoad = tokio::task::JoinHandle<anyhow::Result<Overview>>;
 static OVERVIEW_PREFETCH: std::sync::Mutex<Option<OverviewLoad>> = std::sync::Mutex::new(None);
 
 /// Start reading the chat list (the overview: you, your chats and their
@@ -12064,6 +13661,10 @@ pub fn prefetch_overview() {
     if !teams_cli::auth::has_credentials() || account_policy_refusal().is_some() {
         return;
     }
+    // (Another account's kept state goes before the load reads any of it:
+    // its answered chat requests were listed as this one's, TASK-0967. The
+    // window's start asks again, for a start without this load.)
+    forget_another_accounts_state();
     let load = runtime().spawn(load_overview());
     *OVERVIEW_PREFETCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(load);
 }
@@ -12239,7 +13840,7 @@ fn build_app_language_catalogue(
         Ok(c) => c,
         Err(e) => {
             tracing::warn!(
-                "app language {locale}: Teams' strings unavailable ({}); showing English",
+                "app language {locale}: no new catalogue, Teams' strings are unavailable ({})",
                 short_error(&e)
             );
             return None;
@@ -12522,7 +14123,7 @@ fn with_lies(
     let lies = outbox().for_conversation(chat_id);
     let arrived = api::outbox::merge_lies(&mut timeline, &lies);
     outbox().arrived(&arrived);
-    with_deleted_drafts(chat_id, timeline)
+    with_kept_actions(chat_id, with_deleted_drafts(chat_id, timeline))
 }
 
 /// A window's conversation: "win:<channel>" is a whole channel's window (its
@@ -12561,11 +14162,12 @@ struct NextPost {
 
 impl NextPost {
     /// The post composer's fields as the box gives them (postFields), for
-    /// a post that comes back to its box; None for a Threads-layout
-    /// channel's message, which has no post composer (TASK-1024).
+    /// a post that comes back to its box (TASK-1024). A Threads-layout
+    /// channel's message has no post composer: its subject, None without.
     pub(crate) fn to_json(&self) -> Option<serde_json::Value> {
         if self.threads {
-            return None;
+            return (!self.subject.trim().is_empty())
+                .then(|| serde_json::json!({ "threads": true, "subject": self.subject }));
         }
         Some(serde_json::json!({
             "subject": self.subject,
@@ -12624,7 +14226,7 @@ const THREAD_OLDER_PAGES: usize = 4;
 /// tombstones: a posts channel does (TASK-0410); a threads channel is
 /// shown as a chat, which keeps only yours deleted here, and so is a chat.
 fn channel_keeps_tombstones(channel: &str, threads: bool) -> bool {
-    !threads && (channel.ends_with("@thread.tacv2") || channel.ends_with("@thread.skype"))
+    !threads && api::is_channel_thread(channel)
 }
 
 fn is_post_thread(key: &str) -> bool {
@@ -12656,7 +14258,8 @@ fn with_thread_lies(
     let lies = outbox().for_conversation(window_conversation(thread));
     let arrived = api::outbox::merge_lies(&mut timeline, &lies);
     outbox().arrived(&arrived);
-    with_deleted_drafts(window_conversation(thread), timeline)
+    let timeline = with_deleted_drafts(window_conversation(thread), timeline);
+    with_kept_actions(window_channel(thread), timeline)
 }
 
 /// A channel post and its replies ("<channel>;messageid=<post>", the reply
@@ -12831,6 +14434,9 @@ mod kept_timelines_tests {
 
     #[test]
     fn loading_past_the_cap_drops_the_oldest_chats_pages() {
+        // (Its chats push others' out of the kept timelines: the opens' tests
+        // wait.)
+        let _opens = super::KEPT_OPEN_TURN.blocking_lock();
         let key = |i: usize| format!("19:kept-test-{i}@thread.v2");
         let view = |id: &str| api::messages::MessageView {
             id: id.into(),
@@ -12951,6 +14557,12 @@ fn keep_timeline(key: &str) {
     }
 }
 
+#[path = "backend_open_kept.rs"]
+mod open_kept;
+
+#[path = "backend_loss_read.rs"]
+mod loss_read;
+
 /// What a chat's open read besides its page, kept for a page-only read
 /// (TASK-0849): its facts, Seen rule (moved by pushed read receipts),
 /// rcmetadata and pins.
@@ -13012,6 +14624,11 @@ struct KeptOpen {
     /// in-run reopens (Codex on #824).
     #[serde(default)]
     newest: Option<u64>,
+    /// The thread itself as read with `thread`'s stamp (its members' ids
+    /// and its properties: its meeting, tabs, layout and pins), for the
+    /// open's other readers (TASK-0935).
+    #[serde(default)]
+    view: Option<serde_json::Value>,
 }
 
 /// How long a copy kept on disk opens with what changed since (TASK-0917).
@@ -13023,6 +14640,18 @@ const KEPT_OPEN_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 6
 pub(crate) struct RowNow {
     pub(crate) last: Option<String>,
     pub(crate) thread: Option<String>,
+    /// How many times pushes had been lost when the list this row is of was
+    /// read ([`list_read_at`]).
+    pub(crate) read_at: Option<u64>,
+}
+
+impl RowNow {
+    /// Whether the row is as the service has it: no push was lost since its
+    /// list was read. (A newer list that has come since the row was taken says
+    /// nothing for this one: TASK-1376.)
+    fn is_current(&self) -> bool {
+        self.read_at == Some(losses_now())
+    }
 }
 
 /// Pushes the open's kept copy can't follow (TASK-0917): which chats a push
@@ -13062,6 +14691,8 @@ pub(crate) fn note_chats_pushed(ids: &[String]) {
     let seq = f.seq;
     for id in ids {
         f.pushed.insert(id.clone(), seq);
+        // (Its thread too: a rename, a member, a pin.)
+        api::thread_read::read_afresh_everywhere(id.split(';').next().unwrap_or(id));
     }
 }
 
@@ -13069,15 +14700,22 @@ pub(crate) fn note_chats_pushed(ids: &[String]) {
 /// no kept copy is current until the chat list is read again.
 pub(crate) fn note_pushes_lost() {
     open_freshness().lock().unwrap().losses += 1;
+    api::thread_read::pushes_lost();
 }
 
-/// The chat list was read in full; `losses_before` is what
-/// [`losses_now`] said when its read began.
+/// The chat list was read in full and its rows are the window's now;
+/// `losses_before` is what [`losses_now`] said when its read began. (Rows of
+/// an older read that come after a newer one's take its word back.)
 pub(crate) fn note_list_read(losses_before: u64) {
     let mut f = open_freshness().lock().unwrap();
-    if f.losses == losses_before {
-        f.list_read_at_losses = Some(losses_before);
-    }
+    f.list_read_at_losses = Some(losses_before);
+    api::thread_read::list_read_again();
+}
+
+/// How many times pushes had been lost when the read of the chat list's rows
+/// now shown began; None: none shown in this run yet.
+pub(crate) fn list_read_at() -> Option<u64> {
+    open_freshness().lock().unwrap().list_read_at_losses
 }
 
 pub(crate) fn losses_now() -> u64 {
@@ -13100,8 +14738,14 @@ pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Opt
     // nothing behind in it. The live check of 2026-12-21.)
     // (Nor a write of ours to the chat since: an edit's or a delete's
     // reload reads it; Codex on #824.)
-    let row = match row_last.filter(|r| !r.is_empty()) {
-        Some(r) => newest == Some(r) || f.row_at_load.get(chat_id).is_some_and(|l| l == r),
+    // (A listed row may name no message: a meeting chat with only calls in
+    // it has an empty lastMessage, as in Teams' own store, 2026-12-24. It
+    // agrees while it named none at the load too; a chat with no row reads
+    // in full.)
+    let at_load = f.row_at_load.get(chat_id);
+    let row = match row_last {
+        Some("") => at_load.is_some_and(|l| l.is_empty()),
+        Some(r) => newest == Some(r) || at_load.is_some_and(|l| l == r),
         None => false,
     };
     let loaded = f.loaded_at_losses.get(chat_id).copied();
@@ -13147,6 +14791,11 @@ fn pushed_since_load(chat_id: &str) -> bool {
         .contains_key(chat_id)
 }
 
+/// The open tests' turn: they share the timelines' test folder and the
+/// opens' freshness (TASK-0917).
+#[cfg(test)]
+pub(crate) static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A new start, for tests: what this run noted of `chat_id`'s loads and
 /// pushes goes.
 #[cfg(test)]
@@ -13156,6 +14805,9 @@ pub(crate) fn forget_run_loads(chat_id: &str) {
     f.loaded_at_losses.remove(chat_id);
     f.pushed.remove(chat_id);
     f.row_at_load.remove(chat_id);
+    drop(f);
+    api::thread_read::forget_for_tests(chat_id);
+    open_kept::forget_for_tests(chat_id);
 }
 
 /// Whether `chat_id` was loaded in this run (not only shown from the copy
@@ -13186,10 +14838,34 @@ fn note_loaded(chat_id: &str, seq: u64, losses: u64, writes: u64, row_last: Opti
     }
     f.loaded_at_losses
         .insert(chat_id.to_string(), (losses, writes));
-    match row_last.filter(|r| !r.is_empty()) {
+    // (An empty one too: the row named no message then.)
+    match row_last {
         Some(r) => f.row_at_load.insert(chat_id.to_string(), r.to_string()),
         None => f.row_at_load.remove(chat_id),
     };
+}
+
+/// Where the pushes, their losses and our writes to `chat_id` are now, for
+/// a load of it that begins.
+fn load_mark(chat_id: &str) -> messages_loads::Mark {
+    messages_loads::Mark {
+        seq: push_seq(),
+        losses: losses_now(),
+        writes: api::messages::writes_to(chat_id),
+    }
+}
+
+/// Whether a load of `chat_id` begun at `mark` may miss something: a push
+/// named the chat since, one was lost, or we wrote to it.
+fn missed_since(chat_id: &str, mark: messages_loads::Mark) -> bool {
+    let now = load_mark(chat_id);
+    let pushed = open_freshness()
+        .lock()
+        .unwrap()
+        .pushed
+        .get(chat_id)
+        .copied();
+    pushed.is_some_and(|s| s > mark.seq) || now.losses != mark.losses || now.writes != mark.writes
 }
 
 fn push_seq() -> u64 {
@@ -13240,6 +14916,7 @@ fn kept_open(
         at: 0,
         from: x.from,
         newest: seen,
+        view: None,
     };
     Some((timeline, open))
 }
@@ -13281,13 +14958,16 @@ fn kept_older_link(kept: usize, older: Option<String>) -> Option<String> {
 /// since its syncState merged into it, its read horizons and saved marks
 /// read, its pins and members kept while its thread's version in the list
 /// is the one kept with them, else read. None (read in full) when the delta
-/// can't be read or may hold more than it says (TASK-0917).
+/// can't be read or may hold more than it says (TASK-0917). What the first
+/// picture doesn't need, the conversation and the saved marks, waits until it
+/// is on screen when `later` lets it (TASK-1099: `open_kept::after_load`).
 async fn delta_open(
     client: &TeamsClient,
     chat_id: &str,
     mut timeline: Vec<api::messages::MessageView>,
     k: KeptOpen,
-    row_thread: Option<&str>,
+    thread_same: bool,
+    later: bool,
 ) -> Option<(OpenReads, bool)> {
     use crate::open_timing::timed;
     let sync = k.sync.clone()?;
@@ -13295,12 +14975,7 @@ async fn delta_open(
     // while it is current, as when they were read. Else they're read with
     // the delta, at once, so the read shares the open's own thread read,
     // its members'; the 2026-12-21 live check read it twice.)
-    // (Nor while a push named the chat since the start: a pin or a member
-    // change may be on its way to the list; Codex on #824.)
-    let thread_same = list_is_current()
-        && !pushed_since_load(chat_id)
-        && !k.thread.is_empty()
-        && row_thread.is_some_and(|t| t == k.thread);
+    // (`thread_same`: open_kept::thread_stands.)
     let horizon = async {
         let members = thread_same.then(|| (k.members.clone(), k.thread.as_str()));
         timed(
@@ -13324,21 +14999,42 @@ async fn delta_open(
     };
     // (The conversation too, for a history removed meanwhile, which no
     // message says: read at once with the open's own conversation read, it
-    // is one read; Codex on #824.)
+    // is one read; Codex on #824. Later, the kept facts and marks stand for
+    // the first picture; where you had read to is the chat list's.)
+    let state = async {
+        if later {
+            let facts = api::messages::ConversationFacts {
+                cleared_ms: k.cleared,
+                modality: k.modality.clone(),
+            };
+            Ok((facts, None))
+        } else {
+            timed(
+                "req: conversation",
+                retry_throttled(|| api::messages::conversation_state(client, chat_id)),
+            )
+            .await
+        }
+    };
+    let rc = async {
+        if later {
+            Ok(k.rc.clone())
+        } else {
+            timed(
+                "req: rc metadata",
+                retry_throttled(|| api::msgactions::rc_metadata(client, chat_id)),
+            )
+            .await
+        }
+    };
     let (delta, state, horizon, rc, pinned) = tokio::join!(
         timed(
             "req: messages delta",
             retry_throttled(|| api::messages::read_messages_delta(client, chat_id, &sync)),
         ),
-        timed(
-            "req: conversation",
-            retry_throttled(|| api::messages::conversation_state(client, chat_id))
-        ),
+        state,
         horizon,
-        timed(
-            "req: rc metadata",
-            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
-        ),
+        rc,
         pinned,
     );
     let delta = match delta {
@@ -13414,12 +15110,21 @@ pub(super) fn forget_open_extras(chat_id: &str) {
 /// pages, open's extras, pushes waiting for a page and its file, or a warm
 /// open (or one after a restart whose conversation read fails) would show
 /// the removed messages again. (A chat has no posts kept under keys of
-/// their own: those are a channel's.)
-pub(super) fn forget_removed_history(chat_id: &str) {
+/// their own: those are a channel's.) `at_ms`: what the removal took is up
+/// to then; a message pushed since stays until a page has it (TASK-1179).
+pub(super) fn forget_removed_history(chat_id: &str, at_ms: i64) {
     server_timelines().lock().unwrap().remove(chat_id);
     older_pages().lock().unwrap().remove(chat_id);
     open_extras().lock().unwrap().remove(chat_id);
-    pushed_messages().lock().unwrap().remove(chat_id);
+    let removed_to = u64::try_from(at_ms).ok();
+    let mut pushed = pushed_messages().lock().unwrap();
+    if let Some(p) = pushed.get_mut(chat_id) {
+        p.retain(|(_, m)| after_cleared(&m.id, removed_to));
+        if p.is_empty() {
+            pushed.remove(chat_id);
+        }
+    }
+    drop(pushed);
     crate::timeline_cache::forget(chat_id);
 }
 
@@ -13520,6 +15225,10 @@ async fn load_messages(
     use futures::StreamExt;
     // (A load that began before a sign-out keeps nothing on disk after it.)
     let generation = crate::timeline_cache::generation();
+    // (The chat selected: its thread's readers take part in this open.)
+    let begun = (!page_only)
+        .then(|| open_kept::begin(&chat_id, &row))
+        .flatten();
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
@@ -13562,18 +15271,55 @@ async fn load_messages(
     // A chat's first open in this run, kept on disk by an earlier one with
     // its newest page's syncState: what changed since, merged into it
     // (TASK-0917).
-    let delta = match (&extras, from_kept) {
-        (None, false) => match kept_on_disk(&client, &chat_id) {
-            Some((timeline, k)) => {
-                delta_open(&client, &chat_id, timeline, k, row.thread.as_deref()).await
-            }
-            None => None,
-        },
+    let on_disk = match (&extras, from_kept) {
+        (None, false) => kept_on_disk(&client, &chat_id),
         _ => None,
     };
+    let thread_same = on_disk
+        .as_ref()
+        .is_some_and(|(_, k)| open_kept::thread_stands(&chat_id, &k.thread, &row));
+    if let Some((_, k)) = &on_disk
+        && thread_same
+        && let Some(view) = &k.view
+    {
+        api::thread_read::restore(&client, &chat_id, &k.thread, view.clone());
+        // (Named by a push just now: not as kept after all.)
+        if pushed_since_load(&chat_id) {
+            api::thread_read::read_afresh_everywhere(&chat_id);
+        }
+    }
+    if let Some(b) = &begun {
+        b.thread.ready();
+    }
+    let later =
+        begun.as_ref().is_some_and(|b| b.followed) && open_kept::conversation_waits(&chat_id, &row);
+    let delta = match on_disk {
+        Some((timeline, k)) => delta_open(&client, &chat_id, timeline, k, thread_same, later).await,
+        None => None,
+    };
+    // (The late reads wait for `after_load`; a full read makes them
+    // needless.)
+    let later = later && delta.is_some();
     let (page, state, horizon, rc, pinned) = match (extras, kept) {
         (None, Some((timeline, k))) => {
             tracing::info!(chat = %chat_id, "opened from what was kept");
+            // (Its pins as the thread has them, kept or read once for the
+            // open: a pin moves the row's stamp also when no push told of
+            // it. Unread, or with no stamp to go by, the kept ones.)
+            let stamp = row
+                .thread
+                .as_deref()
+                .filter(|t| !t.is_empty() && begun.is_some());
+            let pinned = async {
+                let read = || api::msgactions::pinned_ids(&client, &chat_id);
+                if let Some(s) = stamp {
+                    match timed("req: pinned ids", retry_throttled(read)).await {
+                        Ok(pinned) => return (pinned, s.to_string()),
+                        Err(e) => tracing::debug!("pins unavailable: {}", short_error(&e)),
+                    }
+                }
+                (k.pinned.clone(), k.thread.clone())
+            };
             let horizon = timed(
                 "req: peer read horizon",
                 retry_throttled(|| {
@@ -13583,8 +15329,8 @@ async fn load_messages(
                         Some((k.members.clone(), k.thread.as_str())),
                     )
                 }),
-            )
-            .await;
+            );
+            let (horizon, (pinned, thread)) = tokio::join!(horizon, pinned);
             let rc = if k.rc_pushes == rc_asked {
                 Ok(k.rc.clone())
             } else {
@@ -13603,10 +15349,10 @@ async fn load_messages(
                         // (none if it was taken back meanwhile)
                         seen: (*seen).filter(|_| api::messages::seen_forgets(&chat_id) == forgets),
                         rc: rc.clone(),
-                        pinned: k.pinned.clone(),
+                        pinned: pinned.clone(),
                         rc_pushes: rc_asked,
                         sync: k.sync.clone(),
-                        thread: k.thread.clone(),
+                        thread,
                         from: k.from,
                     },
                 );
@@ -13628,7 +15374,7 @@ async fn load_messages(
                 )),
                 horizon,
                 rc,
-                Ok(k.pinned),
+                Ok(pinned),
             )
         }
         (extras, _) => match extras {
@@ -13674,6 +15420,7 @@ async fn load_messages(
                 if let (true, Ok(page), Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
                     (all, &reads.0, &reads.1, &reads.2, &reads.3, &reads.4)
                 {
+                    open_kept::opened_from_disk(&chat_id, later);
                     open_extras().lock().unwrap().insert(
                         chat_id.clone(),
                         OpenExtras {
@@ -13747,14 +15494,10 @@ async fn load_messages(
             cleared_history().lock().unwrap().remove(&chat_id);
         }
     }
-    let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
     let pinned = pinned.unwrap_or_default();
-    api::messages::apply_following(&mut timeline, &follow);
-    api::messages::apply_thread_horizons(&mut timeline, &horizons);
+    open_kept::apply_marks(&mut timeline, &rc.unwrap_or_default());
     for m in timeline.iter_mut() {
-        m.saved = saved.contains(&m.id);
         m.pinned = pinned.contains(&m.id);
-        m.reminder_due = reminders.get(&m.id).copied().unwrap_or(0);
     }
     mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
     // Teams' banner shows the newest pin, and In this chat's Pinned the
@@ -13878,32 +15621,7 @@ async fn load_messages(
     // (A full read keeps what an open needs with the timeline; one from the
     // kept copy or a page-only read keeps what the file has: TASK-0917.)
     let open = (!page_only && !from_kept)
-        .then(|| {
-            let x = open_extras().lock().unwrap().get(&chat_id).cloned()?;
-            let older = older_pages()
-                .lock()
-                .unwrap()
-                .get(&chat_id)
-                .and_then(|(_, o)| o.clone());
-            serde_json::to_value(KeptOpen {
-                cleared: x.cleared,
-                modality: x.modality,
-                rc: x.rc,
-                pinned: x.pinned,
-                older,
-                rc_pushes: rc_asked,
-                members: api::messages::kept_members(&chat_id).unwrap_or_default(),
-                sync: x.sync,
-                thread: x.thread,
-                from: x.from,
-                newest: newest_seen().lock().unwrap().get(&chat_id).copied(),
-                at: std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or_default(),
-            })
-            .ok()
-        })
+        .then(|| open_kept::open_to_keep(&client, &chat_id))
         .flatten();
     keep_on_disk(&client, generation, snapshot, &chat_id, &timeline, open);
     note_loaded(&chat_id, seq, losses_at, writes_at, row.last.as_deref());
@@ -14139,7 +15857,7 @@ async fn answer_lost(refused_as_taken: bool) -> bool {
                 return true;
             }
             if std::time::Instant::now() >= until {
-                slot.answering = None;
+                slot.answer_done();
                 return false;
             }
         }
@@ -14231,6 +15949,163 @@ async fn answer_reoffer_event(
     }
 }
 
+/// An incoming call: it rings, over the call we're in as call waiting.
+/// (`announced`: its invitation's [`delivered::call_key`].)
+async fn ring_incoming(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call: IncomingCall,
+    announced: Option<String>,
+) {
+    let mut slot = call_slot().lock().await;
+    // Already ringing, in a call or in a meeting (a placed call or a
+    // join): the call we're in keeps its window; the one ringing now
+    // rings with Teams' call waiting toast over it (TASK-0502), and
+    // Teams' activity feed reports it missed if nobody answers it
+    // (TASK-0481). An invitation announced before, delivered again
+    // after its call, rings nothing (TASK-1135).
+    let action = incoming_action(
+        &mut slot,
+        &call,
+        announced.as_deref(),
+        &mut delivered::seen(),
+        std::time::Instant::now(),
+    );
+    match action {
+        Incoming::Rings => {}
+        Incoming::Waits => {
+            // Teams rings it over the call (call waiting, TASK-0502).
+            tracing::info!("second incoming call while busy");
+            call_waiting::ring(qt, &mut slot, call);
+            return;
+        }
+        Incoming::Again => return,
+        Incoming::Busy => {
+            tracing::info!("second incoming call while busy: call waiting can't ring it");
+            return;
+        }
+        Incoming::Repeated => {
+            delivered::note_again("call");
+            return;
+        }
+    }
+    let peer = call.caller_name();
+    let peer_id = call.caller_id().unwrap_or_default();
+    let video = call.has_video();
+    let call_id = call.call_id();
+    let key = call.key().clone();
+    let toast = incoming_toast_json(&call);
+    slot.ringing = Some(call);
+    drop(slot);
+    tracing::info!(video, "incoming call");
+    // Teams Rooms: the invitation first goes to the room's auto-join
+    // check; it rings on the console only when that doesn't accept it.
+    let room = teams_cli::calling::room_mode::is_active();
+    if room {
+        runtime().spawn(calling::room_incoming(
+            qt.clone(),
+            call_id.clone(),
+            peer.clone(),
+            peer_id.clone(),
+            video,
+        ));
+    } else {
+        let _ = qt.queue(move |mut this| {
+            // (No earlier call's roster: TASK-1125.)
+            this.as_mut().start_call_roster();
+            calling::set_call_peer(QString::from(peer.as_str()));
+            calling::set_call_peer_id(QString::from(peer_id.as_str()));
+            calling::set_call_toast_json(QString::from(toast.as_str()));
+            calling::set_call_video_offered(video);
+            calling::set_call_meeting(false);
+            calling::set_call_scheduled(false);
+            calling::set_call_meet_now(false);
+            calling::set_call_adhoc_meeting(false);
+            calling::set_call_group(false);
+            calling::set_call_state(QString::from("ringing"));
+        });
+    }
+    // Teams web's calls only say they're video calls in the full
+    // invitation: fetch it while ringing (an Accept meanwhile waits).
+    if !video && !room {
+        let (qt, call_id) = (qt.clone(), call_id.clone());
+        runtime().spawn(async move {
+            let Ok(auth) = CallAuth::load(&key).await else {
+                return;
+            };
+            // Accept waits for the probe (its answer reuses the
+            // invitation), not the call slot.
+            let _probing = ringing_probe().lock().await;
+            let request = {
+                let slot = call_slot().lock().await;
+                let Some(call) = slot.ringing.as_ref().filter(|c| c.call_id() == call_id) else {
+                    return;
+                };
+                auth.probe_video_request(call)
+            };
+            let probed = match request {
+                Some(request) => Some(request.await),
+                None => None,
+            };
+            let mut slot = call_slot().lock().await;
+            let Some(call) = slot.ringing.as_mut().filter(|c| c.call_id() == call_id) else {
+                return;
+            };
+            if let Some(probed) = probed {
+                call.probed(probed);
+            }
+            let video = call.has_video();
+            // The full invitation may add to the toast (a phone call's
+            // spam verdict, the call's topic).
+            let toast = incoming_toast_json(call);
+            drop(slot);
+            tracing::info!(video, "incoming call probed");
+            let _ = qt.queue(move |_| calling::set_call_toast_json(QString::from(toast.as_str())));
+            if video {
+                let _ = qt.queue(move |_| calling::set_call_video_offered(true));
+            }
+        });
+    }
+    // Stop ringing if nobody answers.
+    let qt = qt.clone();
+    runtime().spawn(async move {
+        tokio::time::sleep(RING_TIMEOUT).await;
+        let mut slot = call_slot().lock().await;
+        if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
+            slot.ringing = None;
+            drop(slot);
+            // (Fully announced and missed: its invitation delivered
+            // again stays remembered, TASK-1135.)
+            tracing::info!("call missed");
+            teams_cli::calling::hid_telephony::push_notification(
+                teams_cli::calling::hid_telephony::AspEvent::MissedCall,
+            );
+            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+        }
+    });
+}
+
+/// A replacement that was about to be answered by itself as the window's
+/// call was hung up (`key`: [`call_waiting::waiting_key`]): it rings.
+async fn ring_unanswered(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    key: (Option<String>, Option<String>),
+    announced: Option<String>,
+) {
+    call_replacement::Leaving::over().await;
+    let mut slot = call_slot().lock().await;
+    let Some(call) = call_replacement::take_unanswered(&mut slot, &key) else {
+        return;
+    };
+    // The hang-up found no call to leave (it was replaced): one held behind
+    // it comes back here, as after Leave.
+    if slot.active.is_none() && slot.outgoing.is_none() {
+        call_waiting::restore(&qt, &mut slot);
+    }
+    drop(slot);
+    tracing::info!("hung up before a transferred call was answered: it rings");
+    ring_incoming(&qt, call, announced).await;
+}
+
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
     *CALL_QT.lock().unwrap_or_else(|e| e.into_inner()) = Some(qt.clone());
     // A call started or ended on one of the account's devices (Teams'
@@ -14253,6 +16128,47 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if event_of_another_run(call_tag.as_deref()) {
         tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
         return;
+    }
+    // What the meeting of a call that rings or is being answered asks
+    // before anyone joins, or says of its names. Before all the
+    // handlers below, which each end at their own call's or their own kind
+    // of news, and whether it comes late or not: once asked, it's asked.
+    if ringing_meeting_asks(
+        &*call_slot().lock().await,
+        call_tag.as_deref(),
+        json,
+        user_mri_any_thread,
+    ) {
+        tracing::info!("the ringing meeting asks before anyone joins");
+    }
+    // An older update of a call's conversation that comes after a newer
+    // one: left out whole, as Teams does (TASK-1286), but for what it says of
+    // the recording's consent (TASK-1200). Under one lock: else its call
+    // could leave the slot in between and that would be lost.
+    if json.contains("conversation/conversationUpdate") {
+        let mut slot = call_slot().lock().await;
+        if tagged_call_logic::is_late_update(&mut slot, call_tag.as_deref(), json) {
+            let tag = call_tag.as_deref();
+            if let Some(state) = tagged_call_logic::late_consent(&mut slot, tag, json) {
+                tracing::info!(?state, "a late update changed the recording consent");
+                let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
+            }
+            return;
+        }
+    }
+    // The recording consent of a call that isn't the one shown: its own,
+    // before the handlers below, which each end at that call's other news.
+    if names_consent(json)
+        && let Some(tag) = call_tag.as_deref()
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
+        && consent_elsewhere(&mut *call_slot().lock().await, tag, &v)
+    {
+        tracing::info!("recording consent changed on a call not shown");
+        let slot = call_slot().lock().await;
+        let consult = slot.consult_tag.as_deref();
+        if consult.is_some_and(|t| t.eq_ignore_ascii_case(tag)) && consult_blocks(&slot) {
+            show_consult_muted(qt, &slot);
+        }
     }
     // Each call's roster pushes, counted whoever they're for (the
     // preheat's too): whether that call's pushes reach us (TASK-0876).
@@ -14285,10 +16201,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // An event for a call we moved out of (a meeting left for a breakout
     // room, or the room left for the meeting) is that call's, not ours.
-    if call_slot()
-        .lock()
-        .await
-        .is_left_call_event(call_tag.as_deref())
+    // (But for a transferred call that would replace it: that one rings.)
+    let replacement = teams_cli::calling::incoming::replacement_invitation(json);
+    if replacement.is_none()
+        && call_replacement::is_left_event(&*call_slot().lock().await, call_tag.as_deref(), json)
     {
         tracing::debug!(event = %json.chars().take(300).collect::<String>(), "event of a call we moved out of");
         return;
@@ -14297,32 +16213,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // reads its events; it isn't a call of ours until Join now.
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
-            if json.contains("breakoutDetails")
-                && let Some(rooms) = teams_cli::calling::breakout::assigned_rooms(json)
-            {
-                tracing::info!(
-                    rooms = rooms.len(),
-                    open = rooms.iter().filter(|r| r.open).count(),
-                    "pre-join: breakout rooms (kept for Join now)"
-                );
-                p.breakout = Some(serde_json::to_string(&rooms).unwrap_or_default());
-            }
-            // A compliance recorder starting or stopping before Join now:
-            // kept with the call, shown when it is joined; while the call
-            // is still being placed, kept for it (Preheat::early).
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
-                match p.call.as_mut() {
-                    Some(call) => call.note_compliance(&v),
-                    None if json.contains("\"28:") => {
-                        if p.early.len() >= PREHEAT_EARLY_KEPT {
-                            p.early.remove(0);
-                        }
-                        p.early.push(v);
-                    }
-                    None => {}
-                }
-            }
+        if tagged_call_logic::preheat_event(&mut slot, &tag, json) {
             return;
         }
     }
@@ -14330,22 +16221,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // its updates (its meeting code, our assignments) and its end.
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if slot.kept_main.as_ref().is_some_and(|k| k.call_tag() == tag) {
-            if teams_cli::calling::incoming::is_call_end_event(json) {
-                tracing::info!("the main meeting's kept conversation ended");
-                slot.kept_main = None;
-            } else if let Some(k) = slot.kept_main.as_mut() {
-                k.note_event(json);
-                if json.contains("breakoutDetails")
-                    && let Some(rooms) = teams_cli::calling::breakout::assigned_rooms(json)
-                {
-                    tracing::info!(
-                        rooms = rooms.len(),
-                        open = rooms.iter().filter(|r| r.open).count(),
-                        "main meeting (kept): breakout rooms"
-                    );
-                }
-            }
+        if tagged_call_logic::kept_main_event(&mut slot, &tag, json) {
             return;
         }
     }
@@ -14354,24 +16230,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // leaves the room once the main meeting's call is connected).
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if let Some((pending, _, _)) = slot
-            .lobby_return
-            .as_mut()
-            .filter(|(c, _, _)| c.call_tag() == tag)
-        {
-            if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
-                // Not our call yet: what it sends is described once it is.
-                let _ = pending.retarget(links);
-            }
-            // A recorder starting or stopping while we wait: kept with the
-            // call and shown once it is let in, as the preheated call's
-            // (Codex).
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
-                pending.note_compliance(&v);
-            }
-            if teams_cli::calling::incoming::is_call_end_event(json) {
-                tracing::info!("the main meeting's lobby call ended; staying in the room");
-                slot.lobby_return = None;
+        if let Some(event) = tagged_call_logic::lobby_return_event(&mut slot, &tag, json) {
+            use tagged_call_logic::{LetIn, LobbyReturn};
+            if let LobbyReturn::Ended = event {
                 drop(slot);
                 let _ = qt.queue(|mut this| {
                     this.as_mut()
@@ -14379,16 +16240,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 });
                 return;
             }
-            if let Some(update) = teams_cli::calling::outgoing::lobby_admission(json) {
-                let Some((mut call, url, title)) = slot.lobby_return.take() else {
-                    return;
-                };
-                call.admit_from_lobby(&update);
-                let room = slot.outgoing.take();
-                if let Some(r) = room.as_ref() {
-                    slot.left_calls.push(r.call_id().to_string());
-                    slot.left_tags.push(r.call_tag().to_string());
-                }
+            if let LobbyReturn::LetIn(main) = event {
+                let LetIn {
+                    mut call,
+                    url,
+                    title,
+                    room,
+                } = *main;
                 drop(slot);
                 tracing::info!("let in from the main meeting's lobby; leaving the room");
                 if let Some(r) = room {
@@ -14408,6 +16266,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // the slot, in the same lock (TASK-1131).
                 let view = {
                     let mut slot = call_slot().lock().await;
+                    // Consent changes that came while it was in no slot.
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     as_window_shows(&call, false);
                     let view = JoinedView::of(&call);
                     window_shows_audio(call.audio_on());
@@ -14427,73 +16287,33 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // too) and its end; the room's window shows nothing else of it.
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if slot
-            .held_main
-            .as_ref()
-            .is_some_and(|(c, _, _)| c.call_tag() == tag)
-        {
-            if teams_cli::calling::incoming::is_call_end_event(json) {
-                tracing::info!("the held main meeting ended");
-                slot.held_main = None;
+        if tagged_call_logic::is_held_main(&slot, &tag) {
+            if tagged_call_logic::held_main_ended(&mut slot, json) {
                 drop(slot);
                 calling::held_main_compliance().clear();
                 let _ = qt.queue(|_| calling::set_call_held_meeting_json(QString::default()));
                 return;
             }
-            // Its compliance recorders' newest states, kept with it until
-            // the organizer returns (TASK-0642); those named only in
-            // reduced form, asked about then (Codex).
             let event = serde_json::from_str::<serde_json::Value>(json).ok();
-            if let (Some((c, _, _)), Some(event)) = (slot.held_main.as_mut(), event.as_ref()) {
-                c.note_reduced_bots(event);
-                // Its capability updates (Allow reactions, attendee
-                // restrictions, the lock...): kept with it, so the way back
-                // shows the meeting as it allows things now (TASK-0897).
-                if c.apply_capability(event) {
-                    tracing::info!("the held main meeting's capability changed");
-                }
+            if let Some(event) = event.as_ref() {
+                tagged_call_logic::note_held_main(&mut slot, event);
             }
-            let recorders = event
-                .as_ref()
-                .map(teams_cli::calling::compliance::compliance_recordings)
-                .unwrap_or_default();
-            if !recorders.is_empty() {
-                use teams_cli::calling::compliance;
-                let mut held = calling::held_main_compliance();
-                *held = compliance::window_json(&compliance::merged(
-                    &compliance::bots_from_window_json(&held),
-                    &recorders,
-                ));
+            tagged_call_logic::held_main_recorders(
+                &tag,
+                event.as_ref(),
+                calling::held_main_compliance,
+            );
+            let mine = tagged_call_logic::held_main_self(json, crate::backend::user_mri_any_thread);
+            if !mine.is_empty() {
+                let _ = qt.queue(move |mut this| {
+                    teams_cli::calling::roster::apply(
+                        &mut this.as_mut().rust_mut().held_self,
+                        mine,
+                    );
+                });
             }
-            // (A recorder leaving, or back after leaving, as the call
-            // shown's: Codex.)
-            let reduced = event
-                .as_ref()
-                .map(teams_cli::calling::compliance::reduced_bots)
-                .unwrap_or_default();
-            {
-                let mut held = calling::held_main_compliance();
-                if let Some(v) = held_compliance_rejoins(&tag, &recorders, &reduced, &held) {
-                    *held = v;
-                }
-            }
-            // Your own role changing while it's held (a demotion, a
-            // promotion): kept with it, so you come back as it has you now,
-            // and its masking with you (TASK-0904, Codex).
-            if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
-                let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());
-                if !mine.is_empty() {
-                    let _ = qt.queue(move |mut this| {
-                        teams_cli::calling::roster::apply(
-                            &mut this.as_mut().rust_mut().held_self,
-                            mine,
-                        );
-                    });
-                }
-            }
-            if let Some(rooms) = teams_cli::calling::breakout::all_rooms(json) {
+            if let Some(text) = tagged_call_logic::held_main_rooms(json) {
                 drop(slot);
-                let text = serde_json::to_string(&rooms).unwrap_or_default();
                 let _ = qt.queue(move |_| {
                     calling::set_call_breakout_all_json(QString::from(text.as_str()))
                 });
@@ -14593,6 +16413,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             rows,
             captions,
             mismatch,
+            peer,
         } = heard;
         if let Some(check) = mismatch {
             let at = teams_cli::clock::now_ms();
@@ -14613,7 +16434,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     this.as_mut().show_captions(captions);
                 }
                 if !rows.is_empty() {
-                    this.show_transcript(rows, false);
+                    this.show_live_transcript(rows, peer);
                 }
             });
         }
@@ -14839,10 +16660,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
         let mut slot = call_slot().lock().await;
-        if let Some(call) = slot.outgoing.as_mut()
-            && call.retarget(links)
-        {
-            let (camera, sharing) = (call.camera_on(), call.is_sharing());
+        if let Some((call, sent)) = call_handover_logic::leg_moved(&mut slot, links, json) {
+            let call_handover_logic::Sending { camera, sharing } = sent;
             tracing::info!(
                 camera,
                 sharing,
@@ -14854,44 +16673,34 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let request = call.describe_media_request(camera, sharing);
             let queue = call.queue().clone();
             let generation = call_generation();
-            // A camera or share turn after this (stopped, or another
-            // started) is newer than what this description was of: its
-            // failure leaves that alone.
-            let camera_turn = CAMERA_TURNS.load(Ordering::SeqCst);
-            let share_turn = SHARE_TURNS.load(Ordering::SeqCst);
+            let turns = call_handover_logic::Turns::now();
             drop(slot);
             if let Err(e) = request.await {
                 tracing::warn!("media descriptions (moved leg): {}", short_error(&e));
-                let camera = camera && CAMERA_TURNS.load(Ordering::SeqCst) == camera_turn;
-                let sharing = sharing && SHARE_TURNS.load(Ordering::SeqCst) == share_turn;
+                let sent = sent.unless_newer(turns, call_handover_logic::Turns::now());
                 if let Some(call) = outgoing_by_queue(&mut *call_slot().lock().await, &queue) {
-                    if camera {
+                    if sent.camera {
                         let _ = call.set_camera(false, None);
                     }
-                    if sharing {
+                    if sent.sharing {
                         call.stop_share();
                     }
                 }
                 let _ = qt.queue(move |mut this| {
                     // Shown only while that call is still the one shown,
                     // and no newer camera or share turn came.
-                    if call_generation() != generation {
-                        return;
-                    }
-                    let camera = camera && CAMERA_TURNS.load(Ordering::SeqCst) == camera_turn;
-                    let sharing = sharing && SHARE_TURNS.load(Ordering::SeqCst) == share_turn;
-                    if camera {
+                    let off = sent.shown_off(
+                        call_generation() == generation,
+                        turns,
+                        call_handover_logic::Turns::now(),
+                    );
+                    if off.camera {
                         this.as_mut().show_call_camera(false);
                     }
-                    if sharing {
+                    if off.sharing {
                         calling::set_call_sharing(false);
                     }
-                    let text = if sharing {
-                        tr("Couldn't share your content")
-                    } else {
-                        tr("Your camera failed")
-                    };
-                    if camera || sharing {
+                    if let Some(text) = off.failure_text() {
                         core_status(QString::from(text.as_str()));
                     }
                 });
@@ -14907,14 +16716,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // The meeting's own facts come with the admission (the
                 // lobby's join answer had none): an event's, and Q&A.
                 let event = event_json(&call.event(), "", "");
-                // Muted: told again now we're in (told in the lobby, the
-                // meeting may not show it once we're let in: TASK-1131).
-                // Changed by the lobby's switch: told as it is, unmuted too,
-                // else the others could keep the join's "muted" (Codex on
-                // #979).
-                let tell =
-                    calling_logic::admission_tell(call.is_muted(), calling::lobby_mic_changed())
-                        .map(|muted| call.publish_mute_request(muted));
+                // Our mute as it is, told now we're in: told in the lobby,
+                // the meeting may not show it once we're let in (TASK-1131,
+                // TASK-1320).
+                let tell = calling_logic::admission_tell(call.is_muted(), call.is_server_muted())
+                    .map(|muted| call.publish_mute_request(muted));
                 Some((
                     call.capability(),
                     call.can_send_video(),
@@ -15078,9 +16884,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // Teams mutes the computer's mic and speaker once the
                 // phone carries the meeting's audio.
                 if connected {
-                    if !calling::call_muted() {
-                        this.as_mut().toggle_mute();
-                    }
+                    this.as_mut().mute_mic();
                     this.as_mut().use_no_audio();
                 }
             });
@@ -15088,25 +16892,21 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         }
     }
     // The meeting's recording consent, or our answer to it.
-    if (json.contains("recordingConsentDetails")
-        || json.contains("meetingCapability")
-        || json.contains("onsentToRecording"))
+    if names_consent(json)
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
-        let changed = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
-            call.apply_recording_consent(&v)
-                .then(|| call.recording_consent())
-        });
-        if let Some(state) = changed {
+        let mut slot = call_slot().lock().await;
+        if let Some(state) = consent_event(&mut slot, call_tag.clone(), &v) {
             tracing::info!(?state, "recording consent changed");
+            // Queued while the slot is ours: the window hears consent
+            // changes in the order the call took them.
             let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
         }
+        drop(slot);
     }
     // The meeting locked or unlocked, or changed what attendees may do.
-    if json.contains("conversationUpdate")
-        || json.contains("meetingCapability")
-        || json.contains("layoutDetails")
-    {
+    // (Decided in conversation_update_logic.rs, TASK-0943.01.)
+    if conversation_update_logic::is_update(json) {
         tracing::debug!(event = %json.chars().take(3000).collect::<String>(), "conversation update");
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
             // Someone in a 1:1 call with us invited a third person: the
@@ -15114,16 +16914,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             // shows it as a group call.
             // A chat's call we joined names itself a group call (not a
             // Meet now meeting): its People pane invites as Teams' does.
-            if json.contains("conversation/conversationUpdate")
-                && teams_cli::calling::incoming::is_group_call(&v)
-            {
+            if conversation_update_logic::names_group_call(json, &v) {
                 let _ = qt.queue(|_| {
-                    if calling::call_meeting()
-                        && !calling::call_group()
-                        && !calling::call_scheduled()
-                        && !calling::call_adhoc_meeting()
-                        && !calling::call_test()
-                    {
+                    if conversation_update_logic::ShownAs::now().becomes_group_call() {
                         tracing::info!("the call is a group call");
                         calling::set_call_group(true);
                     }
@@ -15131,41 +16924,31 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
             if let Some(thread) = teams_cli::calling::incoming::escalated_to(&v) {
                 let _ = qt.queue(move |mut this| {
-                    if !calling::call_meeting() && calling::call_state().to_string() == "connected"
-                    {
+                    if conversation_update_logic::one_to_one_escalates(
+                        calling::call_meeting(),
+                        &calling::call_state().to_string(),
+                    ) {
                         tracing::info!("the 1:1 call became a group call");
                         this.as_mut().call_escalated(&thread, "");
                     }
                 });
             }
-            let changed = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_capability(&v).then(|| call.capability()));
+            let changed =
+                conversation_update_logic::capability_changed(&mut *call_slot().lock().await, &v);
             if let Some(cap) = changed {
                 tracing::info!(?cap, "meeting capability changed");
                 let _ = qt.queue(move |mut this| this.as_mut().show_capability(cap, true));
             }
             // The meeting turned attendees' mics on or off: it gives or
             // takes away the link that asks it to unmute us (TASK-1152).
-            let unmute = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_unmute_link(&v).then(|| call.can_ask_unmute()));
+            let unmute =
+                conversation_update_logic::placed_unmute_link(&mut *call_slot().lock().await, &v);
             if let Some(can_ask) = unmute {
                 tracing::info!(can_ask, "the meeting's unmute link changed");
             }
             // An answered call's, the same way (TASK-1149).
-            let answered = call_slot()
-                .lock()
-                .await
-                .active
-                .as_mut()
-                .and_then(|call| call.apply_unmute_link(&v).then(|| call.can_ask_unmute()));
+            let answered =
+                conversation_update_logic::answered_unmute_link(&mut *call_slot().lock().await, &v);
             if let Some(can_ask) = answered {
                 tracing::info!(can_ask, "the meeting's unmute link changed (answered call)");
             }
@@ -15173,57 +16956,26 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 refresh_cannot_unmute_self(qt).await;
             }
             // Interpreter turned on or off, or its language groups changed.
-            let interp = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
-                call.apply_interpretation(&v)
-                    .then(|| call.interpretation().clone())
-            });
+            let interp = conversation_update_logic::interpretation_changed(
+                &mut *call_slot().lock().await,
+                &v,
+            );
             if let Some(m) = interp {
                 tracing::info!(?m, "interpreter: the meeting's state");
                 interpreter_meeting_changed(qt, m).await;
             }
             // A town hall or webinar started or ended for attendees.
-            let event = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_event(&v).then(|| call.event()));
+            let event =
+                conversation_update_logic::event_changed(&mut *call_slot().lock().await, &v);
             if let Some(e) = event {
                 let text = event_json(&e, "", "");
                 let _ =
                     qt.queue(move |_| calling::set_call_event_json(QString::from(text.as_str())));
             }
             // The meeting's notes were made or claimed.
-            if let Some(d) = [
-                "/body/meetingDetails/collabDetails",
-                "/meetingDetails/collabDetails",
-                "/conversationUpdate/meetingDetails/collabDetails",
-            ]
-            .iter()
-            .find_map(|p| v.pointer(p))
+            if let Some(conversation_update_logic::CollabDetails { resources, leaders }) =
+                conversation_update_logic::collab_details(&v)
             {
-                let resources = d
-                    .get("resources")
-                    .and_then(|r| r.as_array())
-                    .map(|r| r.len())
-                    .unwrap_or(0);
-                // Who the call elected (ids and status only).
-                let leaders: Vec<String> = d
-                    .get("collabLeaders")
-                    .and_then(|l| l.as_array())
-                    .into_iter()
-                    .flatten()
-                    .map(|l| {
-                        format!(
-                            "{}:{}:{}",
-                            l["type"].as_str().unwrap_or(""),
-                            l.pointer("/participant/id")
-                                .and_then(|x| x.as_str())
-                                .unwrap_or(""),
-                            l["status"]
-                        )
-                    })
-                    .collect();
                 tracing::info!(
                     resources,
                     ?leaders,
@@ -15232,10 +16984,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 );
                 tracing::debug!(details = %teams_cli::calling::meeting_notes::debug_summary(&v), "meeting: notes states");
             }
-            let notes = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
-                call.apply_notes(&v)
-                    .then(|| call.notes().resource_uri.clone())
-            });
+            let notes =
+                conversation_update_logic::notes_changed(&mut *call_slot().lock().await, &v);
             if let Some(uri) = notes {
                 tracing::info!(shared = !uri.is_empty(), "meeting notes changed");
                 let _ = qt.queue(move |_| calling::set_call_notes_url(QString::from(uri.as_str())));
@@ -15244,19 +16994,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // auto-elected (status 0) you acknowledge it, also after
                 // you shared your link.
                 if NOTES_OPEN.load(Ordering::Relaxed) {
-                    let claim = call_slot().lock().await.outgoing.as_ref().and_then(|call| {
-                        let me = call.my_endpoint().0;
-                        let elected = call.notes().leaders.as_ref().is_some_and(|l| {
-                            l.iter()
-                                .any(|x| x.status == 0 && x.id.eq_ignore_ascii_case(&me))
-                        });
-                        elected.then(|| {
-                            call.publish_meeting_states_request(
-                                call.notes().claim(),
-                                "Meeting notes claim",
-                            )
-                        })
-                    });
+                    let claim = conversation_update_logic::notes_claim(&*call_slot().lock().await);
                     if let Some(claim) = claim {
                         match claim.await {
                             Ok(()) => {
@@ -15270,35 +17008,21 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 }
             }
             // The meeting's dial-in or PSTN capability changed.
-            let phone = {
-                let mut slot = call_slot().lock().await;
-                slot.outgoing.as_mut().and_then(|call| {
-                    call.apply_phone_audio(&v).then(|| {
-                        let p = call.phone_audio();
-                        tracing::info!(available = p.available, "phone audio changed");
-                        (p, call.dial_in().map(|d| d.to_json()))
-                    })
-                })
-            };
+            let phone =
+                conversation_update_logic::phone_changed(&mut *call_slot().lock().await, &v);
             if let Some((p, dial)) = phone {
                 let _ = qt.queue(move |_| {
-                    let mut j: serde_json::Value =
-                        serde_json::from_str(&calling::call_phone_json().to_string())
-                            .unwrap_or_else(|_| serde_json::json!({}));
-                    j["available"] = p.available.into();
-                    j["dialIn"] = p.dial_in.into();
-                    j["dialOut"] = p.dial_out.into();
-                    j["dial"] = dial.unwrap_or(serde_json::Value::Null);
-                    calling::set_call_phone_json(QString::from(j.to_string().as_str()));
+                    let text = conversation_update_logic::phone_shown(
+                        &calling::call_phone_json().to_string(),
+                        p,
+                        dial,
+                    );
+                    calling::set_call_phone_json(QString::from(text.as_str()));
                 });
             }
             // The meeting timer changed (someone's start, pause, …).
-            let timers = call_slot()
-                .lock()
-                .await
-                .outgoing
-                .as_mut()
-                .and_then(|call| call.apply_timer(&v).then(|| call.timers().clone()));
+            let timers =
+                conversation_update_logic::timers_changed(&mut *call_slot().lock().await, &v);
             if let Some(t) = timers {
                 tracing::info!(
                     state = t.adhoc.state(),
@@ -15307,8 +17031,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 );
                 let _ = qt.queue(move |mut this| {
                     // Teams' clock skew: measured from live updates.
-                    if let Some(stamp) = t.stamp_ms {
-                        this.as_mut().rust_mut().timer_skew_ms = teams_cli::clock::now_ms() - stamp;
+                    if let Some(skew) =
+                        conversation_update_logic::timer_skew(&t, teams_cli::clock::now_ms)
+                    {
+                        this.as_mut().rust_mut().timer_skew_ms = skew;
                     }
                     this.as_mut().show_timers(t, true);
                 });
@@ -15501,9 +17227,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 }
                 let id = p.hand.clone().filter(|h| h != "raised");
                 runtime().spawn(async move {
-                    if let Some(call) = call_slot().lock().await.outgoing.as_mut() {
-                        call.note_hand(id);
-                    }
+                    note_hand(&mut *call_slot().lock().await, id);
                 });
             }
             this.as_mut().apply_roster(delta);
@@ -15512,60 +17236,65 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // Someone we consulted with transferred their caller to us: the new
     // call replaces our call with them, answered at once (Teams'
-    // replacementRequested). The replaced call's end is not ours.
-    if let Some(call) = teams_cli::calling::incoming::replacement_invitation(json) {
-        tracing::info!("call replaced by a transferred call");
+    // replacementRequested), if that call is the one shown; else it rings
+    // (call_replacement_logic.rs). The replaced call's end is not ours.
+    if let Some(call) = replacement {
+        use call_replacement::{Leaving, Replacement};
         let mut slot = call_slot().lock().await;
-        let old = slot.active.as_ref().map(|c| (c.peer_id(), c.call_id()));
-        if let Some((peer, id)) = old {
-            slot.replaced_peer = peer;
-            slot.left_calls.extend(id);
-        }
-        // The new call is answered (untagged): its end is ours, whatever
-        // an earlier transfer or park left behind.
-        slot.superseded_untagged = false;
+        // (In this order: Leave notes itself before it ends the window's
+        // call, so one pressed by now shows in either.)
+        let generation = call_generation();
+        let leaving = Leaving::any();
+        let announced =
+            delivered::call_key(&user_mri_any_thread(), call.call_id().as_deref(), json);
+        let does = call_replacement::replacement(&mut slot, &call, call_tag.as_deref(), leaving);
+        let replaced = match does {
+            Replacement::Answers(replaced) => *replaced,
+            Replacement::Rings => {
+                drop(slot);
+                tracing::info!("a transferred call for a call that isn't shown: it rings");
+                Leaving::over().await;
+                let id = call.call_id();
+                ring_incoming(qt, call, announced).await;
+                call_replacement::note_rung(&mut *call_slot().lock().await, id);
+                return;
+            }
+            Replacement::Left => {
+                tracing::info!(
+                    "a transferred call for a call you have on hold: left, as Teams does"
+                );
+                return;
+            }
+            Replacement::Again => {
+                tracing::info!("a transferred call delivered again");
+                return;
+            }
+        };
+        tracing::info!("call replaced by a transferred call");
+        // Nothing of a share in the replaced call carries over.
+        shared_call_gone(qt);
         // Teams' client ends the call a replacement replaces: when Teams
         // transferred (consult then transfer), it holds that consult call
         // until we leave it (measured live).
-        let replaced_active = slot.active.take();
-        let replaced_outgoing = slot.outgoing.take();
-        // Nothing of a share in the replaced call carries over.
-        if replaced_active.is_some() || replaced_outgoing.is_some() {
-            shared_call_gone(qt);
-        }
-        // Answered as muted as the call it replaces (Teams keeps your mute),
-        // this invitation only; "Don't use audio" or a hold of ours there
-        // keeps its mic shut too (`mic_shut`: else the answer opened it,
-        // Codex on #981).
-        let hold = slot.own_hold_counts();
-        slot.replacement_muted = carried_mute(
-            replaced_active.as_ref().map(|c| c.mic_shut(hold)),
-            replaced_outgoing.as_ref().map(|c| c.mic_shut(hold)),
-        )
-        .then(|| call_waiting::waiting_key(&call));
-        if let Some(old) = &replaced_outgoing {
-            slot.left_tags.push(old.call_tag().to_string());
-        }
-        if replaced_active.is_some() || replaced_outgoing.is_some() {
-            runtime().spawn(async move {
-                if let Some(old) = replaced_outgoing {
-                    let _ = old.hang_up().await;
-                }
-                if let Some(old) = replaced_active
-                    && let Ok(auth) = CallAuth::load(old.key()).await
-                    && let Err(e) = auth.hang_up(old).await
-                {
-                    tracing::warn!("leaving the replaced call: {}", short_error(&e));
-                }
-                tracing::info!("left the call the replacement replaced");
-            });
-        }
-        let start_muted = slot.replacement_muted.is_some();
-        let peer = call.caller_name();
-        let peer_id = call.caller_id().unwrap_or_default();
-        slot.ringing = Some(call);
+        runtime().spawn(async move {
+            let what = "leaving the replaced call";
+            leave_calls(replaced.outgoing, replaced.active, what).await;
+            tracing::info!("left the call the replacement replaced");
+        });
+        let key = call_waiting::waiting_key(&call);
+        let call_handover_logic::Ringing {
+            start_muted,
+            peer,
+            peer_id,
+        } = call_handover_logic::ring_replacement(&mut slot, call);
         drop(slot);
+        let qt_thread = qt.clone();
         let _ = qt.queue(move |mut this| {
+            // Hung up since: nothing is answered by itself any more.
+            if call_generation() != generation {
+                runtime().spawn(ring_unanswered(qt_thread, key, announced));
+                return;
+            }
             calling::set_call_peer(QString::from(peer.as_str()));
             calling::set_call_peer_id(QString::from(peer_id.as_str()));
             // The call carries on in the same window: keep the clock.
@@ -15586,135 +17315,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     if let Some(call) = IncomingCall::parse(json) {
         tracing::debug!(payload = %json.chars().take(6000).collect::<String>(), "incoming call payload");
-        let mut slot = call_slot().lock().await;
-        let key = delivered::call_key(&user_mri_any_thread(), call.call_id().as_deref(), json);
-        // Already ringing, in a call or in a meeting (a placed call or a
-        // join): the call we're in keeps its window; the one ringing now
-        // rings with Teams' call waiting toast over it (TASK-0502), and
-        // Teams' activity feed reports it missed if nobody answers it
-        // (TASK-0481). An invitation announced before, delivered again
-        // after its call, rings nothing (TASK-1135).
-        let action = incoming_action(
-            &mut slot,
-            &call,
-            key.as_deref(),
-            &mut delivered::seen(),
-            std::time::Instant::now(),
-        );
-        match action {
-            Incoming::Rings => {}
-            Incoming::Waits => {
-                // Teams rings it over the call (call waiting, TASK-0502).
-                tracing::info!("second incoming call while busy");
-                call_waiting::ring(qt, &mut slot, call);
-                return;
-            }
-            Incoming::Again => return,
-            Incoming::Busy => {
-                tracing::info!("second incoming call while busy: call waiting can't ring it");
-                return;
-            }
-            Incoming::Repeated => {
-                delivered::note_again("call");
-                return;
-            }
-        }
-        let peer = call.caller_name();
-        let peer_id = call.caller_id().unwrap_or_default();
-        let video = call.has_video();
-        let call_id = call.call_id();
-        let key = call.key().clone();
-        let toast = incoming_toast_json(&call);
-        slot.ringing = Some(call);
-        drop(slot);
-        tracing::info!(video, "incoming call");
-        // Teams Rooms: the invitation first goes to the room's auto-join
-        // check; it rings on the console only when that doesn't accept it.
-        let room = teams_cli::calling::room_mode::is_active();
-        if room {
-            runtime().spawn(calling::room_incoming(
-                qt.clone(),
-                call_id.clone(),
-                peer.clone(),
-                peer_id.clone(),
-                video,
-            ));
-        } else {
-            let _ = qt.queue(move |mut this| {
-                // (No earlier call's roster: TASK-1125.)
-                this.as_mut().start_call_roster();
-                calling::set_call_peer(QString::from(peer.as_str()));
-                calling::set_call_peer_id(QString::from(peer_id.as_str()));
-                calling::set_call_toast_json(QString::from(toast.as_str()));
-                calling::set_call_video_offered(video);
-                calling::set_call_meeting(false);
-                calling::set_call_scheduled(false);
-                calling::set_call_meet_now(false);
-                calling::set_call_adhoc_meeting(false);
-                calling::set_call_group(false);
-                calling::set_call_state(QString::from("ringing"));
-            });
-        }
-        // Teams web's calls only say they're video calls in the full
-        // invitation: fetch it while ringing (an Accept meanwhile waits).
-        if !video && !room {
-            let (qt, call_id) = (qt.clone(), call_id.clone());
-            runtime().spawn(async move {
-                let Ok(auth) = CallAuth::load(&key).await else {
-                    return;
-                };
-                // Accept waits for the probe (its answer reuses the
-                // invitation), not the call slot.
-                let _probing = ringing_probe().lock().await;
-                let request = {
-                    let slot = call_slot().lock().await;
-                    let Some(call) = slot.ringing.as_ref().filter(|c| c.call_id() == call_id)
-                    else {
-                        return;
-                    };
-                    auth.probe_video_request(call)
-                };
-                let probed = match request {
-                    Some(request) => Some(request.await),
-                    None => None,
-                };
-                let mut slot = call_slot().lock().await;
-                let Some(call) = slot.ringing.as_mut().filter(|c| c.call_id() == call_id) else {
-                    return;
-                };
-                if let Some(probed) = probed {
-                    call.probed(probed);
-                }
-                let video = call.has_video();
-                // The full invitation may add to the toast (a phone call's
-                // spam verdict, the call's topic).
-                let toast = incoming_toast_json(call);
-                drop(slot);
-                tracing::info!(video, "incoming call probed");
-                let _ =
-                    qt.queue(move |_| calling::set_call_toast_json(QString::from(toast.as_str())));
-                if video {
-                    let _ = qt.queue(move |_| calling::set_call_video_offered(true));
-                }
-            });
-        }
-        // Stop ringing if nobody answers.
-        let qt = qt.clone();
-        runtime().spawn(async move {
-            tokio::time::sleep(RING_TIMEOUT).await;
-            let mut slot = call_slot().lock().await;
-            if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
-                slot.ringing = None;
-                drop(slot);
-                // (Fully announced and missed: its invitation delivered
-                // again stays remembered, TASK-1135.)
-                tracing::info!("call missed");
-                teams_cli::calling::hid_telephony::push_notification(
-                    teams_cli::calling::hid_telephony::AspEvent::MissedCall,
-                );
-                let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
-            }
-        });
+        let announced =
+            delivered::call_key(&user_mri_any_thread(), call.call_id().as_deref(), json);
+        ring_incoming(qt, call, announced).await;
         return;
     }
     if let Some(reply) = teams_cli::calling::incoming::reoffer_reply(json)
@@ -15774,8 +17377,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // Our park's completion: its pickup code, and the call is over for us.
     if let Some(code) = teams_cli::calling::incoming::park_pickup_code(json) {
-        tracing::info!("call parked");
         let mut slot = call_slot().lock().await;
+        if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref()) {
+            tracing::info!("another call was parked: the one shown goes on");
+            return;
+        }
+        tracing::info!("call parked");
         // Teams leaves it once parked (CallParkService: handleCallParkSuccess,
         // then leaveCall), so its leg isn't left open on the service.
         leave_dropped(slot.drop_shown());
@@ -15805,16 +17412,37 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             park = request.park_type.is_some(),
             "transfer requested of us"
         );
-        runtime().spawn(calling::take_transfer(qt.clone(), request));
+        // Placed only for the call shown, and withdrawn once it's left
+        // (call_transfer_logic.rs).
+        let asked = call_transfer::asked(
+            &*call_slot().lock().await,
+            call_tag.as_deref(),
+            request.completion_link.as_deref(),
+            call_replacement::Leaving::any,
+        );
+        match asked {
+            call_transfer::Asked::Places(placing, cancelled) => {
+                let taken = calling::take_transfer(qt.clone(), request, placing, cancelled);
+                runtime().spawn(taken);
+            }
+            call_transfer::Asked::Refused => {
+                tracing::info!("not for the call shown: no call is placed for the transfer");
+                runtime().spawn(calling::refuse_transfer(request));
+            }
+            call_transfer::Asked::Again => tracing::info!("the transfer was asked before"),
+        }
         return;
     }
     // A blind transfer is done once it's accepted (Teams' BlindTransfer
     // resolves on transferAcceptance; a completion may never come); others
     // wait for the completion.
-    let outcome = match teams_cli::calling::incoming::transfer_outcome(json) {
-        Some(outcome) => Some(outcome),
-        None if teams_cli::calling::incoming::transfer_accepted(json) => {
-            if !call_slot().lock().await.blind_transfer_out {
+    let outcome = match call_handover_logic::TransferEvent::read(json) {
+        Some(call_handover_logic::TransferEvent::Outcome(outcome)) => Some(outcome),
+        Some(call_handover_logic::TransferEvent::Accepted) => {
+            let slot = call_slot().lock().await;
+            if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref())
+                || !call_handover_logic::acceptance_ends(&slot)
+            {
                 tracing::info!("transfer accepted; its completion ends it");
                 return;
             }
@@ -15830,14 +17458,15 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // after the transfer's promise; the one transferred only
                 // signals the completion), else it stays live on the service
                 // for both sides ("in a call on another device").
-                tracing::info!("call transferred");
                 let mut slot = call_slot().lock().await;
+                if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref()) {
+                    tracing::info!("another call was transferred: the one shown goes on");
+                    return;
+                }
+                tracing::info!("call transferred");
                 leave_dropped(slot.drop_shown());
                 shared_call_gone(qt);
-                // A consult transfer replaced the consult call: it is over.
-                slot.consult_state = Default::default();
-                slot.consult_tag = None;
-                let consult = slot.consult.take();
+                let consult = call_handover_logic::consult_replaced(&mut slot);
                 publish_consult(qt, &slot);
                 // A call answered over another: back to the held one.
                 let restored = call_waiting::restore(qt, &mut slot);
@@ -15865,18 +17494,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(%phrase, "transfer failed");
                 {
                     let mut slot = call_slot().lock().await;
-                    // (no longer out: a later transfer's acceptance isn't this one's)
-                    slot.blind_transfer_out = false;
-                    let (next, _) = slot
-                        .consult_state
-                        .step(teams_cli::calling::consult::Event::Failed);
-                    slot.consult_state = next;
+                    if !call_handover_logic::outcome_counts(&slot, call_tag.as_deref()) {
+                        tracing::info!("(another call's: the one shown goes on)");
+                        return;
+                    }
+                    call_handover_logic::transfer_failed(&mut slot);
                     publish_consult(qt, &slot);
                 }
                 // The call stays (held) with us; the window says so (not
                 // once it's gone: left while the transfer was out).
                 let _ = qt.queue(move |_| {
-                    if calling::call_transfer() == "transferring" {
+                    if call_handover_logic::failure_shows(&calling::call_transfer()) {
                         calling::set_call_transfer("failed");
                     }
                 });
@@ -15903,7 +17531,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         // the main meeting's lobby still holds us puts us in that lobby.
         if let Some(id) = end.ended_id.clone() {
             let mut slot = call_slot().lock().await;
-            if let Some((call, url, title)) = call_end_logic::room_ended_to_lobby(&mut slot, &id) {
+            if let Some((mut call, url, title)) =
+                call_end_logic::room_ended_to_lobby(&mut slot, &id)
+            {
                 tracing::info!("the room ended; waiting in the main meeting's lobby");
                 drop(slot);
                 let _ = qt.queue(move |mut this| {
@@ -15918,6 +17548,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // the slot, in the same lock (TASK-1131).
                 let view = {
                     let mut slot = call_slot().lock().await;
+                    // Consent changes that came while it was in no slot.
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     as_window_shows(&call, false);
                     let view = JoinedView::of(&call);
                     window_shows_audio(call.audio_on());
@@ -15969,7 +17601,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             && slot.ends_answering(end.ended_id.as_deref())
             && let Some(name) = elsewhere()
         {
-            slot.answering = None;
+            slot.answer_done();
             slot.answer_lost = true;
             drop(slot);
             tracing::info!("our answer lost to another device's");
@@ -16002,6 +17634,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         }
         // The other side ended it: drop media without signalling an end.
         let second_tag = call_end_logic::second_call_tag(&slot);
+        call_transfer::shown_call_ends(&slot);
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.
         if was_active && let Some(consult) = slot.consult.take() {
@@ -16014,6 +17647,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             slot.consult_tag = None;
             slot.outgoing = Some(consult);
             publish_consult(qt, &slot);
+            // Its own recording consent, which nobody was asked (TASK-1324).
+            tell_stored_consent(qt, &mut slot);
             drop(slot);
             let _ = qt.queue(move |_| {
                 calling::set_call_held(false);
@@ -16037,7 +17672,6 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 return;
             }
         }
-        drop(slot);
         let shown = call_end_logic::end_shown(was_ringing, was_active, &end, answered_elsewhere);
         if shown.missed {
             teams_cli::calling::hid_telephony::push_notification(
@@ -16051,6 +17685,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             tracing::info!(was_ringing, was_active, "call ended by the other side");
             let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
         }
+        // (Queued while the slot is ours: a transferred call that goes on
+        // by itself shows its window after this one closed, never before.)
+        drop(slot);
         return;
     }
     fn keys(v: &serde_json::Value, prefix: &str, depth: usize, out: &mut Vec<String>) {
@@ -16258,12 +17895,18 @@ fn refreshed_presences<'a>(
     changed.then(|| serde_json::Value::Object(map).to_string())
 }
 
-/// A thread's members with their presence, as JSON for QML.
+/// A thread's members with their presence, as JSON for QML. (Someone no
+/// lookup named has an empty name: the People list writes "Unknown user",
+/// a list to pick from by name leaves them out.)
 async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     let client = TeamsClient::new().await?;
     let members = api::chat_members(&client, thread).await?;
     // Everyone's presence, as Teams' people flyout shows it.
-    let mris: Vec<String> = members.iter().map(|m| m.mri.clone()).collect();
+    let mris: Vec<String> = members
+        .iter()
+        .map(|m| m.mri.clone())
+        .filter(|m| teams_cli::identity::is_person_mri(m))
+        .collect();
     let presence = teams_cli::api::presence::get_presences(
         &teams_cli::auth::token_hosts::http_client(),
         &mris,
@@ -16527,13 +18170,22 @@ mod meeting_mute_turn_tests {
             .find(concat!("\nasync fn on_call_", "event("))
             .unwrap()..];
         let event = &event[..event.find("\n}\n").unwrap()];
-        assert!(
-            event.contains(concat!(
-                ".and_then(|call| call.apply_unmute_",
-                "link(&v).then(|| call.can_ask_unmute()));"
-            )),
-            "a conversation update refreshes the unmute link"
+        let update = include_str!("conversation_update_logic.rs");
+        assert_eq!(
+            update
+                .matches(
+                    ".and_then(|call| call.apply_unmute_link(v).then(|| call.can_ask_unmute()))"
+                )
+                .count(),
+            2,
+            "the unmute link is read for a placed and an answered call"
         );
+        for refresh in ["placed_unmute_link(", "answered_unmute_link("] {
+            assert!(
+                event.contains(&format!("conversation_update_logic::{refresh}")),
+                "a conversation update refreshes the unmute link: {refresh}"
+            );
+        }
     }
 
     /// The meeting's unmute is decided under the slot's lock and the window
@@ -16583,6 +18235,81 @@ mod meeting_mute_turn_tests {
         ] {
             assert_eq!(unmute.matches(what).count(), 1, "{what}");
         }
+    }
+
+    // Letting go of push-to-talk mutes, whatever the window shows: that is
+    // the newest click, so an unmute still on its way does nothing, one the
+    // meeting was asked for is forgotten, and none asked for before it is
+    // left waiting after it.
+    #[test]
+    fn letting_go_of_push_to_talk_ends_an_unmute_on_its_way() {
+        let calling = include_str!("backend_calling.rs");
+        let body = |name: &str| {
+            let b = &calling[calling.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            &b[..b.find("\n    }\n").unwrap()]
+        };
+        assert!(body("    pub fn mute_mic(").contains("self.mute_to(true);"));
+        let mute_to = body("    fn mute_to(");
+        let at = |s: &str| mute_to.find(s).unwrap_or_else(|| panic!("no {s}"));
+        let forgets = at("unmute_pending = None;");
+        assert!(forgets < at("MUTE_TURNS.fetch_add(1, Ordering::SeqCst)"));
+        // The ask is left waiting on the window's thread, a hop later.
+        let leaves = at("unmute_pending = asked;");
+        let ask = mute_to[..leaves].rfind("if ask {").unwrap();
+        assert!(
+            mute_to[ask..leaves]
+                .contains("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {"),
+            "an ask is left waiting after a newer mute"
+        );
+        let main = include_str!("../qml/Main.qml");
+        assert!(main.contains("onMuteMic: callBackend.muteMic()"));
+    }
+
+    // The recording's question that an unmute put doesn't outlive a mute:
+    // not put at all when the mute came first, and after a Yes the mic
+    // opens only if no mute came since it was put (the Yes only agrees).
+    #[test]
+    fn a_yes_opens_no_mic_that_was_muted_since_the_question() {
+        let calling = include_str!("backend_calling.rs");
+        let body = |name: &str| {
+            let b = &calling[calling.find(name).unwrap_or_else(|| panic!("{name}"))..];
+            &b[..b.find("\n    }\n").unwrap()]
+        };
+        let in_order = |text: &str, steps: &[&str]| {
+            let mut at = 0;
+            for step in steps {
+                let found = text[at..].find(step);
+                at += found.unwrap_or_else(|| panic!("{step}: missing, or too early")) + step.len();
+            }
+        };
+        in_order(
+            body("    fn mute_to("),
+            &[
+                "if !muted && consent_blocks(&slot) {",
+                "calling::set_call_muted_shown(true);",
+                "if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {",
+                "return;",
+                "ask_recording_consent(\"mic\")",
+                "if !muted && consult_blocks(&slot) {",
+            ],
+        );
+        in_order(
+            body("    pub(super) fn ask_recording_consent("),
+            &[
+                "consent_mute_turn = MUTE_TURNS.load(Ordering::SeqCst);",
+                "self.recording_consent_asked(",
+            ],
+        );
+        in_order(
+            body("    pub fn recording_consent("),
+            &[
+                "if !agree {",
+                "let asked_at = this.rust().consent_mute_turn;",
+                "if action == \"mic\" && !mute_turn_stands(asked_at, MUTE_TURNS.load(Ordering::SeqCst))",
+                "return;",
+                "match action.as_str() {",
+            ],
+        );
     }
 
     // The meeting's unmute opens the mic only if it hasn't muted us again
@@ -17154,10 +18881,6 @@ where
     }
 }
 
-/// Ask the call's participant list about `bots` (named only in reduced
-/// form) and publish the recording state it gives (AC #6). Once per bot
-/// per call; the list's own answer is logged as keys only. False when no
-/// call is in the slot to ask now (fetch_compliance_of_call tries again).
 /// How long to wait before asking the participant list again after try
 /// `attempt` (from 0) failed (a timeout, a 503): a few times, then not
 /// (Codex).
@@ -17219,6 +18942,10 @@ fn retry_compliance_of(
     });
 }
 
+/// Ask the call's participant list about `bots` (named only in reduced
+/// form) and publish the recording state it gives (AC #6). Once per bot
+/// per call; the list's own answer is logged as keys only. False when no
+/// call is in the slot to ask now (fetch_compliance_of_call tries again).
 /// (`attempt`: how many lookups for these bots failed before this one.)
 async fn fetch_compliance_of(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
@@ -17233,30 +18960,15 @@ async fn fetch_compliance_of(
             return false;
         };
         let mut asked = COMPLIANCE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
-        if asked.0 != call {
-            *asked = (call.clone(), Vec::new());
-        }
+        compliance_lookup_logic::keep_asked_of(&mut asked, &call);
         // (Named before this call was stored: filed under it now.)
         rekey_compliance("", &call, &bots);
-        let new: Vec<String> = bots.into_iter().filter(|b| !asked.1.contains(b)).collect();
+        let new = compliance_lookup_logic::not_asked_yet(&mut asked, bots);
         if new.is_empty() {
             tracing::info!("compliance: the reduced recorders were asked about already");
             return true;
         }
-        asked.1.extend(new.iter().cloned());
-        // A placed call's, or an answered one's (Codex).
-        let request: anyhow::Result<
-            std::pin::Pin<
-                Box<dyn std::future::Future<Output = anyhow::Result<serde_json::Value>> + Send>,
-            >,
-        > = match (&slot.outgoing, &slot.active, &auth) {
-            (Some(c), _, _) => c.participants_reply_request().map(|r| Box::pin(r) as _),
-            (None, Some(a), Some(auth)) => {
-                a.participants_reply_request(auth).map(|r| Box::pin(r) as _)
-            }
-            _ => Err(anyhow::anyhow!("No call auth for the answered call")),
-        };
-        match request {
+        match compliance_lookup_logic::list_request(&slot, &auth) {
             Ok(r) => (r, new, call_generation(), call),
             Err(e) => {
                 tracing::info!("compliance: no participant list: {}", short_error(&e));
@@ -17273,11 +18985,8 @@ async fn fetch_compliance_of(
     let qt = qt.clone();
     // (How often each has left by now: an answer for one that leaves
     // while it's out is dropped; Codex.)
-    let departed: Vec<(String, u64)> = request
-        .1
-        .iter()
-        .map(|b| (b.clone(), compliance_departures_of(&request.3, b)))
-        .collect();
+    let departed =
+        compliance_lookup_logic::departed(&request.1, |b| compliance_departures_of(&request.3, b));
     runtime().spawn(async move {
         let (request, bots, generation, call) = request;
         match request.await {
@@ -17288,25 +18997,10 @@ async fn fetch_compliance_of(
                         "compliance: a reduced bot in the participant list"
                     );
                 }
-                let found: Vec<_> =
-                    teams_cli::calling::compliance::compliance_in_participants(&reply)
-                        .into_iter()
-                        .filter(|r| {
-                            departed
-                                .iter()
-                                .find(|(b, _)| *b == r.bot)
-                                .is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)
-                        })
-                        .collect();
-                // A bot asked about that the list doesn't resolve (a 200
-                // without its compliance details), and that hasn't left
-                // meanwhile, is asked about again too (Codex).
-                let missing = unresolved_compliance_bots(&bots, &found, |b| {
-                    departed
-                        .iter()
-                        .find(|(d, _)| d == b)
-                        .is_some_and(|(d, n)| compliance_departures_of(&call, d) != *n)
-                });
+                let compliance_lookup_logic::Answer { found, missing } =
+                    compliance_lookup_logic::answer(&reply, &bots, &departed, |b| {
+                        compliance_departures_of(&call, b)
+                    });
                 if !found.is_empty() {
                     route_compliance_answer(&qt, found, generation, &call).await;
                 }
@@ -17336,44 +19030,38 @@ async fn route_compliance_answer(
     generation: u64,
     call: &str,
 ) {
-    use teams_cli::calling::compliance;
+    use compliance_lookup_logic::GoesTo;
     let said: Vec<String> = found.iter().map(|b| b.bot.clone()).collect();
     let routed = until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL, || {
         let (qt, found, said, call) = (qt.clone(), found.clone(), said.clone(), call.to_string());
         async move {
             let mut slot = call_slot().lock().await;
-            if compliance_call_key(&slot).as_deref() == Some(call.as_str()) {
-                drop(slot);
-                publish_compliance_then(&qt, found, Some(generation), move || {
-                    compliance_resolved(&call, &said)
-                });
-                return true;
+            match compliance_lookup_logic::goes_to(&mut slot, &call, &found) {
+                GoesTo::Shown => {
+                    drop(slot);
+                    publish_compliance_then(&qt, found, Some(generation), move || {
+                        compliance_resolved(&call, &said)
+                    });
+                    true
+                }
+                GoesTo::HeldMain => {
+                    drop(slot);
+                    let mut held = calling::held_main_compliance();
+                    *held = compliance_lookup_logic::filled_window(&held, &found);
+                    drop(held);
+                    compliance_resolved(&call, &said);
+                    tracing::info!("compliance: an answer kept with the held main meeting");
+                    true
+                }
+                GoesTo::HeldCall => {
+                    drop(slot);
+                    compliance_resolved(&call, &said);
+                    tracing::info!("compliance: an answer kept with its held call");
+                    true
+                }
+                GoesTo::Gone => true,
+                GoesTo::NotSeen => false,
             }
-            if slot
-                .held_main
-                .as_ref()
-                .is_some_and(|(c, _, _)| c.call_tag() == call)
-            {
-                drop(slot);
-                let mut held = calling::held_main_compliance();
-                *held = compliance::window_json(&compliance::filled(
-                    &compliance::bots_from_window_json(&held),
-                    &found,
-                ));
-                drop(held);
-                compliance_resolved(&call, &said);
-                tracing::info!("compliance: an answer kept with the held main meeting");
-                return true;
-            }
-            if call_waiting::compliance_answer_for_held(&mut slot, &call, &found) {
-                drop(slot);
-                compliance_resolved(&call, &said);
-                tracing::info!("compliance: an answer kept with its held call");
-                return true;
-            }
-            // Another call shown: this one's gone. None at all: out of the
-            // slot for a moment, looked for again.
-            slot.outgoing.is_some() || slot.active.is_some()
         }
     })
     .await;
@@ -17448,10 +19136,7 @@ fn seed_roster(
     publish_placed_ahead(call);
     // The join response's roster first: it has everyone's streams.
     let joined = call.joined_roster();
-    let own_server_muted = call
-        .endpoint_id()
-        .and_then(|ep| joined.iter().find(|p| p.endpoint_id == ep))
-        .map(|p| p.server_muted);
+    let own_server_muted = roster_seed_logic::own_server_muted(&joined, call.endpoint_id());
     tracing::info!(count = joined.len(), ?own_server_muted, "joined roster");
     let _ = qt.queue(move |mut this| this.as_mut().apply_roster(joined));
     // A compliance recorder already recording when we joined (TASK-0642):
@@ -17495,15 +19180,7 @@ fn seed_roster(
         let _ = qt.queue(move |mut this| {
             let named_since = {
                 let mut since = roster_since().lock().unwrap_or_else(|e| e.into_inner());
-                match since.take() {
-                    Some((n, named)) if n == asked => Some(named),
-                    // A later call's list is being asked for: this one's
-                    // answer is stale.
-                    other => {
-                        *since = other;
-                        None
-                    }
-                }
+                roster_seed_logic::take_named_since(&mut since, asked)
             };
             let people = match answer {
                 Ok(people) => people,
@@ -17513,13 +19190,11 @@ fn seed_roster(
                 }
             };
             tracing::info!(count = people.len(), "call participants");
-            let same_call = last_call_ids()
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .placed
-                .as_ref()
-                .is_some_and(|p| p.0 == call_id);
-            let Some(named_since) = named_since.filter(|_| same_call) else {
+            let same_call = roster_seed_logic::is_placed(
+                &last_call_ids().lock().unwrap_or_else(|e| e.into_inner()),
+                &call_id,
+            );
+            let Some(named_since) = roster_seed_logic::still_counts(named_since, same_call) else {
                 return;
             };
             // (Its names noted for the masking first, everyone's: the real
@@ -17529,15 +19204,9 @@ fn seed_roster(
             if calling::note_call_names_of(&people) {
                 calling::remask_call_views();
             }
-            // (Not a presenter now: the list's real names go; Codex.)
-            let mut people = people;
-            teams_cli::calling::roster::list_names_for_role(
+            let missing = roster_seed_logic::missing(
                 &this.rust().roster,
                 &core_user_mri(),
-                &mut people,
-            );
-            let missing = teams_cli::calling::roster::list_additions(
-                &this.rust().roster,
                 &named_since,
                 people,
             );
@@ -17687,12 +19356,70 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
 /// registered from now on has the calls' conversations take their
 /// callbacks there ([`move_call_links`]).
 pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
-    runtime().spawn(links_update::follow(
+    teams_cli::calling::call_links::count_roster_pushes_with(roster_pushes_of);
+    let catch_up = move |call_id, processing| caught_up(qt.clone(), call_id, processing);
+    let made_good = teams_cli::calling::call_links::made_good();
+    runtime().spawn(follow_made_good(made_good, catch_up.clone()));
+    runtime().spawn(follow_links(catch_up));
+}
+
+/// A move both of whose tries failed, made good by the conversation's next
+/// keep-alive (TASK-1326): the call shown has what changed meanwhile caught
+/// up then, as after a move that worked.
+async fn follow_made_good<F: std::future::Future<Output = ()>>(
+    mut made_good: tokio::sync::broadcast::Receiver<teams_cli::calling::call_links::MadeGood>,
+    caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F,
+) {
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        let m = match made_good.recv().await {
+            Ok(m) => m,
+            Err(RecvError::Lagged(_)) => continue,
+            Err(RecvError::Closed) => return,
+        };
+        let shown = took_new_address(&m.tag, |c| c.call_tag(), &m.answer).await;
+        if let Some((call_id, processing)) = shown {
+            caught_up(call_id, processing).await;
+        }
+    }
+}
+
+/// The conversation of the call `id` (as `id_of` names it) took its
+/// callbacks at a new push address and answered `reply`: the call has its
+/// recorder's state from the answer's roster (when it has one). Its call id
+/// and that state, when it changed, if it's the call shown: that one has
+/// the rest caught up. (Where the call is now: a breakout room entered or
+/// left while the request was out moved it between shown and held.)
+async fn took_new_address(
+    id: &str,
+    id_of: impl Fn(&outgoing::OutgoingCall) -> &str,
+    reply: &serde_json::Value,
+) -> Option<(String, Option<teams_cli::calling::roster::Processing>)> {
+    let roster = links_update::answer_roster(reply);
+    let mut slot = call_slot().lock().await;
+    let slot = &mut *slot;
+    let (shown, call) = links_update::call_now(
+        slot.outgoing.as_mut(),
+        slot.held_main.as_mut().map(|(c, _, _)| c),
+        id,
+        id_of,
+    )?;
+    let processing = roster.and_then(|r| call.apply_processing(&r).then(|| call.processing()));
+    shown.then(|| (call.call_id().to_string(), processing))
+}
+
+/// What [`start_links_update`] runs, without the window: `caught_up` has the
+/// call shown (its id, and its recorder's state when that changed) catch up.
+async fn follow_links<F: std::future::Future<Output = ()>>(
+    caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F + Clone,
+) {
+    links_update::follow(
         teams_cli::trouter::endpoint_changes(),
         links_update::nudge(),
         teams_cli::trouter::current_endpoint,
-        move |surl, epid| move_call_links(qt.clone(), surl, epid),
-    ));
+        move |surl, epid| move_call_links(surl, epid, caught_up.clone()),
+    )
+    .await;
 }
 
 /// The calls' conversations told to push to the Trouter session (`surl`,
@@ -17702,13 +19429,14 @@ pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallB
 /// call shown's conversation took them, what changed meanwhile is caught
 /// up: its recorder's state from the answer's roster (when it has one), and
 /// who joined or left from its participant list, read once.
-async fn move_call_links(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+async fn move_call_links<F: std::future::Future<Output = ()>>(
     surl: String,
     epid: String,
+    caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F,
 ) {
     let _turn = links_update::turn().lock().await;
-    let (shown, held) = {
+    let wanted = || teams_cli::trouter::current_endpoint() == Some((surl.clone(), epid.clone()));
+    let (shown, held, mut moves) = {
         let mut slot = call_slot().lock().await;
         let ask = |c: &mut outgoing::OutgoingCall| {
             let (id, tag) = (c.call_id().to_string(), c.call_tag().to_string());
@@ -17716,7 +19444,7 @@ async fn move_call_links(
         };
         let shown = slot.outgoing.as_mut().and_then(&ask);
         let held = slot.held_main.as_mut().and_then(|(c, _, _)| ask(c));
-        (shown, held)
+        (shown, held, links_moves::take(&mut slot, &surl, &epid))
     };
     for (shown, ((call_id, tag), update)) in [(true, shown), (false, held)]
         .into_iter()
@@ -17728,14 +19456,15 @@ async fn move_call_links(
             "calls: the push address changed; registering the call's callbacks there (UpdateConversationLinks)"
         );
         let started = std::time::Instant::now();
-        let wanted =
-            || teams_cli::trouter::current_endpoint() == Some((surl.clone(), epid.clone()));
         // The answer recorded with the call as it comes, wherever the call
         // is then, even in neither slot (a breakout room being left:
         // resume_roster reads its list then). The pushes counted then: one
         // after it is one at the new address (roster_push_watch.rs).
         let answered = || update.answered(roster_pushes_of(&tag));
-        let reply = match links_update::send_recorded(|| update.send(), wanted, answered).await {
+        let sent = links_update::send_recorded(|| update.send(), wanted, answered).await;
+        // (Its leg right after it, taken or not, as Teams' does.)
+        moves.send_leg(&tag, wanted).await;
+        let reply = match sent {
             Ok(reply) => reply,
             Err(e) => {
                 // (The notice stays: the conversation still pushes to the
@@ -17744,44 +19473,36 @@ async fn move_call_links(
                 continue;
             }
         };
-        let roster = links_update::answer_roster(&reply);
         tracing::info!(
             call = %call_id,
             took_ms = started.elapsed().as_millis() as u64,
             answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
-            roster = roster.is_some(),
+            roster = links_update::answer_roster(&reply).is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
-        let (shown, processing) = {
-            let mut slot = call_slot().lock().await;
-            let slot = &mut *slot;
-            // (Where the call is now: a breakout room entered or left while
-            // the request was out moved it between shown and held.)
-            let Some((shown, call)) = links_update::call_now(
-                slot.outgoing.as_mut(),
-                slot.held_main.as_mut().map(|(c, _, _)| c),
-                &call_id,
-                |c| c.call_id(),
-            ) else {
-                continue;
-            };
-            let processing = roster
-                .as_ref()
-                .and_then(|r| call.apply_processing(r).then(|| call.processing()));
-            (shown, processing)
-        };
-        if !shown {
-            continue;
+        let shown = took_new_address(&call_id, |c| c.call_id(), &reply).await;
+        if let Some((call_id, processing)) = shown {
+            caught_up(call_id, processing).await;
         }
-        if let Some(p) = processing {
-            tracing::info!(
-                ?p,
-                "call recorder processing changed (caught up after the push address changed)"
-            );
-            let _ = qt.queue(move |mut this| this.as_mut().show_processing(p));
-        }
-        catch_up_roster(qt.clone(), call_id).await;
     }
+    moves.send_rest(wanted).await;
+}
+
+/// The call shown (`call_id`) after its conversation took a new push
+/// address: its recorder's state, when that changed, and who is in it.
+async fn caught_up(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call_id: String,
+    processing: Option<teams_cli::calling::roster::Processing>,
+) {
+    if let Some(p) = processing {
+        tracing::info!(
+            ?p,
+            "call recorder processing changed (caught up after the push address changed)"
+        );
+        let _ = qt.queue(move |mut this| this.as_mut().show_processing(p));
+    }
+    catch_up_roster(qt, call_id).await;
 }
 
 /// The call shown (`call_id`)'s participant list, read once after its
@@ -17932,7 +19653,7 @@ async fn catalog_loaded() -> Option<std::sync::Arc<api::emoticons::Catalog>> {
     if let Some(c) = emoticon_catalog().read().unwrap().clone() {
         return Some(c);
     }
-    match api::emoticons::load_catalog(&cache_base(), "en-us").await {
+    match api::emoticons::load_catalog(&cache_base()).await {
         Ok(c) => {
             let c = std::sync::Arc::new(c);
             *emoticon_catalog().write().unwrap() = Some(c.clone());
@@ -18483,6 +20204,11 @@ struct RoamState {
     /// Unix ms when this device's copy last matched the service's.
     #[serde(default)]
     synced: u64,
+    /// The quote the service's copy carries, as far as this device knows:
+    /// the one another device's draft brought, or this device's own before
+    /// it changed here. It goes with that draft (a quote set here stays).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    roamed_quote: Option<api::messages::Quote>,
 }
 
 /// Another device's draft, as the service has it.
@@ -18497,19 +20223,28 @@ struct RemoteDraft {
     #[serde(default)]
     edit_media: Vec<serde_json::Value>,
     time: u64,
+    /// The message it quotes (its HTML's quote card, TASK-1058).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    quote: Option<api::messages::Quote>,
 }
 
 /// Another device's draft taken as this chat's (changed there, or "Use
 /// this version"), at `time`, in sync at `now`: its text and edit form,
-/// and this device's quote, schedule, delivery option and channel post's
-/// fields. A roamed draft is its message's HTML alone, so it never carries
-/// those: dropping them
-/// lost a schedule without a word, and the message then went at once
-/// (TASK-1034). A schedule whose time has passed stays as it was: the box
-/// shows it, and Send refuses it ("scheduled for a time in the past")
-/// until it is changed or removed, as for any draft.
+/// and this device's schedule, delivery option and channel post's fields.
+/// A roamed draft is its message's HTML alone, so it never carries those:
+/// dropping them lost a schedule without a word, and the message then went
+/// at once (TASK-1034). Its quote is in that HTML (TASK-1058): the one it
+/// has wins, one that came with an earlier version from there goes with it,
+/// and one set here stays where it has none. A schedule whose time has
+/// passed stays as it was: the box shows it, and Send refuses it
+/// ("scheduled for a time in the past") until it is changed or removed, as
+/// for any draft.
 fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> Draft {
     let local = local.cloned().unwrap_or_default();
+    let came_with = quoted_id(local.roam.as_ref().and_then(|r| r.roamed_quote.as_ref()));
+    let own_quote = local
+        .quote
+        .filter(|q| came_with != Some(q.message_id.as_str()));
     Draft {
         text: rd.text.clone(),
         time,
@@ -18517,11 +20252,12 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
             id: rd.id.clone(),
             client_message_id: rd.client_message_id.clone(),
             synced: now,
+            roamed_quote: rd.quote.clone(),
         }),
         edit_html: rd.edit_html.clone(),
         edit_media: rd.edit_media.clone(),
         conflict: local.conflict.filter(|c| c.id != rd.id),
-        quote: local.quote,
+        quote: rd.quote.clone().or(own_quote),
         schedule_ms: local.schedule_ms,
         importance: local.importance,
         post: local.post,
@@ -18529,13 +20265,138 @@ fn taken_draft(rd: &RemoteDraft, local: Option<&Draft>, time: u64, now: u64) -> 
     }
 }
 
+#[path = "backend_roam_step.rs"]
+mod roam_step;
+use roam_step::{
+    RoamStep, deletes_by_list, drafts_read, places_at_start, remote_draft, roam_step,
+    roaming_its_quote, still_to_delete, with_their_quote,
+};
+
 /// What each chat's draft last roamed as, for the roaming tasks: its
 /// service id and a save counter (a newer save makes an older one moot).
+/// `pending` while the last save (a delete too) waits for its answer, and
+/// `gone` the drafts deleted from here: a drafts list may still have what
+/// was sent or cleared here meanwhile (`drafts_read`). `text` is what is
+/// there as far as this device knows (`text_mark`), `sent` when the chat's
+/// draft was sent or cleared here (None once there's one again), and
+/// `deleting` the drafts whose delete a list asked for is on its way.
 #[derive(Default)]
 struct RoamSlot {
     id: Option<String>,
     generation: u64,
     busy: std::sync::Arc<tokio::sync::Mutex<()>>,
+    pending: bool,
+    gone: HashSet<String>,
+    text: String,
+    sent: Option<i64>,
+    deleting: HashSet<String>,
+}
+
+impl RoamSlot {
+    /// A save of the chat's draft begins: its number.
+    fn begin(&mut self) -> u64 {
+        self.generation += 1;
+        self.pending = true;
+        self.generation
+    }
+
+    /// A save's turn: the id the chat's draft has there. With no draft here
+    /// any more (`drafted`: sent or cleared) that one goes, and comes back
+    /// from no list, also where its delete fails.
+    fn turn(&mut self, drafted: bool) -> Option<String> {
+        if !drafted {
+            self.gone.extend(self.id.clone());
+        }
+        self.id.clone()
+    }
+
+    /// A save's draft is there as `id`, or (None) isn't any more.
+    fn placed(&mut self, id: Option<String>) {
+        if let Some(id) = &id {
+            self.gone.remove(id);
+        }
+        self.id = id;
+    }
+
+    /// The draft there, `id`, is discarded here: out of the lists while its
+    /// delete is on its way or done, back in where that failed (`stays`).
+    fn discard(&mut self, id: &str, stays: bool) {
+        if stays {
+            self.gone.remove(id);
+        } else {
+            self.gone.insert(id.to_string());
+        }
+    }
+
+    /// The chat's draft is the one there as `id` now, with `text` in it (""
+    /// where not known), or (None) there's none.
+    fn took(&mut self, id: Option<String>, text: String) {
+        self.id = id;
+        self.text = text;
+        self.sent = None;
+    }
+
+    /// The chat's draft there, once sent or cleared here, is kept to be
+    /// deleted until that is answered, over a restart too (TASK-1381).
+    fn keep_delete(&self, chat: &str, account: &str) {
+        let (Some(id), Some(at_ms)) = (&self.id, self.sent) else {
+            return;
+        };
+        crate::draft_deletes::add(crate::draft_deletes::Kept {
+            id: id.clone(),
+            chat: chat.to_string(),
+            account: account.to_string(),
+            at_ms,
+            text: self.text.clone(),
+        });
+    }
+
+    /// A save of the chat's draft, there as `was` until then, went through:
+    /// it is `there` (its id and text), or (None) isn't any more. So `was`
+    /// isn't to be deleted for what was in it; but what was sent or cleared
+    /// while the save was on its way is, by what the save put there.
+    fn saved(
+        &mut self,
+        chat: &str,
+        account: &str,
+        was: Option<&str>,
+        there: Option<(String, String)>,
+    ) {
+        let (id, text) = there.unzip();
+        self.placed(id);
+        self.text = text.unwrap_or_default();
+        if let Some(was) = was {
+            crate::draft_deletes::forget(was);
+        }
+        self.keep_delete(chat, account);
+    }
+
+    /// Whether the draft `id` there may be deleted for this device: not while
+    /// a save of the chat waits for its answer, nor with a text in the chat
+    /// again, as that goes there.
+    fn lets_go(&self, id: &str) -> bool {
+        self.id.as_deref() != Some(id) || (!self.pending && self.sent.is_some())
+    }
+
+    /// The delete of the draft `id`, which a list asked for, was answered: it
+    /// is gone, or (not `done`) the next list decides again.
+    fn deleted(&mut self, id: &str, done: bool) {
+        self.deleting.remove(id);
+        if done {
+            crate::draft_deletes::forget(id);
+            if self.id.as_deref() == Some(id) {
+                self.id = None;
+            }
+        }
+    }
+
+    /// Save `number` was answered, or failed, and its draft here says so:
+    /// the lists count again, unless a newer save waits.
+    fn answered(&mut self, number: u64) {
+        if self.generation == number {
+            self.pending = false;
+        }
+    }
 }
 
 fn roam_slots() -> &'static std::sync::Mutex<HashMap<String, RoamSlot>> {
@@ -18543,13 +20404,28 @@ fn roam_slots() -> &'static std::sync::Mutex<HashMap<String, RoamSlot>> {
     SLOTS.get_or_init(Default::default)
 }
 
-/// A draft in Teams' sent form: its HTML and mentions JSON.
+/// The id of the message `quote` quotes. A quote is told by it: its name
+/// and text may be a meeting's masked ones here and Teams' own there.
+fn quoted_id(quote: Option<&api::messages::Quote>) -> Option<&str> {
+    quote.map(|q| q.message_id.as_str())
+}
+
+/// A draft in Teams' sent form: its HTML and mentions JSON. Its quote is
+/// ahead of its text, in the card Teams keeps one in while it's a draft
+/// (TASK-1058). A quote whose author the chat's meeting hides isn't in it:
+/// that author's id is this session's token, which nothing sent may hold.
 fn draft_teams_form(d: &Draft) -> (String, String) {
+    let quote = d
+        .quote
+        .as_ref()
+        .filter(|q| !identity_mask::identity_hidden_token(&q.sender_mri))
+        .map(api::draft_quote::html)
+        .unwrap_or_default();
     if !d.edit_html.is_empty() {
         let media = crate::compose_pictures::read_items(&d.edit_media);
         let (html, mentions) = api::messages::teams_html_with_media(&d.edit_html, &media);
         return (
-            html,
+            quote + &html,
             if mentions.is_empty() {
                 String::new()
             } else {
@@ -18558,12 +20434,12 @@ fn draft_teams_form(d: &Draft) -> (String, String) {
         );
     }
     if d.html.is_empty() {
-        return (api::outbox::plain_html(&d.text), String::new());
+        return (quote + &api::outbox::plain_html(&d.text), String::new());
     }
     let media = crate::compose_pictures::read_items(&d.media);
     let (html, mentions) = api::messages::teams_html_with_media(&d.html, &media);
     (
-        html,
+        quote + &html,
         if mentions.is_empty() {
             String::new()
         } else {
@@ -18573,6 +20449,7 @@ fn draft_teams_form(d: &Draft) -> (String, String) {
 }
 
 /// The same draft text, give or take whitespace (Teams' HTML vs ours).
+/// (Without its quote: roam_step compares what each quotes.)
 fn same_draft_html(a: &str, b: &str) -> bool {
     let norm = |s: &str| {
         s.replace("&nbsp;", " ")
@@ -18783,18 +20660,92 @@ fn sealed_options_kept() -> bool {
     LEAVING.load(Ordering::SeqCst)
 }
 
+/// The held file could be read as a list this sign-in (or wasn't there):
+/// false keeps an unreadable one as it is, never written over (`held`).
+static HELD_WRITABLE: AtomicBool = AtomicBool::new(true);
+
+/// Where the held messages' files led when they were held (`held::Leads`),
+/// this sign-in's.
+static HELD_LEADS: std::sync::Mutex<crate::held::Leads> =
+    std::sync::Mutex::new(crate::held::Leads::new());
+
+/// Of the held message `id`'s local `paths`, those no longer there or
+/// leading to another file now.
+fn held_files_missing(id: &str, paths: &[String]) -> Vec<String> {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::missing(&leads, id, paths)
+}
+
+/// Whether the held message `id`'s file `path` still leads where it did.
+fn held_file_stands(id: &str, path: &str) -> bool {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::stands(&leads, id, path)
+}
+
+/// That file, open for its upload, if it's still the one it was held with
+/// (`held::opened`).
+fn held_file_opened(id: &str, path: &str) -> anyhow::Result<std::fs::File> {
+    let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+    crate::held::opened(&leads, id, path)
+}
+
+/// Messages you pressed Send on that hadn't gone when OST closed
+/// (`held`, TASK-1083).
+const HELD_STEM: &str = "held";
+
+/// The account's held messages (TASK-1083), as a JSON list: read from its
+/// held file, without those the outbox already has under their id (handed
+/// over before a quit or a crash). "[]" for none, or while signed out.
+fn held_json() -> String {
+    state_file(HELD_STEM).map_or_else(
+        || "[]".into(),
+        |path| held_json_at(&path, &outbox().client_message_ids()),
+    )
+}
+
+/// `held_json` of the file at `path`; `sent`: the outbox's ids.
+fn held_json_at(path: &std::path::Path, sent: &[String]) -> String {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return "[]".into();
+    }
+    let items = crate::held::read_for_sign_in(path, sent, &HELD_WRITABLE);
+    *HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner()) = crate::held::read_leads(&items);
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+}
+
+/// Keep `json` (a JSON list of held messages, each with an id) as the
+/// account's held file, whole; an empty list removes it. Nothing while
+/// signed out (the drafts' seal) or when this sign-in's file couldn't be
+/// read. Whether it was kept.
+fn set_held(json: &str) -> bool {
+    state_file(HELD_STEM).is_some_and(|path| set_held_at(&path, json))
+}
+
+/// `set_held` to the file at `path`.
+fn set_held_at(path: &std::path::Path, json: &str) -> bool {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return false;
+    }
+    let json = {
+        let mut leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
+        crate::held::with_leads(json, &mut leads)
+    };
+    crate::held::write_for_sign_in(path, &json, &HELD_WRITABLE)
+}
+
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,
 /// owner-only. Teams keeps these per user; OST keeps them per device. A
 /// test-harness run can have a file of its own (`OST_HARNESS_SETTINGS`),
 /// so a mode that changes a setting never writes the device's (TASK-0778).
 fn settings_path() -> Option<std::path::PathBuf> {
+    use teams_cli::private_fs::env_os;
     #[cfg(feature = "test-harness")]
     if let Some(own) = std::env::var_os("OST_HARNESS_SETTINGS").filter(|p| !p.is_empty()) {
         return Some(std::path::PathBuf::from(own));
     }
-    std::env::var_os("XDG_CONFIG_HOME")
+    env_os("XDG_CONFIG_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
         .map(|b| b.join("ost").join("desktop.json"))
 }
 
@@ -19409,43 +21360,17 @@ fn apply_audio_devices(map: &serde_json::Map<String, serde_json::Value>) {
     // Whether the speaker can play it decides if meetings ask for each
     // speaker's own audio (x-much2), as Teams' isSpatialCapable does.
     teams_cli::calling::spatial::set_capable(spatial_capable());
+    crate::device_lists::refresh();
     teams_cli::calling::camera_controls::set_preferred_auto(local("autoCameraControls"));
     // The camera list ready before it's first shown.
     teams_cli::calling::camera::prepare();
 }
 
 /// Teams' isSpatialCapable for the speaker calls use: stereo and not
-/// Bluetooth, from PipeWire's description of it.
+/// Bluetooth, from the kept device list (never a wait: asked as OST starts
+/// and whenever the call window's tiles move).
 fn spatial_capable() -> bool {
-    // Asked whenever the call window's tiles move: PipeWire is asked
-    // again every few seconds (a speaker plugged in or chosen shows).
-    static LAST: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, v)) = *last
-        && at.elapsed() < std::time::Duration::from_secs(5)
-    {
-        return v;
-    }
-    let v = speaker_spatial_capable();
-    *last = Some((std::time::Instant::now(), v));
-    v
-}
-
-fn speaker_spatial_capable() -> bool {
-    let chosen = teams_cli::calling::audio::preferred_devices().1;
-    let speaker = chosen.or_else(|| teams_cli::calling::pw_defaults::default_endpoints().1);
-    let endpoints = teams_cli::calling::room_devices::audio_endpoints();
-    let Some(e) = endpoints
-        .iter()
-        .find(|e| e.sink && Some(&e.name) == speaker.as_ref())
-    else {
-        return false;
-    };
-    // PipeWire leaves audio.channels out for some sinks: stereo then.
-    teams_cli::calling::spatial::speaker_capable(
-        if e.channels == 0 { 2 } else { e.channels },
-        &e.bus,
-    )
+    crate::device_lists::spatial_capable()
 }
 
 /// What the organization's policy sets on this device at each start:
@@ -19483,10 +21408,11 @@ fn set_autostart(on: bool) -> anyhow::Result<()> {
         }
     }
     // From an AppImage, the AppImage itself (current_exe is inside its
-    // mount, which is gone after it exits).
+    // mount, which is gone after it exits). After an update, the new file's
+    // path: the running one's ends in " (deleted)" (TASK-1323).
     let exe = match std::env::var_os("APPIMAGE") {
         Some(a) => std::path::PathBuf::from(a),
-        None => std::env::current_exe()?,
+        None => installed_path(&std::env::current_exe()?),
     };
     let exec = desktop_exec_arg(&exe)?;
     std::fs::create_dir_all(&dir)?;
@@ -19951,6 +21877,10 @@ fn photo_key(owner: api::directory::PhotoOwner, oid: &str, name: &str) -> String
         PhotoOwner::Consumer => "tfl",
         PhotoOwner::SharePoint => "sp",
     };
+    // (A group chat's picture is the same whatever the chat is called. The
+    // header has the next chat's id a moment before its name: it downloaded
+    // that chat's picture once more under the name of the chat left.)
+    let name = if owner == PhotoOwner::Chat { "" } else { name };
     format!("{kind}-{oid_key}-{:08x}", fnv(name))
 }
 
@@ -19964,7 +21894,7 @@ pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
     if let Some(dir) = photo_dir() {
         sweep_photo_cache_when_due(dir);
     }
-    let my_oid = teams_cli::config::Config::load()
+    let my_oid = teams_cli::config::Config::of_window()
         .ok()
         .and_then(|c| c.object_id());
     let mut seen = HashSet::new();
@@ -19987,11 +21917,20 @@ pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
         let n = wanted.len();
         let done = futures::stream::iter(wanted)
             .map(|(owner, oid, name, key)| async move {
+                // (Its avatar fetched it while this one waited its turn.)
+                if photo_from_disk(&key).1 {
+                    return true;
+                }
                 // (A group chat's picture dropped meanwhile: this one goes,
                 // as an avatar's own fetch's would.)
-                let started = backend_qobject::chat_fetch_start(owner, &oid);
-                let ok = fetch_photo(owner, &oid, &name, &key).await.is_ok();
-                backend_qobject::chat_fetch_landed(started.as_ref(), &key, ok) && ok
+                let started = backend_qobject_logic::chat_fetch_start(owner, &oid);
+                // (Held until it has landed: it is on its way until then,
+                // for check_chat_picture.)
+                let fetch = fetch_photo(owner, &oid, &name, &key);
+                let ok = fetch.clone().await.is_ok();
+                let landed = backend_qobject_logic::chat_fetch_landed(started.as_ref(), &key, ok);
+                drop(fetch);
+                landed && ok
             })
             .buffer_unordered(4)
             .filter(|ok| std::future::ready(*ok))
@@ -20089,17 +22028,35 @@ fn photo_checked_age(
     last.elapsed().ok()
 }
 
+/// What a picture's `<key>.checked` says since TASK-1366: the person was
+/// asked for by their own name. An earlier OST asked for the next chat's
+/// person under the last one's name too, and the service drew someone
+/// without a photo with that name's initials; its `.checked` files are
+/// empty, and it kept none for a new picture.
+const THEIR_NAME: &[u8] = b"their name";
+
+/// Whether the picture `key` was asked for by its person's own name.
+fn by_their_name(dir: &std::path::Path, key: &str) -> bool {
+    dir.join(format!("{key}.checked"))
+        .metadata()
+        .is_ok_and(|m| m.len() > 0)
+}
+
 /// A cached picture: Some(Some(url)) when there is one, Some(None) when
 /// the account has none; `fresh` says whether it is within PHOTO_TTL.
 fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
-    let Some(dir) = photo_dir() else {
-        return (None, false);
-    };
+    photo_dir().map_or((None, false), |dir| photo_from_disk_in(&dir, key))
+}
+
+fn photo_from_disk_in(dir: &std::path::Path, key: &str) -> (Option<Option<String>>, bool) {
     let fresh =
-        |p: &std::path::Path| photo_checked_age(&dir, key, p).is_some_and(|age| age < PHOTO_TTL);
+        |p: &std::path::Path| photo_checked_age(dir, key, p).is_some_and(|age| age < PHOTO_TTL);
     let jpg = dir.join(format!("{key}.jpg"));
     if jpg.exists() {
-        return (Some(Some(avatar_url(&jpg))), fresh(&jpg));
+        // (One an earlier OST kept is checked once more, which marks it:
+        // until then no avatar without a name shows it.)
+        let fresh = fresh(&jpg) && by_their_name(dir, key);
+        return (Some(Some(avatar_url(&jpg))), fresh);
     }
     let none = dir.join(format!("{key}.none"));
     if none.exists() {
@@ -20108,9 +22065,10 @@ fn photo_from_disk(key: &str) -> (Option<Option<String>>, bool) {
     (None, false)
 }
 
-/// The newest cached picture of a person whatever name it was asked with
-/// (`user-<oid>-*.jpg`): what an avatar shows at once while the name isn't
-/// known yet (TASK-0853).
+/// The newest cached picture of a person whichever of their names it was
+/// asked with (`user-<oid>-*.jpg`): what an avatar shows at once while the
+/// name isn't known yet (TASK-0853). Never one kept under someone else's
+/// name: it may show their initials (TASK-1366).
 fn photo_by_id_from_disk(prefix: &str) -> Option<String> {
     Some(avatar_url(&photo_by_id_in(&photo_dir()?, prefix)?))
 }
@@ -20122,7 +22080,9 @@ fn photo_by_id_in(dir: &std::path::Path, prefix: &str) -> Option<std::path::Path
         .filter(|e| {
             let n = e.file_name();
             let n = n.to_string_lossy();
-            n.starts_with(prefix) && n.ends_with(".jpg")
+            n.starts_with(prefix)
+                && n.strip_suffix(".jpg")
+                    .is_some_and(|key| by_their_name(dir, key))
         })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .max_by_key(|(t, _)| *t)?;
@@ -20130,7 +22090,7 @@ fn photo_by_id_in(dir: &std::path::Path, prefix: &str) -> Option<std::path::Path
 }
 
 /// What a picture download did to the cache.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PhotoFetched {
     /// The picture's URL, or None when the account has none.
     pub url: Option<String>,
@@ -20139,10 +22099,28 @@ pub(crate) struct PhotoFetched {
     pub changed: bool,
 }
 
+/// A picture's download into the cache ([`download_photo`]), the one on its
+/// way when there is one ([`backend_qobject_logic::photo_download`]).
+fn fetch_photo(
+    owner: api::directory::PhotoOwner,
+    oid: &str,
+    name: &str,
+    key: &str,
+) -> backend_qobject_logic::PhotoDownload {
+    let (oid, name, file) = (oid.to_string(), name.to_string(), key.to_string());
+    backend_qobject_logic::photo_download(teams_cli::auth::session(), key, move || {
+        Box::pin(async move {
+            download_photo(owner, &oid, &name, &file)
+                .await
+                .map_err(std::sync::Arc::new)
+        })
+    })
+}
+
 /// Download a picture into the cache (asked with the kept copy's ETag, if
 /// any): a new or changed picture is written with its ETag, an unchanged
 /// one is only marked checked (`<key>.checked`), so its file and URL stay.
-async fn fetch_photo(
+async fn download_photo(
     owner: api::directory::PhotoOwner,
     oid: &str,
     name: &str,
@@ -20450,7 +22428,7 @@ fn unique_tmp(path: &std::path::Path, ext: &str) -> std::path::PathBuf {
 }
 
 /// A 304 for a picture whose file is gone (removed while the conditional
-/// request was on the way): [`fetch_photo`] asks again without the ETag.
+/// request was on the way): [`download_photo`] asks again without the ETag.
 #[derive(Debug)]
 struct PictureNotKept;
 impl std::fmt::Display for PictureNotKept {
@@ -20460,7 +22438,7 @@ impl std::fmt::Display for PictureNotKept {
 }
 impl std::error::Error for PictureNotKept {}
 
-/// [`fetch_photo`]'s cache side, for a picture as the service answered.
+/// [`download_photo`]'s cache side, for a picture as the service answered.
 fn store_photo(
     dir: &std::path::Path,
     key: &str,
@@ -20485,7 +22463,7 @@ fn store_photo(
     let checked = dir.join(format!("{key}.checked"));
     match picture {
         Picture::NotModified if jpg.exists() => {
-            write_private(&checked, b"")?;
+            write_private(&checked, THEIR_NAME)?;
             Ok(PhotoFetched {
                 url: Some(photo_url(&jpg)),
                 changed: false,
@@ -20503,7 +22481,7 @@ fn store_photo(
             }
             let _ = std::fs::remove_file(&none);
             if same {
-                write_private(&checked, b"")?;
+                write_private(&checked, THEIR_NAME)?;
                 return Ok(PhotoFetched {
                     url: Some(photo_url(&jpg)),
                     changed: false,
@@ -20518,7 +22496,12 @@ fn store_photo(
                 let _ = std::fs::remove_file(&tmp);
                 return Err(e.into());
             }
-            let _ = std::fs::remove_file(&checked);
+            // (The picture is kept either way: without the mark it's asked
+            // for again next time.)
+            if let Err(e) = write_private(&checked, THEIR_NAME) {
+                tracing::debug!("picture not marked: {e}");
+                let _ = std::fs::remove_file(&checked);
+            }
             Ok(PhotoFetched {
                 url: Some(photo_url(&jpg)),
                 changed: true,
@@ -20610,6 +22593,8 @@ struct FilesText {
 
 #[path = "backend_qobject.rs"]
 mod backend_qobject;
+#[path = "backend_qobject_logic.rs"]
+mod backend_qobject_logic;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -20705,6 +22690,7 @@ mod draft_tests {
                 id: "7".into(),
                 client_message_id: "348".into(),
                 synced: 45,
+                ..Default::default()
             }),
             quote: Some(quote.clone()),
             schedule_ms: 1_797_990_000_000,
@@ -20789,6 +22775,7 @@ mod draft_tests {
                     id: "1794831861119".into(),
                     client_message_id: "348".into(),
                     synced: 8,
+                    ..Default::default()
                 }),
                 conflict: Some(RemoteDraft {
                     id: "1794831900000".into(),
@@ -21347,12 +23334,13 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        PhotoFetched, PictureNotKept, banner_preview, camera_blocked_text_for,
+        PhotoFetched, PictureNotKept, banner_preview, bubble_preview, camera_blocked_text_for,
         camera_privacy_place, channel_keeps_tombstones, chat_muted, is_post_thread,
         listed_chat_name, name_lookup_asked, os_settings_command_in, person_mri, photo_by_id_in,
-        photo_checked_age, photo_fs, photo_store_lock, photo_target, photo_tmp, photo_url,
-        picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
-        sweep_photo_tmps, swept_entries, swept_entries_with, unique_tmp,
+        photo_checked_age, photo_from_disk_in, photo_fs, photo_key, photo_store_lock, photo_target,
+        photo_tmp, photo_url, picture_file_key, round_picture, settle_banner_words, should_notify,
+        store_photo, sweep_photo_cache, sweep_photo_tmps, swept_entries, swept_entries_with,
+        unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -21454,6 +23442,68 @@ mod tests {
             banner_preview(false, false, "Message has no preview"),
             "Message preview hidden"
         );
+    }
+
+    fn pushed(content: &str) -> teams_cli::event_hub::PushedMessage {
+        let push = serde_json::json!({ "resourceType": "NewMessage", "resource": {
+            "id": "2",
+            "messagetype": "RichText/Html",
+            "content": content,
+            "from": "https://x/v1/users/ME/contacts/8:orgid:them",
+            "imdisplayname": "OST Test 2",
+            "conversationLink": "https://x/v1/users/ME/conversations/19:a@thread.v2",
+        }});
+        teams_cli::event_hub::message_events(&push.to_string()).remove(0)
+    }
+
+    /// A pushed message's banner words, for one that mentions you
+    /// (`mentioned`) or not, with message previews on or off.
+    fn banner_of(content: &str, mentioned: bool, previews: bool) -> String {
+        let mut m = pushed(content);
+        settle_banner_words(&mut m, mentioned);
+        banner_preview(previews, m.label, &m.text)
+    }
+
+    const LOOK: &str = "<p>look <img src=\"https://x/p.png\"></p>";
+
+    #[test]
+    fn a_mentions_banner_is_its_text_also_beside_a_picture() {
+        assert_eq!(banner_of(LOOK, true, true), "look");
+        assert_eq!(banner_of(LOOK, false, true), "Sent an image");
+        // One without words of its own keeps the label.
+        let picture = "<p><img src=\"https://x/p.png\"></p>";
+        assert_eq!(banner_of(picture, true, true), "Sent an image");
+    }
+
+    /// The text beside the picture is content, which previews off hide; the
+    /// label of a message that doesn't mention you stays.
+    #[test]
+    fn with_previews_off_a_mention_beside_a_picture_is_hidden() {
+        assert_eq!(banner_of(LOOK, true, false), "Message preview hidden");
+        assert_eq!(banner_of(LOOK, false, false), "Sent an image");
+    }
+
+    /// An urgent message's reminder comes through the same place with the
+    /// words as its meeting let them be shown: they stay, the text as it
+    /// came isn't there any more.
+    #[test]
+    fn a_reminder_keeps_the_masked_words_of_a_mention() {
+        for content in ["<p>Ann Lee here</p>", LOOK] {
+            let mut m = pushed(content);
+            settle_banner_words(&mut m, true);
+            assert!(!m.label);
+            m.text = "Attendee here".into();
+            settle_banner_words(&mut m, true);
+            assert_eq!((m.text.as_str(), m.label), ("Attendee here", false));
+        }
+    }
+
+    #[test]
+    fn the_bubble_cuts_a_long_message_as_teams_does() {
+        let whole = "ä".repeat(200);
+        assert_eq!(bubble_preview(&whole), whole);
+        let cut = bubble_preview(&"ä".repeat(201));
+        assert_eq!(cut, format!("{}…", "ä".repeat(199)));
     }
 
     #[test]
@@ -22001,6 +24051,53 @@ mod tests {
         assert!(name_lookup_asked(&mut lookups, &mri, OID));
     }
 
+    // TASK-1366: an earlier OST asked for the next chat's person under the
+    // last chat's name too, and kept what the service drew from it. That
+    // isn't the person's picture: no avatar without a name shows it, however
+    // new it is. One asked for by their own name is found.
+    #[test]
+    fn a_picture_kept_under_another_persons_name_is_not_found_by_id() {
+        use teams_cli::api::directory::Picture;
+        let root = std::env::temp_dir().join(format!("ost-photo-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let photos = root.join("photos");
+        std::fs::create_dir_all(&photos).unwrap();
+        let person = format!("user-{OID}-");
+        let jpg = |key: &str| photos.join(format!("{key}.jpg"));
+        let (theirs, others) = (format!("{person}0000aaaa"), format!("{person}0000bbbb"));
+        // As an earlier OST left them: a new picture alone, a checked one
+        // with an empty `.checked`.
+        std::fs::write(jpg(&theirs), [1]).unwrap();
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options()
+            .write(true)
+            .open(jpg(&theirs))
+            .unwrap()
+            .set_modified(before)
+            .unwrap();
+        std::fs::write(jpg(&others), [2]).unwrap();
+        std::fs::write(photos.join(format!("{others}.checked")), b"").unwrap();
+        assert_eq!(photo_by_id_in(&photos, &person), None);
+        // By name it's there at once, and checked once more though it's new.
+        let (kept, fresh) = photo_from_disk_in(&photos, &theirs);
+        assert_eq!(kept, Some(Some(photo_url(&jpg(&theirs)))));
+        assert!(!fresh);
+        // Unchanged: theirs from now on. The other one, newer, still isn't.
+        store_photo(&photos, &theirs, Picture::NotModified).unwrap();
+        assert_eq!(photo_by_id_in(&photos, &person), Some(jpg(&theirs)));
+        assert!(photo_from_disk_in(&photos, &theirs).1);
+        // The service sent the same picture again, or a new one: theirs too.
+        for (key, bytes) in [(&others, vec![2]), (&format!("{person}0000cccc"), vec![3])] {
+            let _ = std::fs::remove_file(photos.join(format!("{theirs}.checked")));
+            assert_eq!(photo_by_id_in(&photos, &person), None, "{key}");
+            store_photo(&photos, key, Picture::Bytes { bytes, etag: None }).unwrap();
+            assert_eq!(photo_by_id_in(&photos, &person), Some(jpg(key)));
+            assert!(photo_from_disk_in(&photos, key).1, "{key}");
+            store_photo(&photos, key, Picture::Absent).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     // TASK-0853: a picture is written once; a refresh that finds it unchanged
     // (the same bytes, or 304 for its ETag) keeps its file and URL, so avatars
     // don't swap; a changed one is a new URL; one that went away is None.
@@ -22107,6 +24204,22 @@ mod tests {
         // 304 for a picture no longer kept: an error, nothing cached
         assert!(store_photo(&photos, &key, Picture::NotModified).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_group_chats_picture_is_one_whatever_name_its_asked_with() {
+        let group = |thread: &str, name: &str| photo_key(PhotoOwner::Chat, thread, name);
+        let thread = "19:abc@thread.v2";
+        assert_eq!(group(thread, "Lunch"), group(thread, "The chat before"));
+        assert_ne!(group(thread, "Lunch"), group("19:abd@thread.v2", "Lunch"));
+        // Its members' merged picture is another one.
+        assert_ne!(
+            group(thread, "Lunch"),
+            group("19:abc@thread.v2#merged", "Lunch")
+        );
+        // The service draws a person without a picture from the name.
+        let person = |name: &str| photo_key(PhotoOwner::User, OID, name);
+        assert_ne!(person("Ann Lee"), person("Bo Ek"));
     }
 
     #[test]
@@ -22685,6 +24798,12 @@ async fn follow_shared_window(
                 Some(f) => out(f),
                 None => break,
             },
+            // KWin reaches this follower no more (nor does the share go on:
+            // the portal ends it with its own connection).
+            () = conn.closed() => {
+                out(serde_json::json!({}));
+                return Ok(());
+            }
         }
     }
     kwin_unload_script(&conn, &follow_name).await;
@@ -22797,6 +24916,35 @@ mod channel_action_outcome_tests {
         assert_ne!(first.to_string(), again.to_string());
     }
 
+    // An invite's answer names the invite and the team, failed or not, and
+    // the same failure is told again (TASK-1277).
+    #[test]
+    fn invite_answers_name_the_invite_and_the_team() {
+        let fail = |arg: serde_json::Value| {
+            super::channel_action_outcome(
+                "invitation-answer",
+                "",
+                &arg.to_string(),
+                &Err(anyhow::anyhow!("HTTP 403")),
+            )
+        };
+        let accept = json!({ "id": "i1", "thread": "19:t@thread.tacv2" });
+        let failed = fail(accept.clone());
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["id"], "i1");
+        assert_eq!(failed["thread"], "19:t@thread.tacv2");
+        assert_ne!(failed.to_string(), fail(accept).to_string());
+        let declined = super::channel_action_outcome(
+            "invitation-answer",
+            "",
+            &json!({ "id": "i2" }).to_string(),
+            &Ok(serde_json::Value::Null),
+        );
+        assert_eq!(declined["ok"], true);
+        assert_eq!(declined["id"], "i2");
+        assert_eq!(declined["thread"], "", "no team: declined");
+    }
+
     // A Discover answer names its request whether it failed or not.
     #[test]
     fn discover_answers_name_their_request() {
@@ -22864,6 +25012,21 @@ mod channel_action_outcome_tests {
         }
     }
 
+    // The view tells a tag that is gone from one that can't be read by the
+    // service's status and words (TagsView.qml's errorKind), as
+    // csa_tag_request gives them: they come through whole.
+    #[test]
+    fn a_tags_failure_keeps_the_services_words() {
+        let words = "Tags: 404 Not Found {\"message\":\"Tag not found for tag: 'tag-1' for team: '19:c@thread.tacv2'\"}";
+        let gone = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            "tag-1",
+            &Err(anyhow::anyhow!(words)),
+        );
+        assert_eq!(gone["error"], words);
+    }
+
     // Each VIP edit's result names its person, failed or not, so the
     // delegation onboarding knows which edits were saved.
     #[test]
@@ -22905,6 +25068,28 @@ mod channel_action_outcome_tests {
         // Other actions are as before.
         let notify = super::channel_action_outcome("notify-tagged", "", "", &Ok(json!([])));
         assert!(notify.get("mri").is_none());
+    }
+
+    // Join a team's answers (TASK-0797): a refused Join, or a team that
+    // couldn't be looked up, names its team, so the page doesn't have to
+    // guess which one was meant; and the same answer twice (a code tried
+    // again, a Join refused again) is told twice.
+    #[test]
+    fn a_join_answer_names_its_team_and_is_told_each_time() {
+        let arg = json!({ "groupId": "g-priv" }).to_string();
+        for op in ["team-join", "team-join-info"] {
+            let refused =
+                || super::channel_action_outcome(op, "", &arg, &Err(anyhow::anyhow!("refused")));
+            let (first, second) = (refused(), refused());
+            assert_eq!(first["ok"], false, "{op}");
+            assert_eq!(first["groupId"], "g-priv", "{op}");
+            assert_ne!(first, second, "{op}: told again");
+        }
+        let code = || {
+            let info = json!({ "isTeamOwnerApprovalRequired": true });
+            super::channel_action_outcome("team-join-code", "", r#"{"code":"c"}"#, &Ok(info))
+        };
+        assert_ne!(code(), code(), "the same code again opens the dialog again");
     }
 }
 
@@ -23049,6 +25234,7 @@ mod call_slot_tests {
     /// Letting go of the slot publishes its calls' ids (none here).
     #[test]
     fn letting_go_publishes_the_ids() {
+        let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         *last_call_ids().lock().unwrap() = CallIds {
             answered: Some("stale".into()),
             ..Default::default()
@@ -23061,6 +25247,596 @@ mod call_slot_tests {
             assert_eq!(CallIds::of(&slot), CallIds::default());
         });
         assert_eq!(*last_call_ids().lock().unwrap(), CallIds::default());
+    }
+
+    /// Called into a running meeting from its People pane: the invitation
+    /// is answered as Teams' callee answers it, into the meeting's window,
+    /// never as a group chat's call (which refuses a meeting's thread and
+    /// ended the call at once).
+    #[test]
+    fn an_invitation_into_a_meeting_is_no_group_chats_call() {
+        let invite = |thread: &str| {
+            serde_json::json!({
+                "callNotification": { "from": { "id": "8:orgid:a", "displayName": "A" }, "links": { "attach": "https://cc.example/attach" } },
+                "conversationInvitation": { "isMultiParty": true, "conversationController": "https://cc.example/conv" },
+                "groupChat": { "threadId": thread, "messageId": null },
+            })
+            .to_string()
+        };
+        let ids = |thread: &str| {
+            let slot = CallSlot {
+                ringing: IncomingCall::parse(&invite(thread)),
+                ..Default::default()
+            };
+            assert!(slot.ringing.is_some());
+            let ids = CallIds::of(&slot);
+            (ids.ringing_group, ids.ringing_meeting)
+        };
+        // A meeting's own chat (a Meet now, a scheduled meeting) and a
+        // channel meeting's.
+        for meeting in ["19:meeting_Zm9vYmFy@thread.v2", "19:abc123@thread.tacv2"] {
+            assert_eq!(ids(meeting), (None, Some(meeting.to_string())), "{meeting}");
+        }
+        // A group chat's call still joins the chat's call.
+        let chat = "19:4f2a9c@thread.v2";
+        assert_eq!(ids(chat), (Some(chat.to_string()), None));
+    }
+
+    /// End meeting on a call we answered (a meeting that called us in has
+    /// no End meeting of its own): the call leaves the slot and is hung up
+    /// on its leg, never left going on with its mic behind a closed window.
+    /// A call we placed or joined is the one ended for everyone, taken
+    /// first as Leave takes it (Codex on #1131).
+    #[tokio::test]
+    async fn end_meeting_on_an_answered_call_hangs_it_up() {
+        use teams_cli::test_support::MockServer;
+        let server = MockServer::start();
+        server.sign_in();
+        let leg = "https://cc-uswe-01.cc.skype.com/cc/v1/leg/answered-1";
+        server.json("DELETE", leg, 200, serde_json::json!({}));
+        let answered = || ActiveCall::answered_for_tests(serde_json::json!({}));
+        let mut slot = CallSlot {
+            active: Some(answered().with_leg_for_tests(leg)),
+            ..Default::default()
+        };
+        let EndMeeting::HangUp(call) = end_meeting_takes(&mut slot) else {
+            panic!("End meeting didn't hang up the answered call");
+        };
+        assert!(
+            slot.active.is_none(),
+            "the answered call stayed in the slot"
+        );
+        hang_up_answered(*call).await;
+        let ends = server.requests_to(leg);
+        assert_eq!(ends.len(), 1, "no hang-up went out");
+        assert_eq!(ends[0].method, "DELETE");
+        assert!(matches!(end_meeting_takes(&mut slot), EndMeeting::Nothing));
+        // A call we placed or joined comes first, as Leave takes it.
+        let mut slot = CallSlot {
+            active: Some(answered()),
+            outgoing: Some(teams_cli::calling::outgoing::test_call::call()),
+            ..Default::default()
+        };
+        assert!(matches!(
+            end_meeting_takes(&mut slot),
+            EndMeeting::ForEveryone(_)
+        ));
+        assert!(slot.outgoing.is_none() && slot.active.is_some());
+        // Pressed on an answered call, End meeting leaves it as Leave does
+        // (a held call comes back, the rest of Leave's work is done); only
+        // a placed or joined call is offered End meeting.
+        let calling = include_str!("backend_calling.rs");
+        let end = &calling[calling.find("pub fn end_meeting(").unwrap()..];
+        let end = &end[..end.find("\n    }\n").unwrap()];
+        assert!(end.contains(concat!(
+            "if self.rust().call_ids.placed.is_none() {\n",
+            "            tracing::info!(\"End meeting on a call we answered: leaving it\");\n",
+            "            self.hang_up();\n",
+            "            return;"
+        )));
+        let hang_up = &calling[calling.find("pub fn hang_up(mut self").unwrap()..];
+        let hang_up = &hang_up[..hang_up.find("\n    }\n").unwrap()];
+        assert!(hang_up.contains("hang_up_answered(call).await;"));
+        let window = include_str!("../qml/CallWindow.qml");
+        assert!(window.contains("canEndMeeting: meeting && !answeredCall && organizer"));
+        assert!(include_str!("../qml/Main.qml").contains("answeredCall: callBackend.callAnswered"));
+        assert!(include_str!("backend.rs").contains(concat!(
+            "call.as_mut().set_call_answered(",
+            "ids.is_answered());"
+        )));
+        // (Between a move's two calls there's none in the slot: the meeting
+        // keeps its controls.)
+        assert!(!CallIds::of(&CallSlot::default()).is_answered());
+        let mut slot = CallSlot {
+            active: Some(answered()),
+            outgoing: Some(teams_cli::calling::outgoing::test_call::call()),
+            ..Default::default()
+        };
+        assert!(!CallIds::of(&slot).is_answered());
+        slot.outgoing = None;
+        assert!(CallIds::of(&slot).is_answered());
+    }
+
+    /// Meeting A joined, then a call into meeting B answered: B's
+    /// attendance list has B's people only, and what else the window keeps
+    /// of a meeting's people is gone (Codex on #1131). A held meeting brings
+    /// its own list back.
+    #[test]
+    fn a_new_calls_attendance_list_has_nobody_of_the_last_meeting() {
+        // Who a roster event says is in the meeting, you among them.
+        let people = |id: &str, name: &str| {
+            let event = serde_json::json!({
+                "callAgentPath": "conversation/rosterUpdate/",
+                "body": { "participants": {
+                    "8:orgid:me": { "state": "active", "details": { "displayName": "Me Self" } },
+                    id: { "state": "active", "details": { "displayName": name } },
+                } },
+            });
+            teams_cli::calling::roster::roster_delta(&event.to_string()).expect("a roster")
+        };
+        let me = ("8:orgid:ME", "Me Self");
+        let mut rust = calling::CallRust::default();
+        rust.note_attendance(me, &people("8:orgid:ada", "Ada of A"));
+        rust.active_signers.push("8:orgid:ada".into());
+        let list_a = rust.attendance.tsv();
+        assert!(list_a.contains("Ada of A") && list_a.contains("Me Self"));
+        rust.forget_meeting();
+        rust.note_attendance(me, &people("8:orgid:bo", "Bo of B"));
+        let list_b = rust.attendance.tsv();
+        assert!(!list_b.contains("Ada"), "A's people in B's list: {list_b}");
+        assert!(list_b.contains("Bo of B\tJoined before"), "{list_b}");
+        assert_eq!(list_b.lines().count(), 3, "{list_b}");
+        assert!(rust.active_signers.is_empty());
+
+        // Every new call forgets the last meeting before it has a thread, a
+        // meeting's window or a state of its own.
+        let src = include_str!("backend_calling.rs");
+        let body = |src: &'static str, start: &str| {
+            let f = &src[src.find(start).expect(start)..];
+            &f[..f.find("\n    }\n").unwrap()]
+        };
+        let forget = "self.as_mut().clear_meeting_state();";
+        for (f, after) in [
+            ("pub(super) fn answer_rung(", "start_group_call("),
+            ("pub(super) fn answer_rung(", "set_call_meeting(true)"),
+            (
+                "pub(super) fn answer_rung(",
+                "set_call_state(QString::from(",
+            ),
+            (
+                "pub(super) fn place_and_show(",
+                "set_call_state(QString::from(",
+            ),
+            (
+                "pub(super) fn start_group_call_as(",
+                "set_call_meeting(true)",
+            ),
+            (
+                "pub(super) fn reset_meeting_view(",
+                "set_call_meeting(true)",
+            ),
+        ] {
+            let text = body(src, f);
+            let at = text.find(forget).unwrap_or_else(|| panic!("{f} keeps A's"));
+            assert!(at < text.find(after).expect(after), "{f}: after {after}");
+        }
+        assert!(body(src, "fn clear_meeting_state(").contains(".forget_meeting();"));
+        // Held for B, A takes its list with it, back before its roster is.
+        let waiting = include_str!("call_waiting.rs");
+        assert!(waiting.contains("attendance: r.attendance.clone(),"));
+        let back = body(waiting, "fn restore_held_call(");
+        let list = back.find("rust_mut().attendance = ui.attendance;").unwrap();
+        assert!(list < back.find("self.as_mut().apply_roster(").unwrap());
+    }
+
+    /// A meeting that called us in and asks something first (its attach, or an
+    /// update while it rings): the answer's error opens its Join page, once,
+    /// and not for a call left meanwhile (Codex's security review on #1131).
+    #[test]
+    fn a_meeting_that_asks_first_opens_its_join_page() {
+        use teams_cli::calling::join_checks::{AskedFirst, JoinChecks};
+        let asked = AskedFirst {
+            checks: JoinChecks {
+                consent: true,
+                ..Default::default()
+            },
+            alert: None,
+            join_url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_Zm9v%40thread.v2/0"
+                .into(),
+            title: "Weekly".into(),
+        };
+        let e = anyhow::Error::from(asked.clone()).context("answering");
+        let mut slot = CallSlot::default();
+        let page = |slot: &mut CallSlot, e: &anyhow::Error, left| {
+            calling::join_page(slot, e, left, "call-2", Some("a1b2c3d4e5f6".into()))
+        };
+        assert_eq!(page(&mut slot, &e, false), Some(asked.clone()));
+        // The declined invitation's end is no call's of ours.
+        assert!(slot.left_calls.contains(&"call-2".to_string()));
+        assert!(slot.is_left_call_event(Some("a1b2c3d4e5f6")));
+        // Left while it was asked: no page.
+        assert_eq!(page(&mut slot, &e, true), None);
+        // No meeting named: the error is shown instead.
+        let nameless = AskedFirst {
+            join_url: String::new(),
+            ..asked
+        };
+        assert_eq!(page(&mut slot, &nameless.into(), false), None);
+        // Any other failure is an ordinary one, its events still its own.
+        let mut slot = CallSlot::default();
+        let failed = anyhow::anyhow!("media answer failed: HTTP 500");
+        assert_eq!(page(&mut slot, &failed, false), None);
+        assert!(slot.left_calls.is_empty() && slot.left_tags.is_empty());
+
+        // The answer's failure opens it after the call's window ended, and
+        // the invitation declined isn't let ring again. The camera, the call
+        // kept and its connected window are on the answered side only.
+        let src = include_str!("backend_calling.rs");
+        let answer = &src[src
+            .find("auth.answer_unless_left(call, with_video")
+            .unwrap()..];
+        let failed = answer.find("end_start(&mute);").unwrap();
+        let (taken, failed) = answer.split_at(failed);
+        assert!(taken.contains("active.set_camera(true") && !taken.contains("join_page("));
+        let at = |what: &str| failed.find(what).expect(what);
+        assert!(at("} else if asked {") < at(".forget_call(&answered_id)"));
+        assert!(at("join_page(&mut slot, &e, withdrawn") < at("call_waiting::restore("));
+        assert!(at("this.as_mut().end_call_ui();") < at("this.as_mut().join_checks_asked("));
+        assert!(at("this.as_mut().join_checks_asked(") < at("core_status("));
+        // The window asks on the meeting's own pre-join.
+        let main = include_str!("../qml/Main.qml");
+        let asks = &main[main.find("function onJoinChecksAsked(").unwrap()..];
+        let asks = &asks[..asks.find("\n        }\n").unwrap()];
+        let opened = asks.find("page.openFor(url,").unwrap();
+        assert!(opened < asks.find("page.retryChecks(reason)").unwrap());
+        // With a protected meeting's alert, which opening it would clear.
+        assert!(failed.contains("QString::from(asked.alert.unwrap_or_default()),"));
+        let details = asks.find("page.titleFromDetails = true").unwrap();
+        assert!(opened < details && details < asks.find("page.alertType = alert").unwrap());
+    }
+
+    /// What a meeting asks before it lets anyone in, said by an update while
+    /// its invitation rings: noted on that call whatever else the event says,
+    /// and only on it (#1131).
+    #[test]
+    fn an_update_that_asks_reaches_the_call_that_rings() {
+        // (The placing call's cancel is process-wide, and has_call() reads it.)
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        const ME: &str = "8:orgid:me";
+        let invite = |id: &str| {
+            let v = serde_json::json!({
+                "callNotification": { "links": { "attach": format!("https://example.com/{id}") } },
+                "groupChat": { "threadId": "19:meeting_Zm9v@thread.v2" },
+                "debugContent": { "callId": id },
+            });
+            IncomingCall::parse(&v.to_string()).expect("an invitation")
+        };
+        let slot = CallSlot {
+            ringing: Some(invite("call-1")),
+            waiting: Some(invite("call-2")),
+            ..Default::default()
+        };
+        let tag = |c: Option<&IncomingCall>| c.unwrap().callback_tag().unwrap();
+        let (rings, waits) = (tag(slot.ringing.as_ref()), tag(slot.waiting.as_ref()));
+        assert_ne!(rings, waits);
+        // The callbacks as they come: the conversation's update and the
+        // roster's.
+        let event = |path: &str, tag: Option<&str>, body: serde_json::Value| {
+            let mut v = serde_json::json!({
+                "callAgentPath": format!("conversation/{path}/"), "body": body,
+            });
+            if let Some(tag) = tag {
+                v["callTag"] = tag.into();
+            }
+            v.to_string()
+        };
+        let update = |tag: Option<&str>, asks: serde_json::Value| {
+            event(
+                "conversationUpdate",
+                tag,
+                serde_json::json!({ "sequenceNumber": 3, "selfParticipant": asks }),
+            )
+        };
+        let roster = |tag: &str, who: &str| {
+            event(
+                "rosterUpdate",
+                Some(tag),
+                serde_json::json!({ "type": "Delta", "sequenceNumber": 4, "participants": {
+                    who: { "version": 2, "enforceConsentToJoin": true },
+                }}),
+            )
+        };
+        let consent = serde_json::json!({ "enforceConsentToJoin": true });
+        let captcha = serde_json::json!({ "enableCaptcha": true });
+        let no = serde_json::json!({ "enforceConsentToJoin": false, "enableCaptcha": false });
+        for (json, noted, what) in [
+            (update(Some(&rings), consent.clone()), true, "consent only"),
+            (update(Some(&rings), captcha.clone()), true, "CAPTCHA only"),
+            (roster(&rings, ME), true, "the roster's entry of ours"),
+            (
+                update(Some(&waits), consent.clone()),
+                true,
+                "the waiting call's",
+            ),
+            (roster(&rings, "8:orgid:ada"), false, "someone else's entry"),
+            (
+                update(Some("a1b2c3d4e5f6"), consent.clone()),
+                false,
+                "another call's",
+            ),
+            (update(None, consent), false, "no tag"),
+            (update(Some(&rings), no), false, "asks nothing"),
+        ] {
+            // Nothing in it names the recording's consent.
+            assert!(!names_consent(&json), "{what}");
+            let tag = event_call_tag(&json);
+            let asks = ringing_meeting_asks(&slot, tag.as_deref(), &json, || ME.to_string());
+            assert_eq!(asks, noted, "{what}");
+        }
+        // Accepted: it rings no more, and there's no call yet to take what
+        // its meeting says. The answer that is out hears it (Codex on
+        // #1131), and the mic it would open with is shut.
+        let shut = |m: &std::sync::Arc<std::sync::atomic::AtomicBool>| {
+            m.load(std::sync::atomic::Ordering::SeqCst)
+        };
+        let says = |slot: &CallSlot, json: &str| {
+            let tag = event_call_tag(json);
+            ringing_meeting_asks(slot, tag.as_deref(), json, || ME.to_string())
+        };
+        let call = invite("call-3");
+        let own = tag(Some(&call));
+        let mute = std::sync::Arc::default();
+        let mut slot = CallSlot::default();
+        let asked = update(Some(&own), captcha);
+        assert!(!says(&slot, &asked), "no call rings, none is answered");
+        slot.answer_out(&call, &mute);
+        assert!(slot.has_call() && slot.ends_answering(call.call_id().as_deref()));
+        // Its capability is kept for the call, and asks nothing.
+        let hides = serde_json::json!({ "sequenceNumber": 4, "meetingDetails": {
+            "meetingCapability": { "maskIdentitiesForRole": "Attendee" } } });
+        assert!(!says(
+            &slot,
+            &event("conversationUpdate", Some(&own), hides)
+        ));
+        let consent = serde_json::json!({ "enforceConsentToJoin": true });
+        assert!(!says(&slot, &update(Some(&rings), consent)), "another's");
+        assert!(!call.news().checks().any() && !shut(&mute));
+        assert!(says(&slot, &asked));
+        assert!(call.news().checks().captcha, "the answer doesn't hear it");
+        assert!(shut(&mute), "the mic could open");
+        // One that becomes protected asks as well: Teams' alert first.
+        let protects = serde_json::json!({ "sequenceNumber": 5, "meetingDetails": {
+            "meetingCapability": { "waterMarkCapability": { "enabledForVideo": true } } } });
+        let protects = event("conversationUpdate", Some(&own), protects);
+        let mute = std::sync::Arc::default();
+        slot.answer_out(&call, &mute);
+        assert!(says(&slot, &protects) && shut(&mute));
+        assert_eq!(call.news().alert(), Some("watermarkUnsupported"));
+        // Stored, or not answered: the call itself hears of it from then on.
+        slot.answer_done();
+        assert!(!slot.has_call() && !says(&slot, &asked));
+        let src = include_str!("backend_calling.rs");
+        let answer = &src[src.find("pub(super) fn answer_rung(").unwrap()..];
+        let out = answer.find("slot.answer_out(&call, &mute);").unwrap();
+        let taken = answer.find("let Some(call) = slot.ringing.take()").unwrap();
+        assert!(taken < out && !answer[taken..out].contains(".await"));
+        assert!(out < answer.find("auth.answer_unless_left(call, ").unwrap());
+
+        // Every event passes it, before the first handler that ends at its own.
+        let src = include_str!("backend.rs");
+        let on_event = &src[src.find("async fn on_call_event(").unwrap()..];
+        let asks = on_event.find("\n    if ringing_meeting_asks(").unwrap();
+        assert!(on_event.find("event_of_another_run(").unwrap() < asks);
+        for later in [
+            "is_late_update(",
+            "names_consent(",
+            "waiting_calls_event(",
+            "held_event(",
+        ] {
+            assert!(on_event.find(later).is_none_or(|at| asks < at), "{later}");
+        }
+    }
+
+    /// A recording that asks for our agreement before the answered call is
+    /// here to take it (while it rang, or with the answer out) shuts the mic
+    /// its media starts with, there and then, and no click opens it (Codex
+    /// on #1131: what was said until the call was stored went out unasked).
+    #[test]
+    fn a_recording_that_asks_while_answering_shuts_the_mic() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        // (The placing call's cancel is process-wide, and has_call() reads it.)
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let v = serde_json::json!({
+            "callNotification": { "links": { "attach": "https://example.com/attach" } },
+            "groupChat": { "threadId": "19:meeting_Zm9v@thread.v2" },
+            "debugContent": { "callId": "call-1" },
+        });
+        let call = IncomingCall::parse(&v.to_string()).expect("an invitation");
+        let own = call.callback_tag().unwrap();
+        let update = |n: u64, asked: bool| {
+            serde_json::json!({
+                "callAgentPath": "conversation/conversationUpdate/",
+                "body": { "sequenceNumber": n, "meetingDetails": { "recordingConsentDetails": {
+                    "explicitRecordingConsentEnabled": true, "consentActivelyRequired": asked,
+                } } },
+            })
+        };
+        let comes = |slot: &mut CallSlot, tag: &str, n, asked| {
+            let told = consent_event(slot, Some(tag.to_string()), &update(n, asked));
+            assert!(told.is_none(), "no call is here to take it");
+        };
+        let answered = |slot: &mut CallSlot| {
+            let mute = std::sync::Arc::new(AtomicBool::new(false));
+            slot.answer_out(&call, &mute);
+            mute
+        };
+
+        // It began while the invitation rang: shut before the answer goes out.
+        let mut slot = CallSlot::default();
+        comes(&mut slot, &own, 3, true);
+        assert!(answered(&mut slot).load(SeqCst), "asked while it rang");
+        // It ended before we answered: nothing asks any more.
+        let mut slot = CallSlot::default();
+        comes(&mut slot, &own, 3, true);
+        comes(&mut slot, &own, 4, false);
+        assert!(!answered(&mut slot).load(SeqCst), "it asks no more");
+
+        // With the answer out, also over a call that is still shown: only
+        // this call's question, by its own tag.
+        for shown in [false, true] {
+            let other = || ActiveCall::answered_for_tests(serde_json::json!({ "links": {} }));
+            let mut slot = CallSlot {
+                active: shown.then(other),
+                ..Default::default()
+            };
+            let mute = answered(&mut slot);
+            comes(&mut slot, "ffffffffffff", 3, true);
+            comes(&mut slot, &own, 3, false);
+            assert!(!mute.load(SeqCst) && !slot.shut_answering_mic());
+            comes(&mut slot, &own.to_uppercase(), 4, true);
+            assert!(mute.load(SeqCst), "the mic sends before we agreed");
+            // An unmute until the call is stored: held back, and shut again.
+            mute.store(false, SeqCst);
+            assert!(slot.shut_answering_mic() && mute.load(SeqCst));
+            // Stored: from then on it's the call's own consent that counts.
+            slot.answer_done();
+            assert!(!slot.shut_answering_mic());
+        }
+
+        // The click asks that under the slot's lock, before it sets any mute.
+        let src = include_str!("backend_calling.rs");
+        let click = &src[src.find("    fn mute_to(").unwrap()..];
+        let click = &click[..click.find("\n    }\n").unwrap()];
+        let lock = click.find("call_slot().lock().await").unwrap();
+        let held = click
+            .find("if !muted && slot.shut_answering_mic() {")
+            .expect("an unmute opens the mic of a call that asks");
+        assert!(lock < held && held < click.find("mute_answered(call, muted)").unwrap());
+        assert!(held < click.find("m.store(muted, ").unwrap());
+        let back = &click[held..];
+        let back = &back[..back.find("\n            }\n").unwrap()];
+        assert!(back.contains("set_call_muted_shown(true)") && back.ends_with("return;"));
+    }
+
+    /// Raise hand and a reaction in a meeting that called us in go over the
+    /// answered call's own links; in one we joined, over the join's (Codex
+    /// on #1131).
+    #[test]
+    fn a_hand_and_a_reaction_reach_the_meeting_shown() {
+        use teams_cli::calling::outgoing::test_call;
+        use teams_cli::test_support::MockServer;
+        let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _masking = identity_mask::MASKING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let server = MockServer::start();
+        server.sign_in();
+        let answered = |link: &str| test_call::l(&format!("answered-{link}"));
+        for link in ["publishState", "removeState", "sendMessage"] {
+            server.json("POST", &answered(link), 200, serde_json::json!({}));
+            server.json("POST", &test_call::l(link), 200, serde_json::json!({}));
+        }
+        let sent = |url: &str| server.requests_to(url).len();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            assert!(raise_hand_op(true, 0).await.is_none(), "no call");
+            assert!(send_reaction("like", 0).await.is_none(), "no call");
+            call_slot().lock().await.active =
+                Some(ActiveCall::answered_for_tests(serde_json::json!({
+                    "publishState": answered("publishState"),
+                    "removeState": answered("removeState"),
+                    "sendMessage": answered("sendMessage"),
+                })));
+            let up = raise_hand_op(true, 3).await;
+            // (The reply named no state: the roster does.)
+            note_hand(&mut *call_slot().lock().await, Some("hand-7".into()));
+            let down = raise_hand_op(false, 3).await;
+            let like = send_reaction("like", 3).await;
+            call_slot().lock().await.active = None;
+            up.expect("the hand reached no call").unwrap();
+            down.expect("lowering reached no call").unwrap();
+            like.expect("the reaction reached no call").unwrap();
+            assert_eq!(
+                server.requests_to(&answered("removeState"))[0].json()["stateIds"],
+                serde_json::json!(["hand-7"])
+            );
+            // One we joined: over its own links, nothing more over B's.
+            call_slot().lock().await.outgoing = Some(test_call::call());
+            let up = raise_hand_op(true, 0).await;
+            let like = send_reaction("like", 0).await;
+            call_slot().lock().await.outgoing = None;
+            up.unwrap().unwrap();
+            like.unwrap().unwrap();
+        });
+        for link in ["publishState", "sendMessage"] {
+            assert_eq!(sent(&answered(link)), 1, "{link} of the answered call");
+            assert_eq!(sent(&test_call::l(link)), 1, "{link} of the joined one");
+        }
+    }
+
+    /// Meeting A joined, then left, then a call into meeting B answered:
+    /// nothing B's window reads is A's, and nothing its option setters
+    /// change can reach A (they find the meeting by the join link, and B
+    /// came with none). A held meeting brings its own back (Codex on
+    /// #1131).
+    #[test]
+    fn a_meeting_that_called_us_in_shows_nothing_of_the_one_before() {
+        use super::calling::MeetingLinks;
+        use teams_cli::calling::outgoing::MeetingLink;
+        let a_url = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_YTQy%40thread.v2/0?context=%7b%22Tid%22%3a%222716d134-5614-4856-a48d-2002edd9a570%22%2c%22Oid%22%3a%224287e791-1b98-4963-8b94-281c50472683%22%7d";
+        let a_link = MeetingLink::parse(a_url).expect("A's join link");
+        let a = MeetingLinks {
+            join: (a_url.into(), "Meeting A".into()),
+            options_url: a_link.options_url().expect("A's options"),
+            chat_url: a_link.chat_url(),
+            controls_json: r#"{"options":[{"name":"lobby"}]}"#.into(),
+            invite_url: a_url.into(),
+            meeting_info_json: r#"{"title":"Meeting A"}"#.into(),
+            phone_json: r#"{"available":true}"#.into(),
+            event_json: r#"{"townHall":true}"#.into(),
+            notes_url: "https://example.com/notes-a".into(),
+            lobby_thread: "19:lobby_a@thread.v2".into(),
+        };
+        // A left: its options, chat link and controls go; Rejoin keeps
+        // its link.
+        let left = a.clone().ended();
+        assert_eq!(left.join, a.join);
+        assert!(left.options_url.is_empty());
+        assert!(left.chat_url.is_empty());
+        assert!(left.controls_json.is_empty());
+        // Called into B: its own chat, its title, nothing else.
+        let b_thread = "19:meeting_Qg@thread.v2";
+        let b = MeetingLinks::answered(b_thread, "Meeting B");
+        assert_eq!(
+            b,
+            MeetingLinks {
+                join: (String::new(), "Meeting B".into()),
+                chat_url:
+                    "https://teams.microsoft.com/l/chat/19%3Ameeting_Qg%40thread.v2/conversations"
+                        .into(),
+                ..Default::default()
+            }
+        );
+        // No setter reaches A: they find the meeting by the join link.
+        assert!(MeetingLink::parse(&b.join.0).is_none());
+        // Every place shows them: the answer, the call's end, call waiting.
+        let calling_src = include_str!("backend_calling.rs");
+        let answer = &calling_src[calling_src.find("pub(super) fn answer_rung(").unwrap()..];
+        let answer = &answer[..answer.find("\n    }\n").unwrap()];
+        assert!(answer.contains("MeetingLinks::answered(&thread, &title).show(self.as_mut());"));
+        let end = &calling_src[calling_src.find("pub(super) fn end_call_ui(").unwrap()..];
+        let end = &end[..end.find("\n    }\n").unwrap()];
+        assert!(end.contains("MeetingLinks::shown(self.rust()).ended().show(self.as_mut());"));
+        let waiting = include_str!("call_waiting.rs");
+        assert!(waiting.contains("links: calling::MeetingLinks::shown(r),"));
+        assert!(waiting.contains("ui.links.show(self.as_mut());"));
     }
 
     #[test]
@@ -23142,7 +25918,7 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
         &context,
         &call.caller_id().unwrap_or_default(),
         &call.caller_name(),
-        call.group_thread().is_some(),
+        call.rings_from_group(),
         false,
     )
     .to_string()
@@ -23151,6 +25927,10 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
 #[cfg(test)]
 #[path = "backend_small_helpers_tests.rs"]
 mod small_helpers_tests;
+
+#[cfg(test)]
+#[path = "offer_capture_tests.rs"]
+mod offer_capture_tests;
 
 #[cfg(test)]
 #[path = "backend_tab_answers_tests.rs"]
@@ -23163,3 +25943,11 @@ mod interpreter_net_tests;
 #[cfg(test)]
 #[path = "backend_private_files_tests.rs"]
 mod private_files_tests;
+
+#[cfg(test)]
+#[path = "backend_report_files_tests.rs"]
+mod report_files_tests;
+
+#[cfg(test)]
+#[path = "backend_replaced_exe_tests.rs"]
+mod replaced_exe_tests;

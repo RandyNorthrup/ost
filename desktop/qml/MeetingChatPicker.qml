@@ -157,7 +157,7 @@ Popup {
                     textFormat: Text.PlainText
                     text: opt.modelData.name; elide: Text.ElideRight
                     font.family: root.th.font; font.pixelSize: 14
-                    color: root.th.text
+                    color: root.th.onFill(opt, root.th.text)
                 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.pick(opt.modelData) }

@@ -24,7 +24,8 @@ QtObject {
         // Nothing staged by an earlier send (a link preview, an app card, a
         // Loop) goes with it, as Discover's reply box clears them.
         root.chatApi.setNextUrlPreview(""); root.chatApi.setNextAppCard(""); root.chatApi.setNextLoop("")
-        root.chatApi.sendThreadReply(root.threadId, postId, html, "[]", "", false)
+        const no = root.chatApi.sendThreadReply(root.threadId, postId, html, "[]", "", false)
+        if (no) root.appApi.showToast(no, "error")
     }
 
     // A card's imBack button (a hero, thumbnail or list card's): its value

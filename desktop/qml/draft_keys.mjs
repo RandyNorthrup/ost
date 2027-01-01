@@ -10,6 +10,8 @@
 // it back the next time. desktop/tests/draft_keys.test.mjs runs it under
 // Node.
 
+import { isChannelIn } from "./collab_pane.mjs";
+
 const REPLY = ";messageid=";
 
 /// A reply's draft key as {channel, post}; null for any other.
@@ -22,9 +24,9 @@ export function replyOf(id) {
 
 /// Whether a draft belongs under Drafts' Channels (a channel's own, or a
 /// reply in one), not Chats.
-export function inChannel(id) {
+export function inChannel(id, teamsJson) {
     const r = replyOf(id)
-    return (r ? r.channel : String(id)).endsWith("@thread.tacv2")
+    return isChannelIn(r ? r.channel : String(id), teamsJson)
 }
 
 /// Into `box` (a reply box, empty) the kept draft of `key` (a reply's),

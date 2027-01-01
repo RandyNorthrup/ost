@@ -37,6 +37,7 @@ Item {
         function setNextImportance() { rec("setNextImportance", arguments) }
         function setNextSchedule() { rec("setNextSchedule", arguments) }
         function setNextPost() { rec("setNextPost", arguments) }
+        function setNextKeepsDraft() { rec("setNextKeepsDraft", arguments) }
         // false: refused at the send itself (its time passed since the check).
         property bool clipGoes: true
         function sendWithClip() { rec("sendWithClip", arguments); return clipGoes }
@@ -44,9 +45,12 @@ Item {
         function sendFilesHtml() { rec("sendFilesHtml", arguments) }
         function sendRich() { rec("sendRich", arguments) }
         function sendRichMedia() { rec("sendRichMedia", arguments) }
-        function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments) }
-        function sendChatWindowFilesHtml() { rec("sendChatWindowFilesHtml", arguments) }
-        function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments) }
+        // A chat window's sends give back why they can't write to its
+        // conversation, or "".
+        property string windowSays: ""
+        function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments); return windowSays }
+        function sendChatWindowFilesHtml() { rec("sendChatWindowFilesHtml", arguments); return windowSays }
+        function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments); return windowSays }
         // keepDraftOptions: [chat, options] kept; false when the chat has
         // no draft (`hasDraft`).
         property bool hasDraft: true
@@ -79,13 +83,13 @@ Item {
     readonly property var picture: ({ kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" })
     function boxState(extra) {
         return Object.assign({ popout: false, chatId: "19:c@thread.v2", hasFiles: false, fileLines: "", text: "hello", formatted: "<p>hello</p>", editorHtml: "<html><body>hello</body></html>",
-                               media: [], loop: false, loopJson: "", appCardFromApp: false, preview: "", appCard: "", clip: null, quoting: null, importance: "", scheduleAt: 0, post: "" }, extra || {})
+                               media: [], loop: false, loopJson: "", appCardFromApp: false, previewsAllowed: true, preview: "", appCard: "", clip: null, quoting: null, importance: "", scheduleAt: 0, post: "" }, extra || {})
     }
     function names() { return chats.calls.map(c => c[0]) }
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
+        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.windowSays = ""; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -98,57 +102,63 @@ Item {
             compare(box.st, st)
         }
 
-        // 0.6.4: files can't carry a new post's subject, headline, banner,
-        // reply setting or other channels, nor a clip's message while files
-        // are attached, so with any of them set Send says so and nothing
-        // goes; the box keeps it all. An untouched post composer's files go
-        // as before; a post's fields without files go with it.
-        function test_files_dont_go_without_a_posts_fields_unannounced() {
+        // TASK-1030: a new post's files go with each field its composer
+        // set (0.6.4 refused them): given to the backend just before the
+        // files' send, as plain text and as HTML, and its other channels.
+        // An untouched post composer's files go too.
+        function test_files_go_with_a_posts_fields() {
             const post = { subject: "", title: "", theme: "", image: "", imageWidth: 0, imageHeight: 0, replyPermission: "", crossPost: [] }
-            const withFiles = q => boxState({ chatId: "19:p@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", postKept: q })
             for (const [k, v] of [["subject", "Plans"], ["title", "Headline"], ["theme", "0"], ["image", "/tmp/banner.png"],
-                                  ["replyPermission", "AuthorAndOwners"], ["crossPost", [{ id: "19:o@thread.tacv2" }]]]) {
-                const q = Object.assign({}, post); q[k] = v
-                const st = withFiles(q)
-                box.st = st
-                compare(sender.sendFrom(box), sender.filesWithPost, k)
-                compare(chats.calls, [], k)
-                compare(box.emptied, 0, k)
-                compare(box.st, st, k)
-                // With a clip too (with files attached the box gives it
-                // no post fields).
-                box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
-                compare(sender.sendFrom(box), sender.filesWithPost, k + " clip")
-                compare(chats.calls, [], k + " clip")
-            }
-            // An untouched post composer (a blank subject): the files go.
-            box.st = withFiles(Object.assign({}, post, { subject: "  " }))
-            compare(sender.sendFrom(box), "")
-            verify(names().indexOf("sendFiles") >= 0, JSON.stringify(names()))
-            compare(box.emptied, 1)
-            // A post's fields without files go with it as before.
-            chats.calls = []
-            box.st = boxState({ chatId: "19:p@thread.tacv2", postKept: Object.assign({}, post, { subject: "Plans" }), post: JSON.stringify(Object.assign({}, post, { subject: "Plans" })) })
-            compare(sender.sendFrom(box), "")
-            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
+                                  ["replyPermission", "AuthorAndOwners"], ["crossPost", ["19:o@thread.tacv2"]], ["subject", "  "]])
+                for (const [send, formatted] of [["sendFiles", "<p>hello</p>"], ["sendFilesHtml", "<p><b>hello</b></p>"]]) {
+                    init()
+                    const q = Object.assign({}, post); q[k] = v
+                    box.st = boxState({ chatId: "19:p@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", formatted: formatted, postKept: q, post: JSON.stringify(q) })
+                    compare(sender.sendFrom(box), "", k)
+                    const n = names()
+                    compare(n.filter(x => x.startsWith("send")), [send], k)
+                    compare(chats.calls[n.indexOf("setNextPost")], ["setNextPost", JSON.stringify(q)], k)
+                    verify(n.indexOf("setNextPost") < n.indexOf(send), k)
+                    compare(box.emptied, 1, k)
+                }
         }
-        // TASK-1079 (F7): a Threads channel's new message with a subject
-        // and files. The files message can't carry the subject (it takes
-        // no post fields), so it went without it, unannounced: Send says
-        // so before anything goes and the box keeps it all. A clip's
-        // message carries the subject; a blank subject, or no files, goes.
-        function test_files_with_a_threads_subject_are_refused_and_kept() {
+        // A Loop component goes after the files as a message of its own: at
+        // once beside a schedule, and as a second post without the first
+        // one's fields. Send says so, nothing goes, the box keeps it all.
+        function test_a_loop_beside_files_is_refused_with_a_time_or_a_posts_fields() {
+            const at = Date.now() + 3600000
+            const loop = { hasFiles: true, fileLines: "/tmp/a.txt", loop: true, loopJson: "{}" }
+            const fields = { subject: "Plans", crossPost: [] }
+            verify(sender.filesWithLoop.length > 0)
+            for (const extra of [{ scheduleAt: at }, { popout: true, scheduleAt: at }, { postKept: fields, post: JSON.stringify(fields) },
+                                 { post: "{\"threads\":true,\"subject\":\"S\"}" }]) {
+                init()
+                const st = boxState(Object.assign({}, loop, extra))
+                box.st = st
+                compare(sender.sendFrom(box), sender.filesWithLoop, JSON.stringify(extra))
+                compare(chats.calls, [], JSON.stringify(extra))
+                compare(box.emptied, 0); compare(box.st, st)
+            }
+            // With neither, it goes after them, as before.
+            init()
+            box.st = boxState(loop)
+            compare(sender.sendFrom(box), "")
+            compare(names().filter(x => x.startsWith("send")), ["sendFiles", "sendRich"])
+        }
+        // A Threads channel's new message with files carries its subject
+        // (TASK-1030; refused before, TASK-1079), as a clip's message and
+        // one without files do.
+        function test_files_go_with_a_threads_subject() {
             const threads = subj => JSON.stringify({ threads: true, subject: subj })
             const st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("Plans") })
-            box.st = st
-            compare(sender.sendFrom(box), sender.filesWithSubject)
-            compare(chats.calls, [])
-            compare(box.emptied, 0)
-            compare(box.st, st)
-            // A blank subject: the files go.
-            box.st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("  ") })
-            compare(sender.sendFrom(box), "")
-            verify(names().indexOf("sendFiles") >= 0, JSON.stringify(names()))
+            for (const subj of ["Plans", "  "]) {
+                init()
+                box.st = Object.assign({}, st, { post: threads(subj) })
+                compare(sender.sendFrom(box), "")
+                const n = names()
+                compare(chats.calls[n.indexOf("setNextPost")], ["setNextPost", threads(subj)])
+                verify(n.indexOf("setNextPost") < n.indexOf("sendFiles"), JSON.stringify(n))
+            }
             // A clip with files: its message takes the subject.
             init()
             box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
@@ -261,6 +271,30 @@ Item {
             compare(chats.calls.find(c => c[0] === "setNextImportance"), ["setNextImportance", "high"])
             verify(names().indexOf("setNextImportance") < names().indexOf("sendChatWindowFiles"), JSON.stringify(names()))
         }
+        // A window on a conversation its sends can't write to (a channel's,
+        // from a notification): the send says why, and the box keeps its
+        // text, its files and its draft (before, no answer was taken as
+        // sent, and all of it was gone). Nothing it set stays for the next
+        // message, and a Loop component doesn't go without its files.
+        function test_a_chat_window_whose_send_says_no_keeps_the_text_and_the_files() {
+            const why = "This wasn't sent."
+            const files = { hasFiles: true, fileLines: "/tmp/a.txt\n/tmp/b.txt" }
+            for (const [name, extra] of [["sendChatWindowMessage", { importance: "urgent" }],
+                                         ["sendChatWindowFiles", files],
+                                         ["sendChatWindowFilesHtml", Object.assign({ quoting: root.quote }, files)],
+                                         ["sendChatWindowFiles", Object.assign({ loop: true, loopJson: "{\"itemId\":\"x\"}" }, files)]]) {
+                init()
+                chats.windowSays = why
+                const st = boxState(Object.assign({ popout: true, chatId: "19:c@thread.tacv2" }, extra))
+                box.st = st
+                compare(sender.sendFrom(box), why, name)
+                compare(names().filter(n => n.startsWith("sendChatWindow")), [name])
+                compare(box.emptied, 0, name)
+                compare(box.st, st, name)
+                for (const next of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setNextImportance"])
+                    compare(chats.calls.filter(c => c[0] === next).pop(), [next, ""], name + " " + next)
+            }
+        }
         // After an Urgent message from a chat's own window its box is back
         // to normal (Conversation.composeWent clears it, the pop-out's too:
         // compose_went.test.mjs), so the next message goes with no delivery
@@ -279,12 +313,13 @@ Item {
                 box.st = boxState(Object.assign({ popout: true, importance: "" }, extra))
                 compare(sender.sendFrom(box), "")
                 verify(chats.calls.filter(c => c[0] === "setNextImportance").every(c => c[1] === ""), JSON.stringify(chats.calls))
-                // Refused (a schedule a chat's window can't send): nothing
-                // goes, the box isn't emptied and keeps Urgent.
+                // Refused: nothing goes, the box isn't emptied and keeps
+                // Urgent.
                 chats.calls = []; box.emptied = 0
-                const refused = boxState(Object.assign({ popout: true, importance: "urgent", scheduleAt: 1900000000000 }, extra))
-                box.st = refused
-                compare(sender.sendFrom(box), sender.windowSchedule)
+                box.st = boxState(Object.assign({ popout: true, importance: "urgent", scheduleAt: 1 }, extra))
+                chats.refuse = ({ "*": root.past })
+                compare(sender.sendFrom(box), root.past)
+                chats.refuse = ({})
                 compare(chats.calls, [])
                 compare(box.emptied, 0)
                 compare(box.st.importance, "urgent")
@@ -299,36 +334,24 @@ Item {
             compare(chats.calls.find(c => c[0] === "sendFiles"), ["sendFiles", "/tmp/a.txt", "hello"])
             compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", ""])
         }
-        // 0.6.4: a schedule a send can't take (files without a clip, a
-        // chat's own window, one from the chat's draft there too) went at
-        // once, without a word. Now Send says so, nothing goes or is staged,
-        // and the box keeps it all.
-        function test_a_schedule_files_or_a_window_cant_take_is_refused_and_kept() {
+        // TASK-1075: files, and a chat's own window, take a schedule (0.6.4
+        // refused both): set just before their send, and cleared after it.
+        function test_files_and_a_window_go_at_their_time() {
             const at = Date.now() + 3600000
-            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
-            const cases = [[boxState({ hasFiles: true, fileLines: "/tmp/a.txt", scheduleAt: at }), sender.filesWithSchedule],
-                           [boxState({ hasFiles: true, fileLines: "/tmp/a.txt", formatted: "<p><b>hello</b></p>", scheduleAt: at }), sender.filesWithSchedule],
-                           [boxState({ popout: true, scheduleAt: at }), sender.windowSchedule],
-                           [boxState({ popout: true, hasFiles: true, fileLines: "/tmp/a.txt", scheduleAt: at }), sender.windowSchedule],
-                           [boxState({ popout: true, clip: clip, scheduleAt: at }), sender.windowSchedule]]
-            verify(sender.filesWithSchedule.length > 0 && sender.windowSchedule.length > 0)
-            for (const [st, why] of cases) {
+            const files = { hasFiles: true, fileLines: "/tmp/a.txt" }, html = { formatted: "<p><b>hello</b></p>" }
+            for (const [extra, send] of [[files, "sendFiles"], [Object.assign({}, files, html), "sendFilesHtml"], [{ popout: true }, "sendChatWindowMessage"],
+                                         [Object.assign({ popout: true }, files), "sendChatWindowFiles"], [Object.assign({ popout: true }, files, html), "sendChatWindowFilesHtml"]]) {
                 init()
-                box.st = st
-                compare(sender.sendFrom(box), why, JSON.stringify(st))
-                compare(chats.calls, [], JSON.stringify(st))
-                compare(chats.asked, [], JSON.stringify(st))
-                compare(box.emptied, 0)
-                compare(box.st, st)
+                box.st = boxState(Object.assign({ scheduleAt: at }, extra))
+                compare(sender.sendFrom(box), "", send)
+                const n = names()
+                compare(n.filter(x => x.startsWith("send")), [send])
+                compare(chats.calls[n.indexOf("setNextSchedule")], ["setNextSchedule", String(Math.round(at))], send)
+                verify(n.indexOf("setNextSchedule") < n.indexOf(send), send)
+                compare(chats.calls.filter(c => c[0] === "setNextSchedule").pop(), ["setNextSchedule", ""], send)
+                compare(chats.asked[0][4], String(Math.round(at)), send)
+                compare(box.emptied, 1, send)
             }
-            // Without the schedule, the same boxes go.
-            init()
-            box.st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt" })
-            compare(sender.sendFrom(box), "")
-            compare(chats.calls.find(c => c[0] === "sendFiles"), ["sendFiles", "/tmp/a.txt", "hello"])
-            box.st = boxState({ popout: true })
-            compare(sender.sendFrom(box), "")
-            verify(names().indexOf("sendChatWindowMessage") >= 0)
         }
         // TASK-1079: a post for other channels too can't be scheduled (a
         // scheduled post would reach this channel alone, and Teams 26334
@@ -360,12 +383,13 @@ Item {
             verify(chats.calls.some(c => c[0] === "setNextSchedule" && c[1] === String(Math.round(at))), JSON.stringify(chats.calls))
         }
         // plan() never turns a set schedule into "now": on every path it is
-        // carried to the check and the send, or Send refuses it.
-        function test_every_path_carries_a_set_schedule_or_refuses_it() {
+        // carried to the check and the send.
+        function test_every_path_carries_a_set_schedule() {
             const at = Date.now() + 3600000
             const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
             const boxes = {
                 window: boxState({ popout: true }),
+                windowFiles: boxState({ popout: true, hasFiles: true, fileLines: "/tmp/a.txt" }),
                 files: boxState({ hasFiles: true, fileLines: "/tmp/a.txt" }),
                 filesHtml: boxState({ hasFiles: true, fileLines: "/tmp/a.txt", formatted: "<p><b>hello</b></p>" }),
                 clip: boxState({ clip: clip }),
@@ -375,22 +399,15 @@ Item {
                 loop: boxState({ text: "", formatted: "", loop: true, loopJson: "{}" }),
                 message: boxState({})
             }
-            const go = ["clip", "clipFiles", "rich", "richMedia", "loop", "message"]
             for (const k in boxes) {
                 const st = Object.assign({}, boxes[k], { scheduleAt: at })
                 compare(sender.plan(st).scheduleAt, at, k + " plan")
                 init()
                 box.st = st
-                const why = sender.sendFrom(box)
-                compare(!why, go.indexOf(k) >= 0, k + ": " + why)
-                if (why) {
-                    compare(chats.calls, [], k)
-                    compare(box.emptied, 0, k)
-                } else {
-                    compare(chats.asked.length, 1, k)
-                    compare(chats.asked[0][4], String(Math.round(at)), k + " check")
-                    compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", String(Math.round(at))], k + " send")
-                }
+                compare(sender.sendFrom(box), "", k)
+                compare(chats.asked.length, 1, k)
+                compare(chats.asked[0][4], String(Math.round(at)), k + " check")
+                compare(chats.calls.find(c => c[0] === "setNextSchedule"), ["setNextSchedule", String(Math.round(at))], k + " send")
             }
         }
         // Its schedule passed between the check and the send: the send
@@ -624,9 +641,9 @@ Item {
             }
             for (const k in paths) {
                 init()
-                // (With files a Threads subject is refused at Send, TASK-1079:
-                // those paths take a blank one.)
-                const post = paths[k].hasFiles ? "{\"threads\":true,\"subject\":\"\"}" : "{\"threads\":true,\"subject\":\"S\"}"
+                // (A Loop component beside files is refused with a Threads
+                // subject: that path takes a blank one.)
+                const post = paths[k].loop ? "{\"threads\":true,\"subject\":\"\"}" : "{\"threads\":true,\"subject\":\"S\"}"
                 box.st = boxState(Object.assign({ preview: "fetch", appCard: "{\"url\":\"https://x\"}", quoting: root.quote, importance: "high", post: post }, paths[k]))
                 compare(sender.sendFrom(box), "", k)
                 for (const set of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setReplyQuoteFromBox", "setNextImportance", "setNextSchedule", "setNextPost"]) {
@@ -634,6 +651,24 @@ Item {
                     compare(last, [set, ""], k + " " + set)
                     const n = names()
                     verify(n.lastIndexOf(set) > Math.max(...["sendWithClip", "sendFiles", "sendFilesHtml", "sendRich", "sendRichMedia", "sendChatWindowFiles", "sendChatWindowFilesHtml", "sendChatWindowMessage"].map(x => n.lastIndexOf(x))), k + " " + set + " " + JSON.stringify(n))
+                }
+                // (The box's own message is its chat's draft; New chat's
+                // isn't: TASK-1071.)
+                const keeps = chats.calls.filter(c => c[0] === "setNextKeepsDraft").map(c => c[1])
+                compare(keeps, paths[k].popout ? [false] : [false, false], k + " setNextKeepsDraft")
+            }
+        }
+        // A link's preview is fetched only where the chat takes previews
+        // (TASK-1071): asked here, so a message that comes with "fetch" from
+        // elsewhere than the box can't get past it, nor one that doesn't say.
+        function test_a_preview_goes_only_where_the_chat_takes_them() {
+            const forms = { message: {}, rich: { formatted: "<p><b>hello</b></p>" }, window: { popout: true } }
+            for (const k in forms) {
+                for (const [allowed, want] of [[true, "fetch"], [false, ""], [undefined, ""]]) {
+                    init()
+                    box.st = boxState(Object.assign({ preview: "fetch", previewsAllowed: allowed }, forms[k]))
+                    compare(sender.sendFrom(box), "", k)
+                    compare(chats.calls.find(c => c[0] === "setNextUrlPreview"), ["setNextUrlPreview", want], k + " " + allowed)
                 }
             }
         }
@@ -666,16 +701,19 @@ Item {
 
         // TASK-0978: a refused message's quote, delivery option and schedule
         // go into its chat's draft, so switching chats or a restart keeps
-        // them; one with none sets nothing; a chat window's isn't kept here.
+        // them; one with none sets nothing. A chat window's are kept with a
+        // schedule only (TASK-1075: without it its text would go at once).
         function test_a_refused_messages_options_are_kept_in_its_draft() {
             const q = { message_id: "1797900000008", sender_mri: "8:orgid:bbbb", sender_name: "Bee", preview: "q" }
             compare(sender.keepOptions("19:a@thread.v2", boxState({ quoting: q, importance: "urgent", scheduleAt: 1900000000000 })), "")
             compare(chats.kept, [["19:a@thread.v2", { quote: q, importance: "urgent", scheduleAt: 1900000000000, post: null }]])
             chats.kept = []
             compare(sender.keepOptions("19:a@thread.v2", boxState()), "")
-            compare(sender.keepOptions("19:a@thread.v2", boxState({ popout: true, scheduleAt: 1900000000000 })), "")
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ popout: true, importance: "urgent" })), "")
             compare(sender.keepOptions("", boxState({ scheduleAt: 1900000000000 })), "")
             compare(chats.kept, [])
+            compare(sender.keepOptions("19:a@thread.v2", boxState({ popout: true, scheduleAt: 1900000000000 })), "")
+            compare(chats.kept, [["19:a@thread.v2", { quote: null, importance: "", scheduleAt: 1900000000000, post: null }]])
         }
         // TASK-1024: an open post composer's fields are kept with its
         // channel's draft, alone too (no quote, flag or schedule).

@@ -3,6 +3,8 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 import com.ost.desktop
 // Teams' app link card (app link unfurling, TASK-0168; measured on winpc
@@ -50,6 +52,29 @@ Rectangle {
     color: card.th.surface
     border.width: 0.67; border.color: card.th.divider
 
+    // By keyboard (TASK-0857): its buttons and the permission link are Tab
+    // stops, in reading order. Collapsed or removed from there, the card
+    // goes: the focus is on `focusAfter`, else on the stop before it.
+    property Item focusAfter: null
+    onVisibleChanged: {
+        if (visible || !FocusWithin.within(card.Window.activeFocusItem, card)) return
+        const to = card.focusAfter || card.nextItemInFocusChain(false)
+        if (to) to.forceActiveFocus(Qt.BacktabFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
+        visible: parent.activeFocus
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: card.th.focusRing(over)
+    }
     Column {
         id: col
         x: 16.67; y: 16.67
@@ -84,6 +109,12 @@ Rectangle {
                 FluentIcon { anchors.centerIn: parent; name: "arrow-minimize-20"; size: 20; color: card.th.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.collapseRequested() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) card.collapseRequested() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) card.collapseRequested() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) card.collapseRequested() }
+                Accessible.onPressAction: card.collapseRequested()
+                Ring { out: 2 }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Collapse preview")
             }
@@ -93,6 +124,12 @@ Rectangle {
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: card.th.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.removeRequested() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) card.removeRequested() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) card.removeRequested() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) card.removeRequested() }
+                Accessible.onPressAction: card.removeRequested()
+                Ring { out: 2 }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Remove URL Preview")
             }
@@ -167,11 +204,19 @@ Rectangle {
             spacing: 4
             FluentIcon { visible: card.permission === "auth"; anchors.verticalCenter: parent.verticalCenter; name: "person-16"; size: 16; color: card.th.brandForeground1 }
             Text {
+                id: permissionLink
+                function press() { card.permission === "install" ? card.showPreviewRequested() : card.signInRequested(card.appCard.auth_url || "") }
                 text: card.permission === "install" ? qsTr("Show Preview") : card.permission === "auth" ? qsTr("Sign in to view card content") : qsTr("Setup")
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 font.family: card.th.font; font.pixelSize: 14; color: card.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: card.permission === "install" ? card.showPreviewRequested() : card.signInRequested(card.appCard.auth_url || "") }
+                TapHandler { onTapped: permissionLink.press() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) permissionLink.press() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) permissionLink.press() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) permissionLink.press() }
+                Accessible.onPressAction: permissionLink.press()
+                Ring { corner: 0; out: 2 }
                 Accessible.role: Accessible.Link
                 Accessible.name: text
             }
@@ -222,9 +267,15 @@ Rectangle {
                 id: gear
                 x: parent.width - 32; y: 12.2; width: 32; height: 31.33; radius: 4
                 color: gearHover.hovered ? card.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "settings-20"; size: 20; color: card.th.textStrong }
+                FluentIcon { anchors.centerIn: parent; name: "settings-20"; size: 20; color: card.th.onFill(gear, card.th.textStrong) }
                 HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.settingsRequested() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) card.settingsRequested() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) card.settingsRequested() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) card.settingsRequested() }
+                Accessible.onPressAction: card.settingsRequested()
+                Ring {}
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Settings")
             }

@@ -6,6 +6,10 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
+import "roving.mjs" as Roving
+import "pill_fit.mjs" as PillFit
 
 // Teams' intelligent recap of a meeting, which its recap card opens in a
 // window of its own (measured on winpc 2026-11-20 from "Event group: OST
@@ -24,9 +28,16 @@ import com.ost.desktop
 // - at the right (495.7 wide): "Shared files" (a white card, radius 8:
 //   "Shared files" 14/20 600, its files as 226 x 32 chips) and a card
 //   with the pills Notes, AI summary, Custom summary (New), Transcript /
-//   Mentions and "+1" for the other, and the chosen one's page.
+//   Mentions and "+1" for the other (in English: as many as fit, the
+//   others under "+N"), and the chosen one's page.
 // The transcript chip opens it on Transcript, the thumbnail and View recap
 // on AI summary (Teams' defaultRightTab).
+// By keyboard (TASK-0857), in the order it reads: Meeting Recaps; the band,
+// one Tab stop, Left and Right along it; Manage; each row of pills one stop,
+// on the chosen one, the arrows only moving and Enter or Space choosing;
+// Attendance; then the chosen page's own: AI summary's topics are one stop
+// (Up and Down), so are the template cards with Previous and Next (Left and
+// Right), and Tab goes from a card of yours to its Actions.
 Window {
     id: win
     // Another account, or a refused sign-in (accountGone): the recap it shows is the
@@ -102,6 +113,7 @@ Window {
     /// (the transcript with its speakers, Mentions, the AI notes) goes and
     /// the recap loads again, through the masking as it is now.
     function reloadForMasking() {
+        Qt.callLater(win.keepKeys, win.keysHome())
         win.data_ = null
         win.mentions = null
         win.aiNotes = null
@@ -110,6 +122,18 @@ Window {
         // A custom summary shown is asked for again, its answer masked as
         // it is now (one on its way is masked as it arrives; Codex).
         if (win.summaryState === "done") win.summarize(win.summaryKey, win.summaryOdb)
+    }
+    /// Where the keyboard goes when what it is on goes away: a place in the
+    /// same part of the window that stays.
+    function keysHome() {
+        const f = win.activeFocusItem
+        return FocusWithin.within(f, right) ? rightPills : FocusWithin.within(f, left) ? leftPills : FocusWithin.within(f, band) ? band : null
+    }
+    /// It went (an answer came in, or the recap is loading again): Qt leaves
+    /// the focus on the hidden button, or on nothing if that was made anew.
+    function keepKeys(home) {
+        const f = win.activeFocusItem
+        if (home && (!f || f === win.contentItem || !f.visible)) (home.visible ? home : rightPills).forceActiveFocus(Qt.OtherFocusReason)
     }
     // Audio recap: Teams' mini player pops out at once ("Generating..."),
     // then plays the audio recap or says why there isn't one.
@@ -183,6 +207,7 @@ Window {
         target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf(win.tag) !== 0) return
+            Qt.callLater(win.keepKeys, win.keysHome())
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
             const what = id.slice(win.tag.length)
@@ -282,7 +307,7 @@ Window {
         id: header
         y: titleRow.height; width: parent.width; height: 61
         color: win.th.surface
-        IconBtn { x: 20; y: 18.2; width: 20; height: 24; icon: "home-20"; tip: qsTr("Meeting Recaps"); onClicked: win.goToChat() }
+        IconBtn { stop: true; x: 20; y: 18.2; width: 20; height: 24; icon: "home-20"; tip: qsTr("Meeting Recaps"); onClicked: win.goToChat() }
         Text {
             x: 60; y: 17.2; width: parent.width - 80
             elide: Text.ElideRight
@@ -302,29 +327,34 @@ Window {
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             font.family: win.th.font; font.pixelSize: 14; color: win.th.text
         }
-        Row {
+        RovingRow {
+            id: band
             anchors { right: parent.right; rightMargin: 20 }
             y: 8; spacing: 0
+            items: [audioButton, shareButton, clipchampButton, copilotButton, moreButton]
             // Teams' Audio recap (126 x 32, headphones): an AI audio recap
             // of the meeting in its mini player.
             BandButton { id: audioButton; visible: !!win.data_ && !!win.data_.audioRecap; icon: "headphones-20"; label: qsTr("Audio recap"); active: !!win.audioPlayer; onClicked: win.openAudioRecap() }
-            BandButton { icon: "share-20"; label: qsTr("Share"); onClicked: shareMenu.popup(this, 0, height + 4) }
+            BandButton { id: shareButton; menu: shareMenu; icon: "share-20"; label: qsTr("Share"); onClicked: shareMenu.popup(this, 0, height + 4) }
             // Teams' "Open in Clipchamp" (MeetingRecap.enableOpenInClipchamp's
             // label for Watch in browser): the recording's web page.
-            BandButton { visible: !!win.extras && !!win.extras.clipchamp; icon: "open-20"; label: qsTr("Open in Clipchamp"); onClicked: Backends.core.openExternal(win.extras.clipchamp) }
+            BandButton { id: clipchampButton; visible: !!win.extras && !!win.extras.clipchamp; icon: "open-20"; label: qsTr("Open in Clipchamp"); onClicked: Backends.core.openExternal(win.extras.clipchamp) }
             // Copilot (licensed users): the Copilot pane over the right side.
             BandButton {
+                id: copilotButton
                 visible: !!win.extras && win.extras.copilot
                 icon: "copilot-16"; label: qsTr("Copilot")
                 onClicked: win.toggleCopilot()
                 ToolTip.visible: bbHoverCopilot.hovered; ToolTip.text: win.copilotOpen ? qsTr("Close Copilot") : qsTr("Open Copilot"); ToolTip.delay: 500
                 HoverHandler { id: bbHoverCopilot }
             }
-            IconBtn { y: 1; width: 32; height: 30; icon: "more-horizontal-20"; tip: qsTr("More options"); onClicked: moreMenu.popup(this, width - moreMenu.width, height + 4) }
+            IconBtn { id: moreButton; menu: moreMenu; y: 1; width: 32; height: 30; icon: "more-horizontal-20"; tip: qsTr("More options"); onClicked: moreMenu.popup(this, width - moreMenu.width, height + 4) }
         }
         Menu {
             id: shareMenu
-            MenuItem { text: qsTr("Share recap access"); onTriggered: shareDialog.openFor(win.recap) }
+            // (Closed first: the focus is back on Share before the dialog
+            // takes it, which so gives it back there.)
+            MenuItem { text: qsTr("Share recap access"); onTriggered: { shareMenu.close(); shareDialog.openFor(win.recap) } }
             MenuItem {
                 text: qsTr("Copy link")
                 onTriggered: shareDialog.copyLink(win.recap)
@@ -383,6 +413,14 @@ Window {
                     }
                     HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: manageMenu.open() }
+                    function openByKeys() { manageMenu.open(); manageMenu.focusRing = true }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) manageBtn.openByKeys() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) manageBtn.openByKeys() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) manageBtn.openByKeys() }
+                    // (White in every theme, as its text: it lies on the player.)
+                    FocusOutline { border.color: "#FFFFFF" }
+                    Accessible.onPressAction: manageBtn.openByKeys()
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Manage")
                 }
                 // Teams' Manage menu: dark, over the player (Download; Expires
@@ -406,11 +444,14 @@ Window {
                     }
                 }
             }
-            Row {
+            RovingRow {
+                id: leftPills
                 x: 12; y: player.height + 12.3; spacing: 8
+                items: [leftRep]
                 Repeater {
+                    id: leftRep
                     model: [{ k: "Speakers", t: qsTr("Speakers") }, { k: "Topics", t: qsTr("Topics") }, { k: "Chapters", t: qsTr("Chapters") }]
-                    Pill { required property var modelData; label: modelData.t; chosen: win.leftPill === modelData.k; onClicked: win.leftPill = modelData.k }
+                    Pill { required property var modelData; group: leftPills; label: modelData.t; chosen: win.leftPill === modelData.k; onClicked: win.leftPill = modelData.k }
                 }
             }
             Text {
@@ -447,6 +488,8 @@ Window {
         // Shared files and the right-hand pills.
         Rectangle {
             id: files
+            // (Under the Copilot pane they are out of reach, as is the card below.)
+            enabled: !win.copilotOpen
             x: win.recording ? left.x + left.width + 7.6 : 12; y: 49; width: parent.width - x - (win.recording ? 13 : 12); height: 89.3
             radius: 8; color: win.th.surface
             border.color: win.th.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
@@ -460,55 +503,87 @@ Window {
                 visible: win.hasAttendance
                 // Teams' two-column file grid (226.2 in the 495.7 column,
                 // 609 across a transcript-only recap's full width).
+                id: attendanceItem
                 x: 15.7; y: 42.7; width: (files.width - 43.3) / 2; height: 32; radius: 4
                 color: attHover.hovered ? win.th.rowHover : win.th.surface
                 border.color: win.th.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
-                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: win.th.brand }
-                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
+                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: win.th.onFill(attendanceItem, win.th.brand) }
+                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: win.th.font; font.pixelSize: 12; color: win.th.onFill(attendanceItem, win.th.text) }
                 HoverHandler { id: attHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.openAttendance() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) win.openAttendance() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) win.openAttendance() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) win.openAttendance() }
+                FocusOutline {}
+                Accessible.onPressAction: win.openAttendance()
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Attendance")
             }
         }
         Rectangle {
             id: right
+            enabled: !win.copilotOpen
             x: files.x; y: files.y + files.height + 8; width: files.width; height: parent.height - y - 14
             radius: 8; color: win.th.surface; clip: true
             border.color: win.th.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
-            // Teams shows four pills and puts the fifth under "+1"
-            // (Transcript or Mentions, whichever isn't chosen).
+            // As many pills as fit, the rest under "+N" (pill_fit.mjs); in
+            // English that is "+1", with Transcript or Mentions in it.
             // (Custom summary asks Copilot: not offered while the
             // organization's policy turns Copilot off.)
             readonly property bool copilotAllowed: { try { return JSON.parse(Backends.settings.managedPolicyJson()).copilot !== false } catch (e) { return true } }
             readonly property var all: [
                 { k: "Notes", t: qsTr("Notes") }, { k: "AINotes", t: qsTr("AI summary") }, { k: "CustomSummary", t: qsTr("Custom summary"), isNew: true },
-                { k: "Transcript", t: qsTr("Transcript") }, { k: "Mentions", t: qsTr("Mentions") }].filter(p => p.k !== "CustomSummary" || copilotAllowed)
-            // Teams: Transcript fourth when opened on it (the transcript
-            // chip), otherwise Mentions; the other under "+1".
-            property string fourth: win.startTab === "transcript" ? "Transcript" : "Mentions"
-            Connections { target: win; function onRightPillChanged() { if (win.rightPill === "Transcript" || win.rightPill === "Mentions") right.fourth = win.rightPill } }
-            // (Full width, without the recording card, all five fit.)
-            // (Teams then puts Mentions before Transcript.)
-            readonly property var shown: win.recording ? all.filter(p => p.k !== (fourth === "Transcript" ? "Mentions" : "Transcript")) : [all[0], all[1], all[2], all[4], all[3]]
-            readonly property var hidden: all.filter(p => shown.indexOf(p) < 0)
-            Row {
-                x: 12; y: 12.7; spacing: 8
-                Repeater {
-                    model: right.shown
-                    Pill { required property var modelData; label: modelData.t; isNew: !!modelData.isNew; chosen: win.rightPill === modelData.k; onClicked: win.rightPill = modelData.k }
-                }
+                { k: "Mentions", t: qsTr("Mentions") }, { k: "Transcript", t: qsTr("Transcript") }].filter(p => p.k !== "CustomSummary" || copilotAllowed)
+            /// The indexes in `all` of the pills that show.
+            readonly property var shown: {
+                const w = []
+                for (let i = 0; i < rightRep.count; i++) w.push(rightRep.itemAt(i)?.width ?? 0)
+                return PillFit.shown(w, all.findIndex(p => p.k === win.rightPill), width - 12 - 3, 8, moreText.implicitWidth + 4 + 12 + 21.4)
             }
-            Pill {
-                visible: right.hidden.length > 0
-                anchors { right: parent.right; rightMargin: 3 }
-                y: 12.7; label: qsTr("+%1").arg(right.hidden.length); chevron: true
-                onClicked: overflow.popup(this, 0, height + 4)
+            readonly property var hidden: all.filter((p, i) => shown.indexOf(i) < 0)
+            // ("+N" as wide as with the most it can count: its own width
+            // would change with what it decides.)
+            Text { id: moreText; visible: false; textFormat: Text.PlainText; text: qsTr("+%1").arg(right.all.length); font.family: win.th.font; font.pixelSize: 13 }
+            Group {
+                id: rightPills
+                y: 12.7; width: parent.width; height: 31.3
+                items: [rightRep, overflowPill]
+                Row {
+                    x: 12; spacing: 8
+                    Repeater {
+                        id: rightRep
+                        // (By number: with the array as its model every pill, the
+                        // keyboard's too, would be made anew when the array is.)
+                        model: right.all.length
+                        Pill {
+                            required property int index
+                            readonly property var page: right.all[index] || ({})
+                            visible: right.shown.indexOf(index) >= 0
+                            // (Hidden with the keyboard on it: on to the chosen one, once that is marked.)
+                            onVisibleChanged: if (!visible && activeFocus) Qt.callLater(rightPills.toSelected)
+                            group: rightPills
+                            label: page.t || ""; isNew: !!page.isNew; chosen: win.rightPill === page.k
+                            onClicked: win.rightPill = page.k
+                        }
+                    }
+                }
+                Pill {
+                    id: overflowPill
+                    visible: right.hidden.length > 0
+                    anchors { right: parent.right; rightMargin: 3 }
+                    label: qsTr("+%1").arg(right.hidden.length); chevron: true
+                    Accessible.name: qsTr("show %n more items", "", right.hidden.length)
+                    menu: overflow
+                    onClicked: overflow.popup(this, 0, height + 4)
+                }
             }
             Menu {
                 id: overflow
                 Repeater {
                     model: right.hidden
-                    MenuItem { required property var modelData; text: modelData.t; onTriggered: win.rightPill = modelData.k }
+                    // (Closed first: the choice makes this list anew, and a menu
+                    // whose chosen item is gone stays open.)
+                    MenuItem { required property var modelData; text: modelData.t; onTriggered: { const k = modelData.k; overflow.close(); win.rightPill = k } }
                 }
             }
             Rectangle { y: 52.7; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
@@ -559,6 +634,7 @@ Window {
                     lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.textSecondary
                 }
                 IconBtn {
+                    stop: true
                     visible: aiPage.notes.length + aiPage.tasks.length > 0
                     anchors { right: parent.right; rightMargin: 22.6 }
                     y: 9; width: 32; height: 31.3; icon: "copy-20"
@@ -567,6 +643,8 @@ Window {
                 }
                 Flickable {
                     id: aiFlick
+                    // (Scrolls to the keyboard's focus, not under a press.)
+                    FocusFollow { view: aiFlick }
                     y: 49; width: parent.width; height: parent.height - y - 1
                     clip: true; contentHeight: aiColumn.height + 8; boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { policy: aiFlick.contentHeight > aiFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
@@ -589,6 +667,12 @@ Window {
                                 color: expandHover.hovered ? win.th.brand : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                                 HoverHandler { id: expandHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: aiPage.setAll(!aiPage.allOpen) }
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) aiPage.setAll(!aiPage.allOpen) }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) aiPage.setAll(!aiPage.allOpen) }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) aiPage.setAll(!aiPage.allOpen) }
+                                FocusOutline { anchors.margins: -2 }
+                                Accessible.onPressAction: aiPage.setAll(!aiPage.allOpen)
                                 Accessible.role: Accessible.Button; Accessible.name: text
                             }
                         }
@@ -598,44 +682,56 @@ Window {
                             text: qsTr("We didn't find any notes for this meeting.")
                             lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                         }
-                        Repeater {
-                            model: aiPage.notes
-                            Column {
-                                id: topic
-                                required property var modelData
-                                required property int index
-                                readonly property bool opened: !!aiPage.open[index]
-                                width: aiColumn.width
-                                Item {
-                                    width: parent.width; height: Math.max(32, l1Text.implicitHeight + 12)
-                                    FluentIcon {
-                                        visible: (topic.modelData.details || []).length > 0
-                                        x: 4; y: 9; size: 14
-                                        name: topic.opened ? "caret-down-12-filled" : "caret-right-12-filled"; color: win.th.text
-                                    }
-                                    Text {
-                                        id: l1Text
-                                        x: 29; y: 6; width: parent.width - 29
-                                        textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                        text: (topic.modelData.title ? "<b>" + win.th.esc(topic.modelData.title) + ":</b> " : "") + win.th.esc(topic.modelData.summary)
-                                        lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
-                                    }
-                                    HoverHandler { enabled: (topic.modelData.details || []).length > 0; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { enabled: (topic.modelData.details || []).length > 0; onTapped: aiPage.toggle(topic.index) }
-                                    Accessible.role: Accessible.Button; Accessible.name: (topic.modelData.title || "") + " " + topic.modelData.summary
-                                }
-                                Repeater {
-                                    model: topic.opened ? topic.modelData.details : []
+                        RovingColumn {
+                            width: parent.width
+                            items: [topicRep]
+                            activeFocusOnTab: aiPage.notes.some(n => (n.details || []).length > 0) || activeFocus
+                            Repeater {
+                                id: topicRep
+                                model: aiPage.notes
+                                Column {
+                                    id: topic
+                                    required property var modelData
+                                    required property int index
+                                    readonly property bool opened: !!aiPage.open[index]
+                                    // (A topic with no points opens nothing: the arrows pass it by.)
+                                    readonly property bool disabled: (modelData.details || []).length === 0
+                                    onActiveFocusChanged: if (activeFocus) topicRow.forceActiveFocus(Qt.TabFocusReason)
+                                    width: aiColumn.width
                                     Item {
-                                        required property var modelData
-                                        width: topic.width; height: Math.max(32, l2Text.implicitHeight + 12)
-                                        Text { x: 30; y: 6; text: "•"; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
+                                        id: topicRow
+                                        width: parent.width; height: Math.max(32, l1Text.implicitHeight + 12)
+                                        FluentIcon {
+                                            visible: (topic.modelData.details || []).length > 0
+                                            x: 4; y: 9; size: 14
+                                            name: topic.opened ? "caret-down-12-filled" : "caret-right-12-filled"; color: win.th.text
+                                        }
                                         Text {
-                                            id: l2Text
-                                            x: 46.9; y: 6; width: parent.width - 46.9
+                                            id: l1Text
+                                            x: 29; y: 6; width: parent.width - 29
                                             textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                            text: "<b>" + win.th.esc(parent.modelData.topic) + ":</b> " + win.th.esc(parent.modelData.text)
+                                            text: (topic.modelData.title ? "<b>" + win.th.esc(topic.modelData.title) + ":</b> " : "") + win.th.esc(topic.modelData.summary)
                                             lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
+                                        }
+                                        HoverHandler { enabled: (topic.modelData.details || []).length > 0; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { enabled: (topic.modelData.details || []).length > 0; onTapped: aiPage.toggle(topic.index) }
+                                        FocusOutline {}
+                                        Accessible.onPressAction: if (!topic.disabled) aiPage.toggle(topic.index)
+                                        Accessible.role: Accessible.Button; Accessible.name: (topic.modelData.title || "") + " " + topic.modelData.summary
+                                    }
+                                    Repeater {
+                                        model: topic.opened ? topic.modelData.details : []
+                                        Item {
+                                            required property var modelData
+                                            width: topic.width; height: Math.max(32, l2Text.implicitHeight + 12)
+                                            Text { x: 30; y: 6; text: "•"; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
+                                            Text {
+                                                id: l2Text
+                                                x: 46.9; y: 6; width: parent.width - 46.9
+                                                textFormat: Text.StyledText; wrapMode: Text.Wrap
+                                                text: "<b>" + win.th.esc(parent.modelData.topic) + ":</b> " + win.th.esc(parent.modelData.text)
+                                                lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
+                                            }
                                         }
                                     }
                                 }
@@ -728,10 +824,16 @@ Window {
                         Text { id: addNotesText; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add notes"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(addNotes, win.th.text) }
                     }
                     HoverHandler { id: addNotesHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        enabled: win.notesState !== "making"
-                        onTapped: { win.notesState = "making"; Backends.core.eventsRequest("recapNotes", win.tag + "notes", JSON.stringify({ recap: win.recap })) }
-                    }
+                    readonly property bool on: win.notesState !== "making"
+                    function make() { win.notesState = "making"; Backends.core.eventsRequest("recapNotes", win.tag + "notes", JSON.stringify({ recap: win.recap })) }
+                    TapHandler { enabled: addNotes.on; onTapped: addNotes.make() }
+                    // (While they are made it keeps the focus, and does nothing.)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, addNotes.on)) addNotes.make() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, addNotes.on)) addNotes.make() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, addNotes.on)) addNotes.make() }
+                    FocusOutline {}
+                    Accessible.onPressAction: if (addNotes.on) addNotes.make()
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Add notes")
                 }
                 Item { width: 1; height: 12 }
@@ -841,8 +943,9 @@ Window {
                 // card is NeutralBackground1Selected with a brand checkmark
                 // (20, in a 32 px area 8 from its right); on yours, hovering
                 // shows "..." (25, Actions) there instead.
-                Item {
+                Group {
                     id: cards
+                    items: [previousCards, cardRepeater, nextCards]
                     width: parent.width; height: 50.7
                     readonly property var all: {
                         const mine = (win.templates || []).map(x => ({ key: x.id, t: x.name, d: qsTr("Created by you"), odb: true }))
@@ -859,61 +962,31 @@ Window {
                     property int page: 0
                     readonly property int pages: Math.ceil(all.length / perPage)
                     onPagesChanged: if (page > pages - 1) page = Math.max(0, pages - 1)
+                    /// Previous or Next: at the last page the button goes, and
+                    /// the keyboard on to the other one.
+                    function turn(by, button, other) {
+                        page += by
+                        if (button.activeFocus && !button.visible) other.forceActiveFocus(Qt.OtherFocusReason)
+                    }
+                    readonly property var pageCards: all.slice(page * perPage, (page + 1) * perPage)
                     readonly property real cardWidth: (width - 8 * (perPage - 1)) / perPage
                     Row {
                         spacing: 8
                         Repeater {
                             id: cardRepeater
-                            model: cards.all.slice(cards.page * cards.perPage, (cards.page + 1) * cards.perPage)
-                            Rectangle {
-                                id: card
-                                required property var modelData
-                                readonly property bool chosen: !modelData.create && win.summaryKey === modelData.key
-                                readonly property bool menuShown: !!modelData.odb && (cardHover.hovered || win.menuFor === modelData.key)
-                                readonly property Item moreButton: moreBtn
-                                width: cards.cardWidth; height: 50.7; radius: 4
-                                color: chosen ? win.th.pick("#EBEBEB", "#383838") : cardHover.hovered ? win.th.rowHover : win.th.surface
-                                FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
-                                Row {
-                                    x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                                    FluentIcon { visible: !!card.modelData.create; anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 20; color: win.th.onFill(card, win.th.text) }
-                                    Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: card.modelData.t; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(card, win.th.text) }
-                                }
-                                HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        if (card.modelData.create) templateEditor.openNew(win.templates || [])
-                                        else win.choose(card.modelData.key, !!card.modelData.odb)
-                                    }
-                                }
-                                Item {
-                                    visible: !card.modelData.create
-                                    anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                                    width: 32; height: 32
-                                    FluentIcon { visible: card.chosen && !card.menuShown; anchors.centerIn: parent; name: "checkmark-20"; size: 20; color: win.th.onFill(card, win.th.brandForeground1) }
-                                    Rectangle {
-                                        id: moreBtn
-                                        visible: card.menuShown
-                                        anchors.centerIn: parent; width: 25; height: 25; radius: 4
-                                        color: moreHover.hovered ? win.th.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: win.th.onFill(moreBtn, win.th.textStrong) }
-                                        HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
-                                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Actions")
-                                    }
-                                }
-                                ToolTip.visible: cardHover.hovered && !card.menuShown && !!card.modelData.d
-                                ToolTip.text: card.modelData.d || ""
-                                ToolTip.delay: 500
-                                Accessible.role: Accessible.PageTab; Accessible.name: modelData.t
-                                Accessible.selected: chosen
-                            }
+                            // (By number: a card stays, the keyboard on it, when
+                            // the templates are read again. None before they have come.)
+                            model: win.templates === null ? 0 : cards.pageCards.length
+                            TemplateCard {}
                         }
                     }
-                    IconBtn { visible: cards.page > 0; x: -12; y: 12.8; width: 25; height: 25; icon: "chevron-left-20"; tip: qsTr("Previous templates"); onClicked: cards.page-- }
-                    IconBtn { visible: cards.page < cards.pages - 1; x: cards.width - 13; y: 12.8; width: 25; height: 25; icon: "chevron-right-20"; tip: qsTr("Next templates"); onClicked: cards.page++ }
+                    IconBtn { id: previousCards; visible: cards.page > 0; x: -12; y: 12.8; width: 25; height: 25; icon: "chevron-left-20"; tip: qsTr("Previous templates"); onClicked: cards.turn(-1, previousCards, nextCards) }
+                    IconBtn { id: nextCards; visible: cards.page < cards.pages - 1; x: cards.width - 13; y: 12.8; width: 25; height: 25; icon: "chevron-right-20"; tip: qsTr("Next templates"); onClicked: cards.turn(1, nextCards, previousCards) }
                 }
                 Flickable {
+                    id: summaryFlick
+                    // (Scrolls to the keyboard's focus, not under a press.)
+                    FocusFollow { view: summaryFlick }
                     y: cards.height + 16; width: parent.width; height: parent.height - y
                     contentHeight: sumCol.implicitHeight; clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -975,6 +1048,12 @@ Window {
                             }
                             HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: Backends.core.copyText(win.summaryText) }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.copyText(win.summaryText) }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.copyText(win.summaryText) }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.copyText(win.summaryText) }
+                            FocusOutline {}
+                            Accessible.onPressAction: Backends.core.copyText(win.summaryText)
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Copy all")
                         }
                     }
@@ -1014,6 +1093,7 @@ Window {
                 anchors { right: parent.right; rightMargin: 12; bottom: parent.bottom; bottomMargin: 0 }
                 height: 31.3
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Is this transcript useful?"); font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
+                // (They do nothing yet, for the mouse either: no Tab stops.)
                 IconBtn { width: 32; height: 31.3; icon: "copilot-like-20"; tip: qsTr("Useful") }
                 IconBtn { width: 32; height: 31.3; icon: "copilot-dislike-20"; tip: qsTr("Not useful") }
             }
@@ -1033,7 +1113,13 @@ Window {
             width: parent.width; height: 44; color: "transparent"
             FluentIcon { x: 16; y: 12; size: 20; name: "copilot-color-48"; color: win.th.text }
             Text { x: 44; y: 12; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Copilot"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.text }
-            IconBtn { x: parent.width - 44; y: 6; width: 32; height: 31.3; icon: "dismiss-20"; tip: qsTr("Close Copilot"); onClicked: win.copilotOpen = false }
+            IconBtn {
+                id: closeCopilot
+                stop: true
+                x: parent.width - 44; y: 6; width: 32; height: 31.3; icon: "dismiss-20"; tip: qsTr("Close Copilot")
+                // (It goes with its pane: the keyboard back to the band's button.)
+                onClicked: { const keys = activeFocus; win.copilotOpen = false; if (keys) copilotButton.forceActiveFocus(Qt.OtherFocusReason) }
+            }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: win.th.divider }
         }
         BusyIndicator { anchors.centerIn: parent; running: win.copilotOpen && !win.copilotLaunch; visible: running }
@@ -1112,31 +1198,62 @@ Window {
         property string question
         property string area
         height: 35.3
-        Row {
+        RovingRow {
             anchors.right: parent.right; y: 4
+            items: [thumbs]
             Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fb.question; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
             Repeater {
+                id: thumbs
                 model: [{ k: "compliment", icon: "thumb-like-16", tip: qsTr("Like") }, { k: "problem", icon: "thumb-dislike-16", tip: qsTr("Dislike") }]
                 Rectangle {
+                    id: thumb
                     required property var modelData
                     width: 32; height: 31.3; radius: 4
                     color: thumbHover.hovered ? win.th.rowHover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon + (thumbHover.hovered ? "-filled" : ""); size: 16; color: win.th.onFill(parent, win.th.text) }
                     HoverHandler { id: thumbHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            console.info("RECAP ai feedback", fb.area, parent.modelData.k)
-                            Backends.core.requestFeedback(parent.modelData.k, "Intelligent recap", "AI summary " + fb.area + ": " + (win.recap.subject || ""))
-                        }
+                    function press() {
+                        console.info("RECAP ai feedback", fb.area, modelData.k)
+                        Backends.core.requestFeedback(modelData.k, "Intelligent recap", "AI summary " + fb.area + ": " + (win.recap.subject || ""))
                     }
+                    TapHandler { onTapped: thumb.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: thumb.press()
                     ToolTip.visible: thumbHover.hovered; ToolTip.text: modelData.tip; ToolTip.delay: 500
                     Accessible.role: Accessible.Button; Accessible.name: fb.question + " " + modelData.tip
                 }
             }
         }
     }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: win.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+    // A keyboard group whose items don't all stand in one Row (RovingRow is
+    // for one that is): one Tab stop, Left and Right through `items`.
+    component Group: Item {
+        id: group
+        property list<Item> items
+        property bool wrap: false
+        property Item current: null
+        property Item selected: null
+        property int lastIndex: -1
+        function toSelected() { if (selected) selected.forceActiveFocus(Qt.OtherFocusReason) }
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) Roving.entered(group)
+        // keyboard-group: the arrows go through the items, Enter and Space press one
+        Keys.onPressed: e => { e.accepted = Roving.keyPressed(group, e, win.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+    }
     component IconBtn: Rectangle {
         id: ib
+        /// A Tab stop of its own (not one of a group's).
+        property bool stop: false
+        /// The menu it opens, if it does: by keyboard on its first choice.
+        property Menu menu: null
+        function pressByKeys() { ib.clicked(); if (menu) menu.currentIndex = 0 }
         property string icon
         property string tip
         signal clicked()
@@ -1145,6 +1262,12 @@ Window {
         FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: win.th.onFill(ib, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
+        activeFocusOnTab: stop  // focus-stop: fixed per button
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ib.pressByKeys() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ib.pressByKeys() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ib.pressByKeys() }
+        FocusOutline {}
+        Accessible.onPressAction: ib.pressByKeys()
         ToolTip.visible: ibh.hovered && !!tip
         ToolTip.text: tip
         ToolTip.delay: 500
@@ -1156,17 +1279,21 @@ Window {
         property string label
         /// Teams' brand colour while what it opened is open (Audio recap).
         property bool active: false
+        /// The menu it opens, if it does: by keyboard on its first choice.
+        property Menu menu: null
         signal clicked()
         height: 32; width: bbRow.implicitWidth + 24; radius: 4
         color: bbh.hovered ? win.th.rowHover : "transparent"
         Row {
             id: bbRow
             anchors.centerIn: parent; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 20; color: bb.active ? win.th.brandForeground1 : win.th.onFill(bb, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: win.th.font; font.pixelSize: 14; color: bb.active ? win.th.brandForeground1 : win.th.onFill(bb, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 20; color: win.th.onFill(bb, bb.active ? win.th.brandForeground1 : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(bb, bb.active ? win.th.brandForeground1 : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: { bb.clicked(); if (menu) menu.currentIndex = 0 }
         Accessible.role: Accessible.Button; Accessible.name: label
     }
     component Pill: Rectangle {
@@ -1175,6 +1302,13 @@ Window {
         property bool chosen: false
         property bool isNew: false
         property bool chevron: false
+        /// The menu it opens, if it does: by keyboard on its first choice.
+        property Menu menu: null
+        /// Its keyboard group, which Tab enters on the chosen pill.
+        property Item group: null
+        function mark() { if (chosen && group) { group.current = pill; group.selected = pill } }
+        onChosenChanged: mark()
+        Component.onCompleted: mark()
         signal clicked()
         height: 31.3; radius: 15
         width: pillRow.implicitWidth + 21.4
@@ -1184,18 +1318,22 @@ Window {
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: win.th.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: pill.chosen ? win.th.pick("#4F52B2", "#A6A7DC", "#FFFF00") : win.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: win.th.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: win.th.onFill(pill, pill.chosen ? win.th.pick("#4F52B2", "#A6A7DC", "#FFFF00") : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
             Rectangle {
+                id: newBadge
                 visible: pill.isNew
                 anchors.verticalCenter: parent.verticalCenter
-                width: 32.6; height: 20; radius: 10; color: win.th.pick("#5B5FC7", "#7F85F5", "#FFFF00")
-                Text { anchors.centerIn: parent; text: qsTr("New"); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                width: Math.max(32.6, newText.implicitWidth + 12.6); height: 20; radius: 10; color: win.th.onFill(pill, win.th.pick("#5B5FC7", "#7F85F5", "#FFFF00"))
+                Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: win.th.onFill(newBadge, "#FFFFFF") }
             }
-            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.th.textSecondary }
+            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.th.onFill(pill, win.th.textSecondary) }
         }
         HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }
+        FocusOutline { radius: pill.radius }
+        Accessible.onPressAction: { pill.clicked(); if (menu) menu.currentIndex = 0 }
         Accessible.role: Accessible.Button; Accessible.name: label
+        Accessible.checkable: !!group; Accessible.checked: chosen
     }
 
     function pillForTest(k) { win.rightPill = k }
@@ -1219,7 +1357,7 @@ Window {
     function templateActionForTest(action, id) { const t = (win.templates || []).find(x => x.id === id); win.templateAction(action, id, t ? t.name : "") }
     function templateMenuForTest(id) {
         for (let i = 0; i < cardRepeater.count; i++) {
-            const c = cardRepeater.itemAt(i)
+            const c = cardRepeater.itemAt(i) as TemplateCard
             if (c && c.modelData.key === id) { win.openTemplateMenu(c.moreButton, c.modelData); return true }
         }
         return false
@@ -1234,8 +1372,60 @@ Window {
     function bandForTest() {
         const out = []
         for (const b of [audioButton]) if (b.visible) { const p = b.mapToItem(win.contentItem, 0, 0); out.push({ label: b.label, x: p.x, y: p.y, w: b.width, h: b.height }) }
-        return JSON.stringify({ band: out, recording: win.recording, pills: right.shown.map(p => p.k), hidden: right.hidden.map(p => p.k), clipchamp: !!(win.extras && win.extras.clipchamp), files: { x: files.x, w: files.width } })
+        return JSON.stringify({ band: out, recording: win.recording, pills: right.shown.map(i => right.all[i].k), hidden: right.hidden.map(p => p.k), clipchamp: !!(win.extras && win.extras.clipchamp), files: { x: files.x, w: files.width } })
     }
     function stateForTest() { return JSON.stringify({ loading: win.loading, pill: win.rightPill, attendance: win.hasAttendance, player: !!(win.data_ && win.data_.player), recording: win.recording, audio: !!(win.data_ && win.data_.audioRecap), transcript: win.data_ ? (win.data_.transcript || []).length : -1, thread: win.recap.thread_id || "", link: win.data_ ? win.data_.link : "" }) }
     function shareDialogForTest() { return shareDialog }
+
+    component TemplateCard: Rectangle {
+        id: card
+        // keyboard-group: cards, the Group it stands in: Enter and Space press the card or its Actions
+        required property int index
+        readonly property var modelData: cards.pageCards[index] || ({})
+        readonly property bool chosen: !modelData.create && win.summaryKey === modelData.key
+        readonly property bool menuShown: !!modelData.odb && (cardHover.hovered || win.menuFor === modelData.key || activeFocus || moreBtn.activeFocus)
+        readonly property Item moreButton: moreBtn
+        width: cards.cardWidth; height: 50.7; radius: 4
+        color: chosen ? win.th.pick("#EBEBEB", "#383838") : cardHover.hovered ? win.th.rowHover : win.th.surface
+        FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
+        Row {
+            x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            FluentIcon { visible: !!card.modelData.create; anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 20; color: win.th.onFill(card, win.th.text) }
+            Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: card.modelData.t; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(card, win.th.text) }
+        }
+        HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
+        function press() {
+            if (card.modelData.create) templateEditor.openNew(win.templates || [])
+            else win.choose(card.modelData.key, !!card.modelData.odb)
+        }
+        TapHandler { onTapped: card.press() }
+        FocusOutline {}
+        Accessible.onPressAction: card.press()
+        Item {
+            visible: !card.modelData.create
+            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+            width: 32; height: 32
+            FluentIcon { visible: card.chosen && !card.menuShown; anchors.centerIn: parent; name: "checkmark-20"; size: 20; color: win.th.onFill(card, win.th.brandForeground1) }
+            Rectangle {
+                id: moreBtn
+                visible: card.menuShown
+                anchors.centerIn: parent; width: 25; height: 25; radius: 4
+                color: moreHover.hovered ? win.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: win.th.onFill([moreBtn, card], win.th.textStrong) }
+                HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
+                // (A Tab stop after its card, which shows it.)
+                activeFocusOnTab: true
+                FocusOutline {}
+                Accessible.description: card.modelData.t || ""
+                Accessible.onPressAction: { win.openTemplateMenu(moreBtn, card.modelData); templateMenu.focusRing = true }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Actions")
+            }
+        }
+        ToolTip.visible: cardHover.hovered && !card.menuShown && !!card.modelData.d
+        ToolTip.text: card.modelData.d || ""
+        ToolTip.delay: 500
+        Accessible.role: Accessible.PageTab; Accessible.name: modelData.t || ""
+        Accessible.selected: chosen
+    }
 }

@@ -86,6 +86,19 @@ function scrims(source) {
 /// Theme's scrim, by whatever name the file has its theme.
 const OF_THE_THEME = /^(?:\w+\.)?Rectangle \{ color: (?:\w+\.)+dialogScrim;? \}$/;
 
+/// Whether the window stays visible behind a scrim, whatever the theme: the
+/// theme's own, "transparent", or colors that each have an alpha under 1.
+/// Anything this can't read counts as opaque.
+function seeThrough(scrim) {
+    if (OF_THE_THEME.test(scrim)) return true;
+    const color = /^(?:\w+\.)?Rectangle \{ color: (.+?);? \}$/.exec(scrim)?.[1] ?? "";
+    const rgba = /^Qt\.rgba\((?:[^,()]+,){3} ?(0?\.\d+|0|1(?:\.0+)?)\)$/.exec(color);
+    if (rgba) return Number(rgba[1]) < 1;
+    const one = /^["'](?:transparent|#(?!ff)[0-9a-f]{8})["']$/i;
+    const each = /^(?:\w+\.)+(?:pick|hc)\(([^()]*)\)$/.exec(color);
+    return each ? each[1].split(",").every(c => one.test(c.trim())) : one.test(color);
+}
+
 function qmlFiles(dir) {
     return readdirSync(dir).flatMap(n => {
         const p = join(dir, n);
@@ -117,6 +130,18 @@ test("every dialog's scrim is the theme's, or listed", () => {
     const listed = [...MEASURED, ...OPEN];
     const bad = ours.filter(s => !OF_THE_THEME.test(s.scrim) && !listed.some(l => l.file === s.file && l.scrim === s.scrim));
     assert.deepEqual(bad.map(s => `${s.file}:${s.line} ${s.scrim}`), [], "use Theme.dialogScrim, or list Teams' measurement");
+});
+
+test("no scrim hides the window, in the files other changes are at work on either", () => {
+    const theirs = all.filter(s => IN_OTHER_HANDS.includes(basename(s.file)));
+    assert.deepEqual(theirs.filter(s => !seeThrough(s.scrim)).map(s => `${s.file}:${s.line} ${s.scrim}`), []);
+    for (const c of ["root.th.dialogScrim", '"transparent"', "Qt.rgba(0, 0, 0, 0.4)", "Qt.rgba(37 / 255, 36 / 255, 36 / 255, .75)",
+        '"#66000000"', 'theme.pick("#66000000", "#99000000", "#CC000000")'])
+        assert.ok(seeThrough(`Rectangle { color: ${c} }`), c);
+    for (const c of ['"black"', '"#000000"', '"#000"', '"#FF000000"', "Qt.rgba(0, 0, 0, 1)", "Qt.rgba(0, 0, 0, 1.0)",
+        'root.th.hc("#66000000", "#000000")', 'theme.pick("#66000000", "#80000000", "black")', "dimColor"])
+        assert.ok(!seeThrough(`Rectangle { color: ${c} }`), c);
+    assert.ok(!seeThrough("dimmer"));
 });
 
 test("each listed scrim is there, once", () => {

@@ -13,7 +13,9 @@ path, binds what it's asked (or nothing, when the control interface says
 the bind is refused), keeps one connection out of another's session, sends
 an activation to each session that bound the key (none for a key nobody
 assigned), says so when a key is assigned meanwhile, and has
-ConfigureShortcuts only from version 2 on. And that the
+ConfigureShortcuts only from version 2 on; that the Secret portal hands
+over its 64 bytes; and that ScreenCast and RemoteDesktop, each on a session
+of its own, take the choices and answer Start as cancelled. And that the
 test bus itself starts nothing of the machine's own: a name nobody owns is
 ServiceUnknown there (private-bus.conf). Needs dbus-daemon, python3-dbus and python3-gi.
 
@@ -21,12 +23,15 @@ ServiceUnknown there (private-bus.conf). Needs dbus-daemon, python3-dbus and pyt
 """
 
 import os
+import socket
 import subprocess
 import sys
 import tempfile
 import time
 
 import dbus
+import dbus.mainloop.glib
+from gi.repository import GLib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAME = "org.freedesktop.portal.Desktop"
@@ -34,6 +39,10 @@ PATH = "/org/freedesktop/portal/desktop"
 CAMERA = "org.freedesktop.portal.Camera"
 REGISTRY = "org.freedesktop.host.portal.Registry"
 SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
+SECRET = "org.freedesktop.portal.Secret"
+SCREENCAST = "org.freedesktop.portal.ScreenCast"
+REMOTE = "org.freedesktop.portal.RemoteDesktop"
+REQUEST = "org.freedesktop.portal.Request"
 CONTROL = "io.github.RandyNorthrup.ost.MockPortal"
 APP_ID = "io.github.RandyNorthrup.ost"
 
@@ -99,7 +108,54 @@ def checks(address):
     if int(props.Get(SHORTCUTS, "version")) != 1:
         sys.exit("test_mock_portal: GlobalShortcuts version isn't 1")
 
+    ours, theirs = socket.socketpair()
+    dbus.Interface(bus.get_object(NAME, PATH), SECRET).RetrieveSecret(dbus.types.UnixFd(theirs), options)
+    theirs.close()
+    with ours.makefile("rb") as secret:
+        if secret.read() != bytes(range(64)):
+            sys.exit("test_mock_portal: not the Secret portal's 64 bytes")
+
     shortcuts_checks(bus, address)
+    share_checks(address)
+
+
+def share_checks(address):
+    """Sharing and control, up to the desktop's dialog, which is cancelled."""
+    bus = dbus.bus.BusConnection(address, mainloop=dbus.mainloop.glib.DBusGMainLoop())
+    portal = bus.get_object(NAME, PATH)
+    dbus.Interface(portal, REGISTRY).Register(APP_ID, dbus.Dictionary({}, signature="sv"))
+    me = bus.get_unique_name()[1:].replace(".", "_")
+    answers = {}
+
+    def answered(response, results, path):
+        mine, _, token = str(path).rpartition("/")
+        if mine == f"{PATH}/request/{me}":
+            answers[token] = int(response)
+
+    bus.add_signal_receiver(answered, "Response", REQUEST, path_keyword="path")
+    steps = [
+        (SCREENCAST, "a", [("SelectSources", False), ("Start", True)]),
+        (REMOTE, "b", [("SelectDevices", False), ("Start", True)]),
+    ]
+    for interface, letter, calls in steps:
+        api = dbus.Interface(portal, interface)
+        made = dbus.Dictionary({"handle_token": letter + "0", "session_handle_token": letter}, signature="sv")
+        api.CreateSession(made)
+        session = dbus.ObjectPath(f"{PATH}/session/{me}/{letter}")
+        for n, (call, window) in enumerate(calls, 1):
+            token = dbus.Dictionary({"handle_token": f"{letter}{n}"}, signature="sv")
+            api.get_dbus_method(call)(session, *([""] if window else []), token)
+    # (Control's dialog lists the screens too: ScreenCast's call on its session.)
+    more = dbus.Dictionary({"handle_token": "b3"}, signature="sv")
+    dbus.Interface(portal, SCREENCAST).SelectSources(dbus.ObjectPath(f"{PATH}/session/{me}/b"), more)
+    want = {"a0": 0, "a1": 0, "a2": 1, "b0": 0, "b1": 0, "b2": 1, "b3": 0}
+    context = GLib.MainContext.default()
+    deadline = time.monotonic() + 10
+    while answers != want:
+        if time.monotonic() > deadline:
+            sys.exit(f"test_mock_portal: sharing and control answered {answers}, wanted {want}")
+        context.iteration(False)
+        time.sleep(0.01)
 
 
 def shortcuts_checks(bus, address):
@@ -210,7 +266,8 @@ def main():
                     ]
                 )
             )
-            wait_for("the bus", lambda: os.path.exists(f"{run}/bus"))
+            # (Its socket's file is there before it listens.)
+            wait_for("the bus", lambda: socket.socket(socket.AF_UNIX).connect_ex(f"{run}/bus") == 0)
             private_bus_checks(address)
             procs.append(subprocess.Popen([sys.executable, "-I", os.path.join(HERE, "mock_portal.py")], env=env))
             watcher = dbus.bus.BusConnection(address)

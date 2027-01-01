@@ -1,0 +1,31 @@
+# A start signed in as another account than the one this profile's files are
+# from (TASK-0967): the last account's queued message, draft, answered chat
+# request, timelines and file listings (seed/) go before anything reads them.
+timeout 150
+# Its answered chat request isn't this account's (read by the list's load, so
+# gone before it began), nor are its drafts, in memory and on disk.
+expect 30 chatList.chats.map(c => c.id) == ["48:notes","19:shared0967@thread.v2","19:req0967@thread.v2"]
+expect 10 chatList.chats.find(c => c.id === "19:req0967@thread.v2").requestListed == false
+expect 10 JSON.parse(chatBackend.draftsJson || "[]") == []
+expect 10 chatBackend.draftJson("19:shared0967@thread.v2") == ""
+# What the last account kept on disk is gone, before any chat is opened, and
+# the profile is this account's.
+expect 10 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/state/ost/outbox-flow.json", false); x.send(); return JSON.parse(x.responseText || "[]") })() == []
+files 10 {work}/state/ost/drafts-flow.json == []
+files 10 {work}/state/ost/chat-requests-flow.json == []
+files 10 {work}/cache/ost/timelines-flow/a-kept.json == []
+files 10 {work}/cache/ost/listings/a-listing.json == []
+expect 10 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/state/ost/account-flow.json", false); x.send(); return JSON.parse(x.responseText).oid })() == "11111111-2222-3333-4444-555555555555"
+# The chat both have shows the service's message alone, no queued one.
+rc js chatBackend.selectChat("19:shared0967@thread.v2", "Shared chat")
+expect 15 JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text) == ["Flow check: B message"]
+# (The queue is replayed once the overview is in and the push channel is up:
+# account-back checks that it is.)
+wait 20 overview loaded
+wait 30 read again: the push channel connected
+expect 10 backend.statusText == ""
+nolog a message written under another account
+norequest POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/messages
+norequest POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts
+norequest PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts
+norequest DELETE https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts

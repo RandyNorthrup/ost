@@ -13,9 +13,10 @@ import "../qml/box_card.mjs" as BoxCard
 // KeptBoxes), so the next chat's Send has no card to send, and is back
 // when you return (arriveBox); it goes with what's kept on sign-out and
 // with a chat you leave or delete. A link's preview and card go too. An
-// app added from "+" opens only in the chat it was added from. A real
-// ComposeBox; fake chat, session and app backends. Offscreen
-// (tools/ci/qml-tests.sh).
+// app added from "+" opens only in the chat it was added from. A link's
+// card comes only into the box of the chat it was asked in (TASK-1068). A
+// real ComposeBox; fake chat, session and app backends, RichText's stand-in
+// exporting `doc`. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 800; height: 600
@@ -25,8 +26,13 @@ Item {
     QtObject {
         id: chatBackend
         property string currentChatId: ""
-        function fetchLinkPreview() {}
+        signal urlPreviewFetched(string url, string json)
+        signal appLinkCardFetched(string url, string chatId, string json)
+        property var asked: []
+        function fetchLinkPreview(url, chat) { asked = asked.concat([["preview", url, chat]]) }
+        function appLinkAction(op, url, chat, arg) { asked = asked.concat([[op, url, chat, arg]]) }
         function editorClose() {}
+        function editorSetText() {}
     }
     QtObject {
         id: appHostBackend
@@ -59,6 +65,22 @@ Item {
     readonly property var poll: ({ url: "", app_id: "polls", app_name: "Polls", app_icon: "", content_type: "application/vnd.microsoft.card.adaptive",
                                    content: { type: "AdaptiveCard", body: [{ type: "TextBlock", text: "Lunch?" }] }, anonymous: false, fromApp: true })
 
+    // The app's sign-in window, without its web page.
+    Component {
+        id: fakeWindow
+        QtObject {
+            property string url
+            property var validDomains
+            signal finished(bool ok, string result)
+            function show() {}
+        }
+    }
+    readonly property string link: "https://links.example.com/item/1"
+    function cardOf(name, permission) {
+        return JSON.stringify({ url: root.link, app_id: "links", app_name: name, permission: permission || "",
+                                auth_url: permission === "auth" ? "https://links.example.com/signin" : "", valid_domains: ["links.example.com"] })
+    }
+
     // Conversation's leaveBox and arriveBox, as far as the card goes.
     function leaveBox(chat) {
         const k = { files: [], card: BoxCard.leave(box) }
@@ -79,6 +101,80 @@ Item {
             kept.boxes = ({})
             appHostBackend.asked = []
             box.addingApp = ""; box.pendingOpen = ""; box.composeAppsLoading = false
+            box.richForTest().mockReturns = { exportHtml: () => doc }
+            chatBackend.asked = []
+            box.authWindow = fakeWindow
+            box.lastAuthWindow = null
+            box.autoPopupNext = false
+        }
+        // The box's text, as RichText exports it.
+        property string doc: ""
+        // The link typed or loaded into the box of `chat`, read by its
+        // timer, its preview asked for from there.
+        function linkIn(chat) {
+            chatBackend.asked = []
+            doc = "<p><a href=\"" + root.link + "\">the link</a></p>"
+            box.setHtml(doc)
+            tryCompare(chatBackend, "asked", [["preview", root.link, chat]])
+            compare(box.previewUrl, root.link)
+        }
+        function switchTo(chat) {
+            const from = box.chatId
+            root.leaveBox(from); box.chatId = chat; root.arriveBox(chat)
+        }
+        // Signed in, Show Preview (showPreview needs the card it's on).
+        function pressShowPreview() {
+            chatBackend.appLinkCardFetched(root.link, box.chatId, root.cardOf("Links", "install"))
+            compare(box.appCard.permission, "install")
+            chatBackend.asked = []
+            box.showPreview()
+            compare(chatBackend.asked, [["install", root.link, box.chatId, "links"]])
+        }
+
+        function test_a_links_card_comes_only_into_its_own_chats_box() {
+            linkIn(root.a)
+            switchTo(root.b)
+            // B's box has the same link, asked for on its own.
+            linkIn(root.b)
+            chatBackend.appLinkCardFetched(root.link, root.a, root.cardOf("asked in A"))
+            compare(box.appCard, null, "A's answer isn't B's")
+            compare(box.appCardForSend(), "", "nor does it go with B's Send")
+            chatBackend.appLinkCardFetched(root.link, root.b, root.cardOf("asked in B"))
+            compare(box.appCard.app_name, "asked in B")
+            compare(JSON.parse(box.appCardForSend()).app_name, "asked in B")
+            chatBackend.appLinkCardFetched(root.link, root.a, root.cardOf("asked in A"))
+            compare(box.appCard.app_name, "asked in B", "nor over B's own")
+            // Another link's answer from this chat is dropped as before.
+            chatBackend.appLinkCardFetched(root.link + "2", root.b, root.cardOf("another link's"))
+            compare(box.appCard.app_name, "asked in B")
+        }
+
+        function test_show_preview_opens_its_sign_in_only_for_the_link_it_was_pressed_on() {
+            linkIn(root.a)
+            pressShowPreview()
+            chatBackend.appLinkCardFetched(root.link, root.a, root.cardOf("Links", "auth"))
+            verify(box.lastAuthWindow, "pressed here: opened by itself")
+            box.lastAuthWindow = null
+            pressShowPreview()
+            switchTo(root.b)
+            linkIn(root.b)
+            chatBackend.appLinkCardFetched(root.link, root.a, root.cardOf("Links", "auth"))
+            chatBackend.appLinkCardFetched(root.link, root.b, root.cardOf("Links", "auth"))
+            compare(box.appCard.permission, "auth", "B's own card, with its Sign in button")
+            compare(box.lastAuthWindow, null, "nobody pressed Show Preview in B")
+        }
+
+        function test_a_sign_in_asks_the_link_again_from_the_chat_it_was_opened_in() {
+            linkIn(root.a)
+            chatBackend.appLinkCardFetched(root.link, root.a, root.cardOf("Links", "auth"))
+            box.openAppAuth(box.appCard.auth_url, box.appCard.valid_domains)
+            const w = box.lastAuthWindow
+            compare(w.url, "https://links.example.com/signin")
+            switchTo(root.b)
+            doc = ""
+            chatBackend.asked = []
+            w.finished(true, "signed-in-result")
+            compare(chatBackend.asked, [["requery", root.link, root.a, "signed-in-result"]])
         }
 
         function test_a_poll_stays_with_its_chat() {

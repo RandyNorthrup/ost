@@ -62,6 +62,9 @@ Item {
     }
     readonly property Ost.PersonalEventPage personal: personalMade.item as Ost.PersonalEventPage
 
+    // (A made meeting's options: its words for the same values.)
+    Ost.MeetingOptionsDialog { id: optionsDialog }
+
     SignalSpy {
         id: actions
         target: view
@@ -72,7 +75,10 @@ Item {
         name: "NewMeetingOptions"
         when: windowShown
 
+        // (The form before closed first: over one with changes a new one
+        // asks "Discard event".)
         function newForm() {
+            view.closeForm()
             view.newAgentMeeting(null, "Plan", "2027-01-11T09:00:00", 30, "")
             const form = view.form
             verify(form, "the form")
@@ -87,6 +93,8 @@ Item {
             return d
         }
         // The one schedule the save sent.
+        // The Save's answer, for the page that sent it (TASK-1358).
+        function answerSave(result, error) { view.actionDone("schedule", result, error, view.form.page) }
         function scheduled(form) {
             actions.clear()
             form.primaryAction()
@@ -101,10 +109,36 @@ Item {
         function test_the_picks_reach_the_schedule() {
             const form = newForm()
             drop("lobbyBypassDropdown").chosen("Only organizers and co-organizers")
-            drop("recordAutoDropdown").chosen("On")
+            drop("recordAutoDropdown").chosen("Record and transcribe")
             const a = scheduled(form)
             compare(a.options, { AutoAdmittedUsers: "OrganizerOnly", AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" })
             compare(a.form.subject, "Plan")
+        }
+
+        // Every row the two lists show is one of Teams' values, each once,
+        // and is what the meeting gets (TASK-1094).
+        function test_every_row_of_the_lists_is_a_value_teams_has_data() {
+            return [
+                { tag: "lobby", list: "lobbyBypassDropdown", option: "AutoAdmittedUsers",
+                  values: ["OrganizerOnly", "InvitedUsers", "EveryoneInCompanyExcludingGuests", "EveryoneInCompany", "EveryoneInSameAndFederatedCompany", "Everyone"] },
+                { tag: "recording", list: "recordAutoDropdown", option: "AutoRecordAndTranscribeMode",
+                  values: ["AutoRecordingAndTranscription", "AutoTranscriptionOnly", "AutoRecordingOnly", "Off"] }
+            ]
+        }
+        function test_every_row_of_the_lists_is_a_value_teams_has(data) {
+            newForm()
+            const rows = drop(data.list).options.map(o => o[0])
+            compare(rows[0], "Organization default")
+            const sent = []
+            for (let i = 1; i < rows.length; i++) {
+                const form = newForm()
+                drop(data.list).chosen(rows[i])
+                compare(drop(data.list).value, rows[i], "shown as picked")
+                const o = scheduled(form).options
+                compare(Object.keys(o), [data.option])
+                sent.push(o[data.option])
+            }
+            compare(sent, data.values)
         }
 
         // Both lists open at "Organization default", which claims no value
@@ -122,7 +156,7 @@ Item {
             drop("lobbyBypassDropdown").chosen("People in my org and guests")
             compare(scheduled(form).options, { AutoRecordAndTranscribeMode: "Off", AutoAdmittedUsers: "EveryoneInCompany" }, "Off chosen: sent")
             form = newForm()
-            drop("recordAutoDropdown").chosen("On")
+            drop("recordAutoDropdown").chosen("Record and transcribe")
             drop("recordAutoDropdown").chosen("Organization default")
             compare(drop("recordAutoDropdown").value, "Organization default")
             compare(scheduled(form).options, {}, "back to the default: nothing sent")
@@ -132,6 +166,32 @@ Item {
             form = newForm()
             compare(drop("lobbyBypassDropdown").value, "Organization default")
             compare(scheduled(form).options, {})
+        }
+
+        // Teams' six lobby values and four recording values, each sent as
+        // its own; and a made meeting's options dialog has the same words
+        // for them, so none shows as Teams' name for it.
+        function test_the_lists_offer_every_value_teams_has() {
+            const lists = { lobbyBypassDropdown: "AutoAdmittedUsers", recordAutoDropdown: "AutoRecordAndTranscribeMode" }
+            const teams = {
+                AutoAdmittedUsers: ["OrganizerOnly", "InvitedUsers", "EveryoneInCompanyExcludingGuests", "EveryoneInCompany", "EveryoneInSameAndFederatedCompany", "Everyone"],
+                AutoRecordAndTranscribeMode: ["AutoRecordingAndTranscription", "AutoTranscriptionOnly", "AutoRecordingOnly", "Off"]
+            }
+            for (const name in lists) {
+                const option = lists[name]
+                newForm()
+                const offered = drop(name).options.filter(o => o[0] !== "Organization default")
+                const sent = []
+                for (const [value, words] of offered) {
+                    const form = newForm()
+                    drop(name).chosen(value)
+                    const options = scheduled(form).options
+                    compare(Object.keys(options), [option], value)
+                    sent.push(options[option])
+                    compare(optionsDialog.valueName(option, options[option]), words, "the options dialog's words")
+                }
+                compare(sent, teams[option], option)
+            }
         }
 
         // A virtual appointment's recording starts at the default too.
@@ -155,9 +215,8 @@ Item {
         // shown in it, in a meeting's form and in a virtual appointment's,
         // changes what Save sends to the schedule with each value it offers;
         // one that wouldn't is hidden (a virtual appointment's Who can present
-        // and Meeting chat, which nothing sets yet; Teams' More options link,
-        // which would open options that don't exist before the meeting is
-        // made). The pane is walked, not listed, so a control added to it
+        // and Meeting chat, which nothing sets yet). More options makes the
+        // meeting and opens its options. The pane is walked, not listed, so a control added to it
         // later is checked too; one the test can't drive (no value list) fails
         // here until the test learns it.
         function paneControls(form) {
@@ -180,6 +239,7 @@ Item {
         }
         function openKind(kind) {
             if (kind === "meeting") return newForm()
+            view.closeForm()
             view.openVirtualAppointment()
             const form = view.form
             verify(form.virtualAppointment, "a virtual appointment")
@@ -189,21 +249,37 @@ Item {
             verify(form.primaryEnabled, "the virtual appointment can be sent")
             return form
         }
+        // What the save sends but the form's own TransactionId (TASK-1213;
+        // in the form and in its firstTry) and its page's number
+        // (TASK-1358): each form has another, so with them no two saves
+        // were ever the same and the test below couldn't fail.
+        function sentBy(form) {
+            return JSON.stringify(scheduled(form), (key, value) => key === "transactionId" || key === "_page" ? undefined : value)
+        }
         function test_no_control_in_the_options_pane_does_nothing() {
             for (const kind of ["meeting", "virtual appointment"]) {
-                const base = JSON.stringify(scheduled(openKind(kind)))
+                const base = sentBy(openKind(kind))
+                compare(sentBy(openKind(kind)), base, kind + ": nothing picked sends the same each time")
                 const shown = paneControls(openKind(kind)).filter(c => c.item.visible)
                 verify(shown.length > 0, kind + ": the pane's controls")
                 for (let i = 0; i < shown.length; i++) {
                     const c = shown[i]
                     const name = c.item.accessible || c.item.objectName || String(c.item)
+                    if (name === "moreOptionsLink") {
+                        // (tst_new_meeting_more_options.qml goes on from here.)
+                        openKind(kind)
+                        actions.clear()
+                        drop("moreOptionsLink").clicked()
+                        compare(actions.signalArguments.map(a => a[0]), ["makeMeeting"], kind)
+                        continue
+                    }
                     verify(c.drop, kind + ": a control the test can't drive, shown in the pane: " + name)
                     for (const [value] of c.item.options) {
                         if (value === c.item.value) continue
                         const form = openKind(kind)
                         const again = paneControls(form).filter(x => x.item.visible)[i].item
                         again.chosen(value)
-                        verify(JSON.stringify(scheduled(form)) !== base, kind + ": " + name + " = " + value + " changes nothing the save sends")
+                        verify(sentBy(form) !== base, kind + ": " + name + " = " + value + " changes nothing the save sends")
                     }
                 }
             }
@@ -244,7 +320,7 @@ Item {
             view.optionsNotSet = []
             const form = newForm()
             verify(form.visible)
-            view.actionDone("schedule", JSON.stringify({ id: "E", meetingOptions: { pending: ["AutoAdmittedUsers"], joinUrl: link("Plan"), subject: "Plan" } }), "")
+            answerSave(JSON.stringify({ id: "E", meetingOptions: { pending: ["AutoAdmittedUsers"], joinUrl: link("Plan"), subject: "Plan" } }), "")
             verify(!form.visible, "closed before the options are set")
             compare(view.optionsNotSet, [], "nothing said while they're being set")
         }
@@ -257,7 +333,7 @@ Item {
             const form = newForm()
             drop("lobbyBypassDropdown").chosen("Only organizers and co-organizers")
             compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" })
-            view.actionDone("schedule", "", "400 Bad Request: refused")
+            answerSave("", "400 Bad Request: refused")
             verify(form.visible, "still open")
             compare(form.optionPicks, { AutoAdmittedUsers: "OrganizerOnly" }, "still picked")
             compare(view.optionsNotSet, [], "nothing said about options")
@@ -275,7 +351,7 @@ Item {
             const first = scheduled(form)
             const sent = JSON.stringify(first)
             verify(["Plan", "Room 1", "ann@example.com", "bo@example.com"].every(t => sent.indexOf(t) >= 0), "the save sends what was typed: " + sent)
-            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            answerSave("", "We could not schedule this meeting. Please try again.")
             verify(form.visible, "still open")
             compare(form.location, "Room 1", "the place kept")
             compare(form.required.map(p => p.address), ["ann@example.com"], "the attendees kept")
@@ -498,6 +574,7 @@ Item {
             const dialog = view.form ? findChild(view, "meetingOptionsDialog") : null
             if (dialog && dialog.visible) closeDialog(dialog)
             if (view.form) { view.form.optionsWanted = false; view.form.optionsSaved = null }
+            view.closeForm()
         }
 
         function test_an_open_options_dialog_shows_the_set_picks() {
@@ -752,6 +829,7 @@ Item {
             const form = dlgForm()
             const [dialog, said] = parts()
             form.optionsWanted = true
+            view.closeForm()
             view.openPage({ id: "B", subject: "B", join_url: otherLink, is_organizer: true, start: "2027-01-11T09:00:00", end: "2027-01-11T09:30:00" }, "")
             verify(view.form === form, "the same form")
             compare(form.event.join_url, otherLink, "B open")

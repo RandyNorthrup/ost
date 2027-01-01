@@ -11,8 +11,10 @@
 //! services' error codes) are counted below, so a new one fails until it's
 //! reviewed. (Whitespace is ignored when matching.)
 
+use crate::source_scan_tests::code_only;
+
 /// What marks a value that can be account content.
-const CONTENT: [&str; 14] = [
+const CONTENT: &[&str] = &[
     ".display()",
     "path=%",
     "%title",
@@ -42,7 +44,6 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("desktop/src/call_waiting.rs", "%text", 1),
     ("desktop/src/launcher_badge.rs", ".display()", 1),
     ("desktop/src/room_remote.rs", "name=%", 1),
-    ("desktop/src/timeline_cache.rs", ".display()", 1),
     ("src/api/biometric.rs", "%text", 1),
     ("src/api/biometric.rs", "body=%", 1),
     ("src/api/calendar.rs", "%text", 1),
@@ -85,27 +86,28 @@ const EVERY: &[&str] = &[
     "tracing::error!(",
 ];
 
-/// Each log call's text, whitespace removed.
+/// Each log call's text, whitespace removed. Where a call starts and ends
+/// is read from the code alone (a parenthesis in its message ends nothing);
+/// its text is the source's own, message and all.
 fn log_calls(src: &str, macros: &[&str]) -> Vec<String> {
+    let code = code_only(src);
     let mut calls = Vec::new();
     for mac in macros {
-        let mut from = 0;
-        while let Some(k) = src[from..].find(mac).map(|k| k + from) {
+        for (k, _) in code.match_indices(mac) {
             let mut depth = 1;
-            let mut end = k + mac.len();
-            for (i, c) in src[end..].char_indices() {
-                match c {
-                    '(' => depth += 1,
-                    ')' => depth -= 1,
-                    _ => {}
-                }
-                if depth == 0 {
-                    end += i + 1;
-                    break;
-                }
-            }
+            let args = k + mac.len();
+            let end = code[args..]
+                .bytes()
+                .position(|c| {
+                    match c {
+                        b'(' => depth += 1,
+                        b')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                })
+                .map_or(code.len(), |i| args + i + 1);
             calls.push(src[k..end].split_whitespace().collect());
-            from = end.max(k + mac.len());
         }
     }
     calls
@@ -133,7 +135,7 @@ fn log_lines_carry_no_account_content() {
     let mut found = std::collections::BTreeMap::new();
     for (rel, src) in sources() {
         for call in log_calls(&src, USUAL) {
-            for mark in CONTENT {
+            for &mark in CONTENT {
                 let n = call.matches(mark).count();
                 if n > 0 {
                     *found.entry((rel.clone(), mark)).or_insert(0) += n;
@@ -168,6 +170,47 @@ fn the_check_sees_what_it_looks_for() {
     assert_eq!(calls.iter().filter(|c| marked(c)).count(), 3);
 }
 
+/// A parenthesis in a call's message, a character or a comment beside it
+/// neither ends the call early, hiding what follows, nor carries it on into
+/// the next; a call that only stands in a string or a comment is none.
+#[test]
+fn a_parenthesis_in_a_message_hides_nothing_behind_it() {
+    let cases: [(&str, &[&str]); 8] = [
+        (
+            r#"tracing::info!("a :) b", x = 1, title = %t);"#,
+            &[r#"tracing::info!("a:)b",x=1,title=%t)"#],
+        ),
+        (
+            r#"tracing::warn!(n = 1, "open ( here"); f(%text);"#,
+            &[r#"tracing::warn!(n=1,"open(here")"#],
+        ),
+        (
+            "tracing::error!(/* ) */ query = %q);",
+            &["tracing::error!(/*)*/query=%q)"],
+        ),
+        (
+            "tracing::info!(n = 2 // (\n); f(%text);",
+            &["tracing::info!(n=2//()"],
+        ),
+        (
+            "tracing::info!(c = ')', title = %t);",
+            &["tracing::info!(c=')',title=%t)"],
+        ),
+        (
+            "tracing::info!(c = '('); f(%text);",
+            &["tracing::info!(c='(')"],
+        ),
+        (r#"let s = "tracing::info!(%title)";"#, &[]),
+        ("f(); // tracing::info!(%title)", &[]),
+    ];
+    let wrong: Vec<&str> = cases
+        .iter()
+        .filter(|(src, calls)| log_calls(src, USUAL) != *calls)
+        .map(|(src, _)| *src)
+        .collect();
+    assert!(wrong.is_empty(), "read wrong: {wrong:#?}");
+}
+
 /// Modules of src/api that ask SharePoint: when it refuses, their errors
 /// carry its own words (`sharing::Refusal`), which can name files, sites
 /// and people. A log line gets its status and error code
@@ -193,7 +236,7 @@ const SHAREPOINT: [&str; 16] = [
 ];
 
 /// Functions elsewhere that pass such an error on.
-const PASS_ON: [&str; 10] = [
+const PASS_ON: &[&str] = &[
     "drive_place(",
     "drive::by_people(",
     "drive::favorite_ids(",
@@ -204,6 +247,7 @@ const PASS_ON: [&str; 10] = [
     "drive::set_favorite_by_url(",
     "drive::shared_with_me(",
     "files::upload_for_chat(",
+    "files::upload_opened_for_chat(",
 ];
 
 /// Reviewed: (file, how many) errors of other services, logged as they are

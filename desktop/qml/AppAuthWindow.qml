@@ -115,7 +115,6 @@ Window {
             try { o = JSON.parse(message.slice(8)) } catch (e) { return }
             win.finish(!!o.ok, String(o.result || ""))
         }
-        Component.onCompleted: profile = webAppsProfile.shared()
     }
     WebEngineView {
         id: view
@@ -129,11 +128,15 @@ Window {
         // (issue #402): OST's dialog; its Cancel gives the page Microsoft's
         // other ways to sign in.
         onWebAuthUxRequested: request => appWebAuth.show(request)
-        Component.onCompleted: profile = webAppsProfile.shared()
     }
     WebAuthDialog {
         id: appWebAuth
         th: win.th
     }
-    Component.onCompleted: if (url.indexOf("https://") === 0) host.loadHtml(hostPage, hostUrl)
+    Component.onCompleted: {
+        const p = webAppsProfile.shared()
+        host.profile = p
+        view.profile = p
+        if (url.indexOf("https://") === 0) host.loadHtml(hostPage, hostUrl)
+    }
 }

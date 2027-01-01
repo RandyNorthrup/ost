@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use openssl::asn1::Asn1Time;
 use openssl::bn::{BigNum, MsbOption};
@@ -40,6 +40,11 @@ use crate::identity::AccountIdentity;
 /// (A [`MockServer`]'s clients use none either.)
 pub fn loopback_client() -> reqwest::ClientBuilder {
     reqwest::Client::builder().no_proxy()
+}
+
+/// The chat list names `id` as a group chat made in Skype.
+pub fn chat_list_names_skype_group(id: &str) {
+    crate::api::note_skype_group(id);
 }
 
 /// One request the server received.
@@ -169,13 +174,18 @@ type SocketHandler = Arc<dyn Fn(WsPeer) + Send + Sync>;
 #[derive(Default)]
 struct State {
     routes: Mutex<Vec<Route>>,
-    requests: Mutex<Vec<Request>>,
+    requests: Mutex<Vec<(std::time::Instant, Request)>>,
     sockets: Mutex<Vec<(String, SocketHandler)>>,
 }
 
 impl State {
+    fn got(&self, req: Request) {
+        let mut requests = self.requests.lock().unwrap();
+        requests.push((std::time::Instant::now(), req));
+    }
+
     fn answer(&self, req: &Request) -> Reply {
-        self.requests.lock().unwrap().push(req.clone());
+        self.got(req.clone());
         let handler = self
             .routes
             .lock()
@@ -439,6 +449,12 @@ impl MockServer {
 
     /// Every request received so far, oldest first.
     pub fn requests(&self) -> Vec<Request> {
+        let requests = self.state.requests.lock().unwrap();
+        requests.iter().map(|(_, r)| r.clone()).collect()
+    }
+
+    /// [`Self::requests`], each with when it came.
+    pub fn timed_requests(&self) -> Vec<(std::time::Instant, Request)> {
         self.state.requests.lock().unwrap().clone()
     }
 
@@ -461,6 +477,19 @@ impl MockServer {
     pub fn sign_in_with(&self, config: Config) -> TeamsClient {
         crate::config::test_config::set(Some(config.clone()));
         TeamsClient::for_tests(config)
+    }
+
+    /// Ends this thread's sign-in session, as a sign-out does
+    /// ([`crate::auth::session`] moves on), for this thread's work only.
+    pub fn sign_out(&self) {
+        crate::auth::oauth::sign_out_on_this_thread();
+    }
+
+    /// Renews this thread's sign-in, as a browser sign-in renews itself
+    /// about once a day: [`crate::auth::session`] moves on and
+    /// [`crate::auth::sign_in`] doesn't.
+    pub fn renew_sign_in(&self) {
+        crate::auth::oauth::renew_on_this_thread();
     }
 
     /// Answers Azure AD's token endpoint (`login.microsoftonline.com`, any
@@ -813,7 +842,7 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
                 .find(|(prefix, _)| url.starts_with(prefix.as_str()))
                 .map(|(_, h)| h.clone());
             if let (Some(handler), Some(key)) = (handler, find("sec-websocket-key")) {
-                state.requests.lock().unwrap().push(Request {
+                state.got(Request {
                     method,
                     url: url.clone(),
                     headers: headers.clone(),
@@ -927,6 +956,20 @@ fn reason(status: u16) -> &'static str {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A log line that another test's thread, which has no subscriber, comes
+    /// to first is still read by the test that listens (TASK-1343).
+    #[test]
+    fn a_line_another_thread_came_to_first_is_read() {
+        fn both() {
+            tracing::debug!("a line two tests come to");
+        }
+        let (log, _guard) = log_lines();
+        std::thread::spawn(both).join().unwrap();
+        assert_eq!(log.text(), "", "the other thread's isn't ours");
+        both();
+        assert!(log.text().contains("a line two tests come to"));
+    }
 
     /// The mock's certificates hold for a clock that steps back (TASK-0900):
     /// a leaf it issued verifies against its authority at a time ten
@@ -1106,9 +1149,19 @@ impl Write for LogLines {
     }
 }
 
+/// For a test that reads its thread's log: a second subscriber, which takes
+/// nothing, lives from here on. With only one, tracing asks the thread that
+/// comes to a log line first for its own subscriber; another test's thread
+/// has none, and the line is then never offered to anybody (TASK-1343).
+pub fn keep_log_lines() {
+    static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
+    SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new()));
+}
+
 /// Keeps what this thread logs from OST's own code, at every level, until
 /// the guard is dropped.
 pub fn log_lines() -> (LogLines, tracing::subscriber::DefaultGuard) {
+    keep_log_lines();
     let lines = LogLines::default();
     let writer = lines.clone();
     let subscriber = tracing_subscriber::fmt()
@@ -1119,4 +1172,46 @@ pub fn log_lines() -> (LogLines, tracing::subscriber::DefaultGuard) {
         .with_writer(move || writer.clone())
         .finish();
     (lines, tracing::subscriber::set_default(subscriber))
+}
+
+/// Whether the message bus at `socket` takes connections yet. That the file is
+/// there doesn't say so: dbus-daemon makes it (bind) before it listens, and
+/// whoever connects in between is refused (TASK-1421).
+pub fn bus_listens(socket: &std::path::Path) -> bool {
+    std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
+/// For a test of what finds the session's message bus by itself, through the
+/// environment (the keyring, the tray): runs the test `name` (as `cargo test`
+/// lists it) once more in a process of its own, where a private bus is the
+/// session's and can be restarted, and checks that it passed there. In that
+/// process: the folder in which the test starts the bus, as `bus`.
+pub fn own_session(name: &str) -> Option<std::path::PathBuf> {
+    const FOLDER: &str = "OST_TEST_OWN_SESSION";
+    if let Some(dir) = std::env::var_os(FOLDER) {
+        return Some(dir.into());
+    }
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "ost-session-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let bus = format!("unix:path={}", dir.join("bus").display());
+    let out = std::process::Command::new(std::env::current_exe().expect("this test's program"))
+        .args([name, "--exact", "--include-ignored", "--nocapture"])
+        .env(FOLDER, &dir)
+        .env("DBUS_SESSION_BUS_ADDRESS", bus)
+        .output()
+        .expect("the test in its own process");
+    let _ = std::fs::remove_dir_all(&dir);
+    let said = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success() && said.contains("1 passed"),
+        "{name} in its own process: {}\n{said}",
+        out.status
+    );
+    None
 }

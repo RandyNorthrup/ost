@@ -13,6 +13,8 @@ top=$(cd "$here/../.." && pwd)
 app=$here/app-steps.sh
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
+# (Its runs' own folders go here, to count what they leave.)
+mkdir "$t/tmp"; TMPDIR=$t/tmp; export TMPDIR; unset APPSTEPS_KEEP
 fails=0
 ok() { echo "ok: $1"; }
 bad() { echo "FAIL: $1"; fails=$((fails + 1)); }
@@ -94,6 +96,9 @@ check "a timeout listed at the end" "FAILED \[3\] Sleeps"
 if [ "$(grep -c '^ *[0-9]' "$t/list.out")" = 2 ] && grep -q "Compiler cache statistics" "$t/list.out"; then ok "--only by name and number"; else bad "--only: $(cat "$t/list.out")"; fi
 (cd "$t/tree" && sh "$app" --from fails --list) | grep -v "not chosen" > "$t/list.out"
 if [ "$(grep -c '^ *[0-9]' "$t/list.out")" = 3 ]; then ok "--from"; else bad "--from: $(cat "$t/list.out")"; fi
+if [ -z "$(ls "$t/tmp")" ] && grep -q "RUNNER_TEMP=$t/tmp/app-steps-.* removed" "$t/run.out"; then ok "RUNNER_TEMP is removed at the end, after failed steps too"; else bad "left behind: $(ls "$t/tmp")"; fi
+(cd "$t/tree" && APPSTEPS_KEEP=1 sh "$app" --only statistics > "$t/keep.out" 2>&1)
+if [ -s "$(sed -n 's/^app-steps: .*RUNNER_TEMP=\(.*\) kept$/\1/p' "$t/keep.out")/step-4.sh" ]; then ok "APPSTEPS_KEEP=1 keeps it"; else bad "not kept: $(cat "$t/keep.out")"; fi
 if (cd "$t/tree" && sh "$app" --only nothing-like-this > /dev/null 2>&1); then bad "--only with no match ran"; else ok "--only with no match is refused"; fi
 # --setup (agent-build.yml's app-steps kind): from "Install build dependencies", which with the
 # build always runs; the actions in between aren't run.

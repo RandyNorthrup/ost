@@ -22,6 +22,7 @@ Item {
 
     Component { id: endComponent; Ost.ConfirmDialog { } }
     Component { id: leaveComponent; Ost.LeaveChatDialog { } }
+    Component { id: unsavedComponent; Ost.UnsavedChangesDialog { th: theme } }
 
     TestCase {
         name: "DialogScrim"
@@ -63,6 +64,14 @@ Item {
             showsLight(0.6, "Light again")
             d.close()
             showsLight(1, "closed")
+        }
+
+        // The webinar and town hall form's own question (TASK-0831).
+        function test_the_unsaved_question_dims_in_each_theme() {
+            open(unsavedComponent)
+            showsLight(0.6, "Light: 40 %")
+            use("dark")
+            showsLight(0.5, "Dark: 50 %")
         }
 
         function test_two_dialogs_over_each_other_each_dim() {

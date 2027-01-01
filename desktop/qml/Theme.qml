@@ -68,6 +68,15 @@ QtObject {
         }
         return normal
     }
+    /// The keyboard's outline (Fluent's strokeFocus2, 2 px) drawn on `over`:
+    /// black, or white in dark and High contrast, but black there too on a
+    /// light fill (a white primary button). `over` is one item or a list of
+    /// them, as in onFill; only a Rectangle's colour is a fill, not a Text's
+    /// or an icon's own. Null: it lies around the item, on the page.
+    function focusRing(over: var): color {
+        const fills = (Array.isArray(over) ? over : [over]).filter(it => it instanceof Rectangle)
+        return onFill(fills, pick("#000000", "#FFFFFF", "#FFFFFF"))
+    }
     /// A colour that is fixed outside High contrast (`normal`) and `hc` in it.
     // OneDrive's sixteen folder colours, in the picker's order, with their
     // codes and the shades its folder drawing uses (main, background,
@@ -157,21 +166,27 @@ QtObject {
     function time(d) { return fmtTime(d, regional.shortTime) }
     /// A scheduled message's line (TASK-1178): when it goes, or what its
     /// cancel came to (cancel_state), and whether its list may be out of
-    /// date (list_stale: the last read failed).
+    /// date (list_stale: the last read failed). One on its way to Teams
+    /// looks scheduled at once, as in Teams ("scheduling"; an edit of one:
+    /// "saving"), and says it isn't yet when that takes long, as Teams
+    /// doesn't (TASK-1002).
     function scheduleLine(m) {
         const when = qsTr("Sending on %1 at %2").arg(fmtDate(new Date(m.scheduled_at), "dddd, MMM d")).arg(time(new Date(m.scheduled_at)))
         switch (m.cancel_state) {
         case "cancelling": return qsTr("Canceling…")
         case "failed": return qsTr("Couldn't cancel. %1").arg(when)
         case "sent": return qsTr("Sent before it could be canceled")
+        case "waiting": return qsTr("Not scheduled yet. %1").arg(when)
+        case "unsaved": return qsTr("Edit not saved yet. %1").arg(when)
         }
         return m.list_stale ? qsTr("%1 (may be out of date)").arg(when) : when
     }
     /// Whether a scheduled message's row offers Edit (TASK-1178): not
     /// while its cancel is on its way (an edit saved then would go onto a
     /// message about to be deleted) nor once it was sent first (only its
-    /// note's Delete is left); a cancel that failed offers it again.
-    function scheduledEditable(m) { return !!m && m.cancel_state !== "cancelling" && m.cancel_state !== "sent" }
+    /// note's Delete is left); a cancel that failed offers it again. Nor
+    /// while the message or an edit of it is on its way (TASK-1002).
+    function scheduledEditable(m) { return !!m && ["", "failed"].indexOf(m.cancel_state || "") >= 0 }
     function longTime(d) { return fmtTime(d, regional.longTime) }
     function date(d) { return fmtDate(d, regional.shortDate) }
     /// This year's dates leave the year out, as Teams.

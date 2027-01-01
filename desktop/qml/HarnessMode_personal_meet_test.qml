@@ -36,7 +36,7 @@ QtObject {
             else if (step === 13) { log("calendar", needCalendar().events.length); shot("calendar") }
             else if (step === 14) needCalendar().newMeeting()
             else if (step === 16) shot("new-meeting")
-            else if (step === 17) { needCalendar().formOpen = false; Qt.quit() }
+            else if (step === 17) { needCalendar().closeForm(); Qt.quit() }
         }
     }
     ]

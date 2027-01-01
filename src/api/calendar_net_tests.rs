@@ -2185,7 +2185,7 @@ async fn meet_now_and_new_personal_meetings() {
     assert_eq!(r.json()["subject"], "Quick chat");
     assert_eq!(r.json()["unhideChatThread"], true);
 
-    let made = personal_meeting_create(&client).await.unwrap();
+    let made = meeting_create(&client).await.unwrap();
     assert_eq!(
         made["links"]["join"],
         "https://teams.live.com/meet/9988?p=abc"
@@ -2198,10 +2198,10 @@ async fn meet_now_and_new_personal_meetings() {
 
     server.json("POST", &create, 200, json!({"value": {"links": {}}}));
     assert!(meet_now(&client, "x").await.is_err());
-    assert!(personal_meeting_create(&client).await.is_err());
+    assert!(meeting_create(&client).await.is_err());
     server.json("POST", &create, 503, json!({}));
     assert!(meet_now(&client, "x").await.is_err());
-    assert!(personal_meeting_create(&client).await.is_err());
+    assert!(meeting_create(&client).await.is_err());
 }
 
 #[tokio::test]
@@ -2869,6 +2869,7 @@ async fn a_channel_meetings_update_carries_the_loaded_meeting() {
         ical_uid: "ABCDEF01".into(),
         start_utc: "2026-12-01T18:00:00.0000000Z".into(),
         event_type: "occurrence".into(),
+        ..Default::default()
     };
     update_team_meeting(&client, &team_event, &f, &me())
         .await

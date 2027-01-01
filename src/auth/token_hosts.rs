@@ -424,13 +424,29 @@ pub(crate) mod test_route {
     use std::cell::RefCell;
     use std::net::SocketAddr;
 
+    /// A test's server, its authority, and which route it is: a new number
+    /// each time one is set, so state kept per test server (the chat-service
+    /// gates) is that server's alone, even when a later server is given its
+    /// port.
+    type Route = (SocketAddr, reqwest::Certificate, u64);
+
     thread_local! {
-        static ROUTE: RefCell<Option<(SocketAddr, reqwest::Certificate)>> =
-            const { RefCell::new(None) };
-        /// Which route it is: a new number each time one is set, so state
-        /// kept per test server (the chat-service gates) is that server's
-        /// alone, even when a later server is given its port.
-        static ROUTE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        static ROUTE: RefCell<Option<Route>> = const { RefCell::new(None) };
+    }
+
+    tokio::task_local! {
+        static CARRIED: Option<Route>;
+    }
+
+    /// `fut` with the server of the test that asks for it here, whichever
+    /// thread runs it (TASK-1192).
+    pub(crate) fn carried<F: Future>(fut: F) -> impl Future<Output = F::Output> {
+        CARRIED.scope(route(), fut)
+    }
+
+    fn route() -> Option<Route> {
+        let task = CARRIED.try_with(Clone::clone).ok().flatten();
+        task.or_else(|| ROUTE.with(|r| r.borrow().clone()))
     }
 
     /// Route numbers, for [`id`].
@@ -592,33 +608,26 @@ pub(crate) mod test_route {
     }
 
     pub(crate) fn set(route: Option<(SocketAddr, reqwest::Certificate)>) {
-        let id = if route.is_some() {
-            NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        } else {
-            0
-        };
-        ROUTE_ID.with(|i| i.set(id));
+        let route = route.map(|(addr, ca)| {
+            let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            (addr, ca, id)
+        });
         ROUTE.with(|r| *r.borrow_mut() = route);
     }
 
-    /// This thread's test server's route: its address and the number it
-    /// was set under ([`set`]), if one is set.
+    /// This test's server's route: its address and the number it was set
+    /// under ([`set`]), if one is set.
     pub(crate) fn id() -> Option<(SocketAddr, u64)> {
-        let id = ROUTE_ID.with(|i| i.get());
-        addr().map(|a| (a, id))
+        route().map(|(addr, _, id)| (addr, id))
     }
 
-    /// This thread's test server, if one is set.
-    pub(crate) fn addr() -> Option<SocketAddr> {
-        ROUTE.with(|r| r.borrow().as_ref().map(|(a, _)| *a))
-    }
-
-    /// `builder` pointed at this thread's test server, if one is set; else,
+    /// `builder` pointed at this test's server, if one is set; else,
     /// in a `test-support` build only, at the mock services the
     /// environment names ([`process_route`]).
     #[track_caller]
     pub(crate) fn client(builder: reqwest::ClientBuilder) -> Option<reqwest::Client> {
-        let Some((addr, ca)) = ROUTE.with(|r| r.borrow().clone()).or_else(process_route) else {
+        let test = route().map(|(addr, ca, _)| (addr, ca));
+        let Some((addr, ca)) = test.or_else(process_route) else {
             if !REFUSE.load(std::sync::atomic::Ordering::SeqCst) && !a_test_binary() {
                 return None;
             }

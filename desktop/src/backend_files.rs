@@ -161,6 +161,11 @@ pub mod qobject {
         /// Where downloads are saved now (Settings ▸ Files and links).
         #[qinvokable]
         fn download_location(self: Pin<&mut FilesBackend>) -> QString;
+        /// Where Word, PowerPoint and Excel files open when this device has
+        /// no choice: "teams" or "web", by the account's synced
+        /// fileOpenPreference and Teams' default (TASK-0683).
+        #[qinvokable]
+        fn file_open_default(self: &FilesBackend, synced: &QString) -> QString;
         /// Open a file as Teams' "Always open Word, PowerPoint, and Excel
         /// files in" says (setting "fileOpenIn"): Word, PowerPoint and
         /// Excel files in OST (Office for the web, "teams", the default;
@@ -194,7 +199,8 @@ pub mod qobject {
         /// OneDrive's share dialog (docs/spec/onedrive-share.md) for a file
         /// ({site, list, item}): "info"; "people" {query}; "send" {people,
         /// edit, message}; "link" {scope, edit, expiration, password} (its
-        /// address); "role" {login, role}; "unlink" {kind, share_id};
+        /// address); "relink" (a link that is there, changed: shared_link's
+        /// Change); "role" {login, role}; "unlink" {kind, share_id};
         /// "stop" (Stop sharing); for Teams' "Share this file": "recipients"
         /// {query}, "access" {upns}, "post" {targets, note, file: {name,
         /// object_url, share_url, share_id}}. The
@@ -218,6 +224,12 @@ pub mod qobject {
 use super::*;
 
 domain::domain_slot!(FILES, qobject::FilesBackend);
+
+/// Where Office files open without a choice on this device, by the synced one
+/// and ECS' settings ([`files_logic::file_open_default`]).
+fn open_default(synced: Option<&str>) -> &'static str {
+    files_logic::file_open_default(synced, |key| api::ecs::setting("files", key)?.as_bool())
+}
 
 #[derive(Default)]
 pub struct FilesRust {
@@ -440,7 +452,7 @@ impl qobject::FilesBackend {
                 let c = TeamsClient::new().await?;
                 match op.as_str() {
                     "upload" => {
-                        for p in arg.lines().map(str::trim).filter(|p| !p.is_empty()) {
+                        for p in crate::link_gate::file_lines(&arg) {
                             api::drive::upload(&c, &drive, &item, std::path::Path::new(p)).await?;
                         }
                     }
@@ -877,11 +889,7 @@ impl qobject::FilesBackend {
     ) {
         let (tag, drive_id, folder_id) =
             (tag.to_string(), drive_id.to_string(), folder_id.to_string());
-        let paths: Vec<std::path::PathBuf> = paths
-            .to_string()
-            .lines()
-            .map(str::trim)
-            .filter(|p| !p.is_empty())
+        let paths: Vec<std::path::PathBuf> = crate::link_gate::file_lines(&paths.to_string())
             .map(std::path::PathBuf::from)
             .collect();
         if paths.is_empty() {
@@ -1841,16 +1849,18 @@ impl qobject::FilesBackend {
         let item: Option<api::drive::DriveItem> = serde_json::from_str(&item_json.to_string())
             .ok()
             .filter(|i: &api::drive::DriveItem| !i.id.is_empty());
-        // Unset: Teams' default choice, Teams. Teams for personal use has
-        // no Teams choice (Settings ▸ Files and links offers Browser), so a
-        // personal account's Teams choice opens in the browser.
+        // Unset: the synced preference, or Teams' default for an Unknown one
+        // (open_default, TASK-0683). Teams for personal use has no Teams
+        // choice (Settings ▸ Files and links offers Browser), so a personal
+        // account's Teams choice opens in the browser.
         let personal = with_core(|b| *b.personal_account()).unwrap_or(false);
+        let synced = files_logic::synced_file_open(&settings::settings_json());
         let choice = load_settings()
             .get("fileOpenIn")
             .and_then(|v| v.as_str())
             .filter(|v| !v.is_empty())
-            .unwrap_or("teams")
-            .to_string();
+            .map(str::to_string)
+            .unwrap_or_else(|| open_default(synced.as_deref()).to_string());
         let choice = if personal && choice == "teams" {
             "web".to_string()
         } else {
@@ -1877,36 +1887,18 @@ impl qobject::FilesBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let item = match item {
-                    Some(i) => i,
-                    None => api::drive::item_by_url(&client, &url).await?,
-                };
-                // The file the link really names must be an Office file
-                // too (the name checked above is the message's).
-                api::drive::local_copy_if(&client, &item, desktop_office_file).await
-            }
+            let (msg, intent) = open_office_copy(&url, &name, item, |path| {
+                let _ = open_with("xdg-open", path);
+            })
             .await;
-            match result {
-                Ok(path) => {
-                    let _ = open_with("xdg-open", &path);
-                    // (Its app edits a copy on this device: TASK-0998.)
-                    let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
-                    let _ = qt.queue(move |_| {
-                        with_core(|b| b.toast(&msg, "success"));
-                    });
-                }
-                Err(e) => {
-                    let msg = tr("%1 didn't open: %2")
-                        .replace("%1", &name)
-                        .replace("%2", &short_error(&e));
-                    let _ = qt.queue(move |_| {
-                        with_core(|b| b.toast(&msg, "error"));
-                    });
-                }
-            }
+            let _ = qt.queue(move |_| {
+                with_core(|b| b.toast(&msg, intent));
+            });
         });
+    }
+
+    pub fn file_open_default(&self, synced: &QString) -> QString {
+        QString::from(open_default(Some(synced.to_string().as_str())))
     }
 
     pub fn download_location(self: Pin<&mut Self>) -> QString {
@@ -2059,8 +2051,8 @@ impl qobject::FilesBackend {
                         let client = TeamsClient::new().await?;
                         let targets = args["targets"].as_array().cloned().unwrap_or_default();
                         // (picked_conversation takes a chat over everyone else picked.)
-                        if files_logic::share_targets_refused(&targets) {
-                            anyhow::bail!(tr("A chat or channel can only be shared to by itself"));
+                        if let Some(why) = files_logic::share_targets_refusal(&targets) {
+                            anyhow::bail!(why);
                         }
                         let chat = picked_conversation(&client, &targets, &group_chats).await?;
                         let f = &args["file"];
@@ -2082,6 +2074,11 @@ impl qobject::FilesBackend {
                     }
                     "stop" => {
                         api::sharing::stop_sharing(&item).await?;
+                        json!(null)
+                    }
+                    "relink" => {
+                        let change: api::shared_link::Change = serde_json::from_value(args.clone())?;
+                        api::shared_link::change(&item, &change).await?;
                         json!(null)
                     }
                     "unlink" => {
@@ -2116,5 +2113,40 @@ impl qobject::FilesBackend {
             };
             let _ = qt.queue(move |mut this| this.as_mut().share_done(QString::from(op.as_str()), QString::from(value.as_str()), QString::from(error.as_str())));
         });
+    }
+}
+
+/// A chat file's Open in app: a copy of the document on this device, handed
+/// to `open`, and the toast that says so (its text and intent), or why it
+/// didn't open.
+pub(super) async fn open_office_copy(
+    url: &str,
+    name: &str,
+    item: Option<api::drive::DriveItem>,
+    open: impl FnOnce(&std::path::Path),
+) -> (String, &'static str) {
+    let copy = async {
+        let client = TeamsClient::new().await?;
+        let item = match item {
+            Some(i) => i,
+            None => api::drive::item_by_url(&client, url).await?,
+        };
+        // The file the link really names must be an Office file too (the
+        // name the caller checked is the message's).
+        api::drive::local_copy_if(&client, &item, desktop_office_file).await
+    };
+    match copy.await {
+        Ok(path) => {
+            open(&path);
+            // (Its app edits a copy on this device: TASK-0998.)
+            let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
+            (msg, "success")
+        }
+        Err(e) => {
+            let msg = tr("%1 didn't open: %2")
+                .replace("%1", name)
+                .replace("%2", &short_error(&e));
+            (msg, "error")
+        }
     }
 }

@@ -23,6 +23,7 @@ come from the search result (`SpWebUrl`/`SiteName`, `ListId`, `UniqueId`).
 | Copy link (a new link) | `ShareLink` | `{"request":{"createLink":true,"settings":{"allowAnonymousAccess":scope==0,"linkKind":k,"expiration":null or ISO,"role":1 view / 2 edit,"restrictShareMembership":false,"updatePassword":false,"password":"","scope":s,"nav":""}}}`; the reply's `ShareLink.sharingLinkInfo.Url` is copied |
 | Copy link (existing access) | none | copies `directUrl` from GetSharingInformation |
 | Change a person's role | `UpdateDocumentSharingInfo` | `{"userRoleAssignments":[{"UserId":login,"Role":2 edit / 1 view / 0 remove}],"validateExistingPermissions":false,"additiveMode":false,"sendServerManagedNotification":false,"customMessage":null,"includeAnonymousLinksInNotification":false,"propagateAcl":true}` |
+| Change a link (its gear) | `ShareLink` | as Copy link, with the link's own `shareId`, `linkKind`, `scope` and `role` in `settings` (so SharePoint changes that link and makes none); `updatePassword` only with a new password; `linkKind` 6 for an Anyone link with a password and for any role but view and edit; `trackLinkUsers` and `description` as the link has them |
 | Delete a link | `UnshareLink` | `{"linkKind":k,"shareId":id}` |
 | Stop sharing | `UnshareObject` (Teams addresses it by `Lists(@a1)/GetItemById(@a2)`; OST by the unique id, which SharePoint accepts the same) | `{"url":"<the library's address>"}` (OST reads it from `lists(guid'…')/RootFolder`) |
 
@@ -109,6 +110,20 @@ owners have shows a 32 px grey lock instead of the avatars.
   <org> with the link can view" under it. None: "A sharing link hasn't been created for this
   file yet. Create a new link to start sharing with others." and "+ Create and share a new
   link".
+- A link's gear (OneDrive's picker code, build 2026-11-06.005; TASK-1298) opens that link's own
+  page, not Link settings: "Manage access" with Back and Close; the link with its badge, address,
+  Copy and bin and what it does; "Settings": the role, which only a link for specific people can
+  change (else greyed: "This setting can't be changed. Create a new link if you need different
+  permissions."), the expiration date for an Anyone link (tomorrow to 730 days ahead), and a new
+  password for a link that has one ("Password set by: <name>"; empty keeps it). Who the link
+  works for can't be changed. Apply and Cancel are off until something changed; Apply asks
+  "Change the link setting?" ("This will affect everyone who uses the link.") with Change /
+  Cancel; Back with a change asks "Do you want to save the changes you made before leaving?"
+  with Discard at the left, Save and Cancel. OST leaves out the people under it (added
+  and removed there) and Block download, whose state it keeps. A link's scope is SharePoint's
+  `Scope`; without one it follows from `LinkKind`, and a flexible link (6) is Anyone's if
+  `AllowsAnonymousAccess`, the organisation's if `RestrictedShareMembership` is false, else for
+  specific people.
 - Access summary (a person's role): "Access summary" (14/600, info glyph), the person (48 px)
   "<name> can view" (20 px, the role 600), "Ways this person has access", and per way a
   collapsible "Direct Access: can view" whose radios are Can edit / Can view / No direct

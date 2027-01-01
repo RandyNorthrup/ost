@@ -3,3 +3,18 @@
 # Eight is the most of those; bundling them into structs would only hide
 # the request's shape.
 too-many-arguments-threshold = 8
+
+# ashpd's own connection to the message bus stays the one it was, also after
+# the bus was restarted (TASK-1307), and ends with the runtime that asked
+# first (TASK-1325): every portal is made on OST's, `with_connection` with
+# teams_cli::calling::portal_bus::connection() (the Secret portal on one of
+# its own).
+disallowed-methods = [
+    { path = "ashpd::register_host_app", reason = "portal_bus::connection() names OST to the portal" },
+    { path = "ashpd::desktop::camera::Camera::new", reason = "with_connection(portal_bus::connection().await?)" },
+    { path = "ashpd::desktop::global_shortcuts::GlobalShortcuts::new", reason = "with_connection(portal_bus::connection().await?)" },
+    { path = "ashpd::desktop::remote_desktop::RemoteDesktop::new", reason = "with_connection(portal_bus::connection().await?)" },
+    { path = "ashpd::desktop::screencast::Screencast::new", reason = "with_connection(portal_bus::connection().await?)" },
+    { path = "ashpd::desktop::secret::Secret::new", reason = "with_connection, on a connection of its own" },
+    { path = "ashpd::desktop::secret::retrieve", reason = "with_connection, on a connection of its own" },
+]

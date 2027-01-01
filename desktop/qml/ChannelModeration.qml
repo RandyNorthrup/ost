@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Manage channel ▸ Settings ▸ Moderation for a channel other than General
 // (Teams' channel settings, measured on winpc 2026-11-09 on "OST test
@@ -34,6 +36,11 @@ import QtQuick.Controls.Basic
 //     channel messages.
 // Only team owners and moderators can change them; for anyone else they
 // show disabled. Each change is written at once (channelSettings).
+// By keyboard (TASK-0857): the dropdown, the radios (one Tab stop, on the
+// chosen one, Up and Down along them, Enter or Space choosing: Teams' choose
+// by arrow, but here that would write each one passed), who the moderators
+// are, Manage and each check box. Enter or Space open the dropdown's list and
+// the moderators' card, where Up and Down move and Esc or Tab go back.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -84,6 +91,8 @@ Item {
                     root.settings = r.data.settings
                     root.moderators = r.data.moderators || []
                 } else {
+                    // (Loading hides all but the dropdown: the keyboard waits there.)
+                    if (FocusWithin.within(root.Window.activeFocusItem, root)) dropdown.forceActiveFocus(Qt.OtherFocusReason)
                     root.load()
                     Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
                 }
@@ -102,6 +111,24 @@ Item {
         return names.length > 2 ? s + " + " + (names.length - 2) : s
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
+    // A popup opened by keyboard takes the focus, to its first() stop; closed,
+    // Qt gives it back to what opened it. Opened by the mouse it takes none.
+    component KeyPopup: Popup {
+        property bool byKeys: false
+        focus: byKeys
+        // (Open by the mouse already: anew, with the focus.)
+        function openByKeys() { close(); byKeys = true; open() }
+        onClosed: byKeys = false
+    }
     component Caption: Text {
         x: 38
         font.family: root.th.font; font.pixelSize: 12
@@ -138,19 +165,39 @@ Item {
             enabled: root.canChange && root.loaded
             onTapped: options.opened ? options.close() : options.open()
         }
+        // (Loading again it keeps the focus: Qt can't take a focused item
+        // out of the Tab order.)
+        readonly property bool usable: root.canChange && root.loaded
+        activeFocusOnTab: usable || activeFocus
+        Keys.onPressed: e => {
+            if (e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space && e.key !== Qt.Key_Down) return
+            e.accepted = true
+            if (KeyPress.acts(e, usable)) options.openByKeys()
+        }
+        FocusOutline {}
         Accessible.role: Accessible.ComboBox
         Accessible.name: qsTr("Channel moderation")
         Accessible.description: !root.loaded ? "" : root.moderated ? qsTr("On") : qsTr("Off")
+        Accessible.onPressAction: if (usable) options.openByKeys()
     }
-    Popup {
+    KeyPopup {
         id: options
         parent: dropdown
         y: dropdown.height + 2; width: 355; padding: 4
         height: 74
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-        Column {
+        onOpened: if (byKeys) {
+            optionRows.current = optionRep.itemAt(root.moderated ? 0 : 1)
+            optionRows.forceActiveFocus(Qt.TabFocusReason)
+        }
+        RovingColumn {
+            id: optionRows
+            items: [optionRep]
             spacing: 2
+            Keys.onTabPressed: options.close()
+            Keys.onBacktabPressed: options.close()
             Repeater {
+                id: optionRep
                 model: [[qsTr("On"), true], [qsTr("Off"), false]]
                 Rectangle {
                     id: opt
@@ -166,15 +213,16 @@ Item {
                         color: root.th.onFill(opt, root.th.text)
                     }
                     HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            options.close()
-                            if (!opt.chosen) root.change({ post: opt.modelData[1] ? 1 : 0, replies: true, pins: true, bots: true, connectors: true, reset: true })
-                        }
+                    function pick() {
+                        options.close()
+                        if (!opt.chosen) root.change({ post: opt.modelData[1] ? 1 : 0, replies: true, pins: true, bots: true, connectors: true, reset: true })
                     }
+                    TapHandler { onTapped: opt.pick() }
+                    FocusOutline {}
                     Accessible.role: Accessible.ListItem
                     Accessible.name: opt.modelData[0]
                     Accessible.selected: opt.chosen
+                    Accessible.onPressAction: opt.pick()
                 }
             }
         }
@@ -185,10 +233,16 @@ Item {
         visible: root.loaded && !root.moderated
         width: parent.width; height: parent.height
         Caption { y: 72.4; text: qsTr("Who can start a new post?") }
-        Column {
+        RovingColumn {
+            id: radios
+            /// The chosen radio: where Tab lands.
+            property Item selected: root.loaded && root.settings.post === 2 ? notGuests : everyone
+            onSelectedChanged: current = selected
+            items: [everyone, notGuests]
+            enabled: root.canChange
             x: 38; y: 98.4
-            Radio { label: qsTr("Everyone can start a new post"); chosen: root.loaded && root.settings.post === 0; onPicked: root.change({ post: 0 }) }
-            Radio { label: qsTr("Everyone except guests can start a new post"); chosen: root.loaded && root.settings.post === 2; onPicked: root.change({ post: 2 }) }
+            Radio { id: everyone; label: qsTr("Everyone can start a new post"); chosen: root.loaded && root.settings.post === 0; onPicked: root.change({ post: 0 }) }
+            Radio { id: notGuests; label: qsTr("Everyone except guests can start a new post"); chosen: root.loaded && root.settings.post === 2; onPicked: root.change({ post: 2 }) }
         }
     }
 
@@ -210,11 +264,18 @@ Item {
                 id: whoHover
                 onHoveredChanged: hovered ? hoverTimer.restart() : closeTimer.restart()
             }
+            // (The people behind the hover, for the keyboard.)
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) whoCard.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) whoCard.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) whoCard.openByKeys() }
+            FocusOutline { anchors.margins: -2 }
             Accessible.role: Accessible.Button
             Accessible.name: root.summary
+            Accessible.onPressAction: whoCard.openByKeys()
         }
         Timer { id: hoverTimer; interval: 250; onTriggered: if (whoHover.hovered) whoCard.open() }
-        Timer { id: closeTimer; interval: 250; onTriggered: if (!whoHover.hovered && !cardHover.hovered) whoCard.close() }
+        Timer { id: closeTimer; interval: 250; onTriggered: if (!whoHover.hovered && !cardHover.hovered && !whoCard.byKeys) whoCard.close() }
         Rectangle {
             id: hcFill1
             visible: root.canChange
@@ -223,8 +284,14 @@ Item {
             Text { anchors.centerIn: parent; text: qsTr("Manage"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.textOnBrand) }
             HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: moderatorsDialog.start() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) moderatorsDialog.start() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) moderatorsDialog.start() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) moderatorsDialog.start() }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Manage")
+            Accessible.onPressAction: moderatorsDialog.start()
         }
         Caption { y: 144.7; text: qsTr("Who can start a new post?") }
         Text {
@@ -251,7 +318,7 @@ Item {
     }
 
     // Who moderates, on hover (Teams' popover above the summary).
-    Popup {
+    KeyPopup {
         id: whoCard
         parent: who
         x: 0; y: -height - 4
@@ -264,15 +331,27 @@ Item {
             id: cardHover
             onHoveredChanged: if (!hovered) closeTimer.restart()
         }
-        Column {
+        onOpened: if (byKeys) {
+            const rows = []
+            for (let g = 0; g < groups.count; g++) rows.push((groups.itemAt(g) as PeopleGroup).people)
+            cardCol.items = rows
+            cardCol.current = null
+            cardCol.lastIndex = -1
+            cardCol.forceActiveFocus(Qt.TabFocusReason)
+        }
+        RovingColumn {
             id: cardCol
+            Keys.onTabPressed: whoCard.close()
+            Keys.onBacktabPressed: whoCard.close()
             y: 16
             spacing: 8
             Repeater {
+                id: groups
                 model: [[root.ownersLabel, root.owners], [qsTr("Moderators"), root.moderators]].filter(g => g[1].length > 0)
-                Column {
+                PeopleGroup {
                     id: group
                     required property var modelData
+                    people: groupPeople
                     spacing: 4
                     Text {
                         x: 12; height: 20; verticalAlignment: Text.AlignVCenter
@@ -282,6 +361,7 @@ Item {
                         color: root.th.text
                     }
                     Repeater {
+                        id: groupPeople
                         model: group.modelData[1]
                         Rectangle {
                             id: person
@@ -303,14 +383,15 @@ Item {
                                 color: root.th.onFill(person, root.th.text)
                             }
                             HoverHandler { id: personHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler {
-                                onTapped: {
-                                    whoCard.close()
-                                    Backends.chat.openChatWith(person.modelData.mri.replace(/^8:orgid:/, ""), person.modelData.name)
-                                }
+                            function chat() {
+                                whoCard.close()
+                                Backends.chat.openChatWith(person.modelData.mri.replace(/^8:orgid:/, ""), person.modelData.name)
                             }
+                            TapHandler { onTapped: person.chat() }
+                            FocusOutline {}
                             Accessible.role: Accessible.Button
                             Accessible.name: person.modelData.name
+                            Accessible.onPressAction: person.chat()
                         }
                     }
                 }
@@ -328,6 +409,10 @@ Item {
         moderators: root.moderators
     }
 
+    // One group of the card (its people's Repeater, for the arrows).
+    component PeopleGroup: Column {
+        required property Repeater people
+    }
     component Radio: Item {
         id: rb
         property string label
@@ -354,10 +439,13 @@ Item {
             color: root.canChange ? root.th.text : root.th.disabled
         }
         HoverHandler { enabled: root.canChange; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: root.canChange && !root.saving; onTapped: if (!rb.chosen) rb.picked() }
+        TapHandler { enabled: root.canChange && !root.saving; onTapped: rb.pick() }
+        function pick() { if (root.canChange && !root.saving && !rb.chosen) rb.picked() }
+        FocusOutline {}
         Accessible.role: Accessible.RadioButton
         Accessible.checked: chosen
         Accessible.name: label
+        Accessible.onPressAction: rb.pick()
     }
     component Check: Item {
         id: cb
@@ -384,9 +472,18 @@ Item {
         }
         HoverHandler { enabled: root.canChange; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: root.canChange && !root.saving; onTapped: cb.toggled(!cb.checked) }
+        function press() { if (root.canChange && !root.saving) cb.toggled(!cb.checked) }
+        enabled: root.canChange
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cb.press() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cb.press() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cb.press() }
+        FocusOutline {}
         Accessible.role: Accessible.CheckBox
         Accessible.checked: checked
         Accessible.name: label
+        Accessible.onPressAction: cb.press()
+        Accessible.onToggleAction: cb.press()
     }
 
     // Test hooks.

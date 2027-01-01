@@ -49,10 +49,14 @@ on:
       - src/api/compose_copilot.rs
       - src/api/contacts.rs
       - src/api/copy_jobs.rs
+      - src/api/cross_post.rs
       - src/api/custom_emoji.rs
       - src/api/directory.rs
       - src/api/disk_cache.rs
       - src/api/downloads.rs
+      - src/api/draft_quote.rs
+      - src/api/drafts.rs
+      - src/api/drafts_kept.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
@@ -80,9 +84,11 @@ on:
       - src/api/podcast.rs
       - src/api/preferences.rs
       - src/api/presence.rs
+      - src/api/preview_text.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
+      - src/api/read_marks.rs
       - src/api/reader_text.rs
       - src/api/recap_executive_summary_prompt.txt
       - src/api/recap_saved_template_prompt.txt
@@ -98,9 +104,12 @@ on:
       - src/api/regional_numeric_dates_test.json
       - src/api/room_remote.rs
       - src/api/rooms.rs
+      - src/api/scheduled.rs
       - src/api/share_contact_idcard.b64
       - src/api/shared_files.rs
+      - src/api/shared_link.rs
       - src/api/sharing.rs
+      - src/api/smart_replies.rs
       - src/api/store_content.rs
       - src/api/store_defaults.json
       - src/api/tab_add.rs
@@ -114,6 +123,7 @@ on:
       - src/auth/kept_aside.rs
       - src/auth/mod.rs
       - src/auth/oauth.rs
+      - src/auth/pin.rs
       - src/auth/skype.rs
       - src/auth/spa.rs
       - src/auth/token_cache.rs
@@ -128,6 +138,7 @@ on:
       - src/calling/breakout.rs
       - src/calling/call_account.rs
       - src/calling/call_health.rs
+      - src/calling/call_links.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs
       - src/calling/call_toast.rs
@@ -148,9 +159,9 @@ on:
       - src/calling/e2ee.rs
       - src/calling/endpoint_state.rs
       - src/calling/frames.rs
-      - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
       - src/calling/incoming.rs
+      - src/calling/invitation_news.rs
       - src/calling/join_checks.rs
       - src/calling/live_event.rs
       - src/calling/live_stream.rs
@@ -166,12 +177,14 @@ on:
       - src/calling/mod.rs
       - src/calling/much.rs
       - src/calling/network_quality.rs
+      - src/calling/open_calls.rs
       - src/calling/outgoing.rs
       - src/calling/p2p_video_sub.rs
       - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs
       - src/calling/playout.rs
+      - src/calling/portal_bus.rs
       - src/calling/pw_defaults.rs
       - src/calling/recorder.rs
       - src/calling/recording.rs
@@ -181,6 +194,7 @@ on:
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
+      - src/calling/room_devices.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -206,6 +220,7 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/update_order.rs
       - src/calling/vaapi.rs
       - src/calling/vaapi_h264.rs
       - src/calling/vaapi_h264_dec.rs
@@ -223,6 +238,7 @@ on:
       - src/i18n.rs
       - src/identity.rs
       - src/lib.rs
+      - src/message_bus.rs
       - src/net.rs
       - src/policy.rs
       - src/private_files.rs
@@ -279,10 +295,14 @@ on:
       - src/api/compose_copilot.rs
       - src/api/contacts.rs
       - src/api/copy_jobs.rs
+      - src/api/cross_post.rs
       - src/api/custom_emoji.rs
       - src/api/directory.rs
       - src/api/disk_cache.rs
       - src/api/downloads.rs
+      - src/api/draft_quote.rs
+      - src/api/drafts.rs
+      - src/api/drafts_kept.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
@@ -310,9 +330,11 @@ on:
       - src/api/podcast.rs
       - src/api/preferences.rs
       - src/api/presence.rs
+      - src/api/preview_text.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
+      - src/api/read_marks.rs
       - src/api/reader_text.rs
       - src/api/recap_executive_summary_prompt.txt
       - src/api/recap_saved_template_prompt.txt
@@ -328,9 +350,12 @@ on:
       - src/api/regional_numeric_dates_test.json
       - src/api/room_remote.rs
       - src/api/rooms.rs
+      - src/api/scheduled.rs
       - src/api/share_contact_idcard.b64
       - src/api/shared_files.rs
+      - src/api/shared_link.rs
       - src/api/sharing.rs
+      - src/api/smart_replies.rs
       - src/api/store_content.rs
       - src/api/store_defaults.json
       - src/api/tab_add.rs
@@ -344,6 +369,7 @@ on:
       - src/auth/kept_aside.rs
       - src/auth/mod.rs
       - src/auth/oauth.rs
+      - src/auth/pin.rs
       - src/auth/skype.rs
       - src/auth/spa.rs
       - src/auth/token_cache.rs
@@ -358,6 +384,7 @@ on:
       - src/calling/breakout.rs
       - src/calling/call_account.rs
       - src/calling/call_health.rs
+      - src/calling/call_links.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs
       - src/calling/call_toast.rs
@@ -378,9 +405,9 @@ on:
       - src/calling/e2ee.rs
       - src/calling/endpoint_state.rs
       - src/calling/frames.rs
-      - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
       - src/calling/incoming.rs
+      - src/calling/invitation_news.rs
       - src/calling/join_checks.rs
       - src/calling/live_event.rs
       - src/calling/live_stream.rs
@@ -396,12 +423,14 @@ on:
       - src/calling/mod.rs
       - src/calling/much.rs
       - src/calling/network_quality.rs
+      - src/calling/open_calls.rs
       - src/calling/outgoing.rs
       - src/calling/p2p_video_sub.rs
       - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs
       - src/calling/playout.rs
+      - src/calling/portal_bus.rs
       - src/calling/pw_defaults.rs
       - src/calling/recorder.rs
       - src/calling/recording.rs
@@ -411,6 +440,7 @@ on:
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
+      - src/calling/room_devices.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -436,6 +466,7 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/update_order.rs
       - src/calling/vaapi.rs
       - src/calling/vaapi_h264.rs
       - src/calling/vaapi_h264_dec.rs
@@ -453,6 +484,7 @@ on:
       - src/i18n.rs
       - src/identity.rs
       - src/lib.rs
+      - src/message_bus.rs
       - src/net.rs
       - src/policy.rs
       - src/private_files.rs
@@ -509,9 +541,13 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3 rustfmt rust-clippy
       - name: This workflow's paths cover every file the fuzz targets reach
         run: python3 tools/ci/fuzz_replay_paths.py --check
+      # fuzz/ is a workspace of its own, so CI's Format and Clippy jobs don't
+      # see it (TASK-1252).
+      - name: The fuzz crate is formatted
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --check
       # Saved from main only: a pull request's cache can't be restored by any
       # other pull request, and one per pull request (533 MB each) pushed the
       # repository's caches over their 10 GB limit (TASK-0668).
@@ -522,3 +558,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Replay the seeds and regression inputs
         run: cargo test --locked --manifest-path fuzz/Cargo.toml --features video --test replay
+      - name: Clippy of the fuzz crate
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --features video --all-targets -- -D warnings

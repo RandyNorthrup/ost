@@ -78,6 +78,13 @@ fn a_reason_without_codes_is_a_fixed_phrase() {
     );
     assert_eq!(
         reason(
+            &teams_cli::auth::spa::AnsweredForAnother.to_string(),
+            Stage::Redeem
+        ),
+        "an answer for another account"
+    );
+    assert_eq!(
+        reason(
             "token endpoint: invalid_grant: AADSTS70008: The provided authorization code expired",
             Stage::Redeem
         ),
@@ -234,7 +241,7 @@ fn the_glue_ends_an_unanswered_renewal_without_signing_out() {
 #[test]
 fn only_an_error_that_needs_the_user_refuses_a_renewals_sign_in() {
     use anyhow::anyhow;
-    let rows: [(anyhow::Error, Stage, Then); 10] = [
+    let rows: [(anyhow::Error, Stage, Then); 11] = [
         (
             anyhow!("Sign-in answer doesn't match this sign-in"),
             Stage::Answer,
@@ -294,6 +301,11 @@ fn only_an_error_that_needs_the_user_refuses_a_renewals_sign_in() {
             anyhow!(
                 "token endpoint: invalid_grant: AADSTS700084: The refresh token was issued to a single page app"
             ),
+            Stage::Redeem,
+            Then::SignInPage,
+        ),
+        (
+            teams_cli::auth::spa::AnsweredForAnother.into(),
             Stage::Redeem,
             Then::SignInPage,
         ),

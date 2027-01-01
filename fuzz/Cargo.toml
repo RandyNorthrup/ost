@@ -1,6 +1,8 @@
 # libFuzzer targets (cargo-fuzz) for OST's parsers of network and peer
 # input; see docs/fuzzing.md. A workspace of its own, so normal builds, CI's
-# clippy and cargo deny never see it, and it needs nightly Rust only here.
+# Format and Clippy jobs and cargo deny never see it (the Fuzz corpus
+# workflow checks its format and runs clippy), and it needs nightly Rust
+# only here.
 [package]
 name = "ost-fuzz"
 version = "0.0.0"
@@ -28,10 +30,11 @@ zbus-secret-service-keyring-store = { path = "../vendor/zbus-secret-service-keyr
 # desktop/packaging/debian/control).
 video = ["teams-cli/video"]
 
-# desktop/src/teams_link.rs, compiled in here, names the desktop's
-# test-harness feature; cargo-fuzz passes --cfg fuzzing.
+# desktop/src/teams_link.rs and link_gate.rs, compiled in here, name the
+# desktop's test-harness feature and the coverage workflow's ost_coverage;
+# cargo-fuzz passes --cfg fuzzing.
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("test-harness"))', "cfg(fuzzing)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("test-harness"))', "cfg(fuzzing)", "cfg(ost_coverage)"] }
 
 [dependencies]
 libfuzzer-sys = "0.4"

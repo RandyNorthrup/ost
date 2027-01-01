@@ -10,6 +10,7 @@ import QtQuick.Dialogs
 import "hover_bar.js" as HoverPlace
 import "keyed_rows.js" as KeyedRows
 import "draft_keys.mjs" as DraftKeys
+import "close_popups.mjs" as ClosePopups
 
 // A channel post's conversation: Teams' post view. It fills the channel's
 // pane ("See details", inPane) or a window of its own (ThreadWindow,
@@ -188,7 +189,10 @@ Item {
     readonly property var scheduledMeeting: post ? post.scheduled_meeting || null : null
     readonly property bool copilotAvailable: { try { return !!JSON.parse(Backends.chat.composeCopilotJson || "{}").channelPost } catch (e) { return false } }
     property bool copilotOpen: false
-    onRootIdChanged: { copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
+    /// (close_popups.mjs: another post shown here closes what was open over
+    /// the last one's, as another chat does.)
+    readonly property var morePopups: [compose, cloudAttach, thost, findPane]
+    onRootIdChanged: { ClosePopups.closePopups(win); copilotOpen = false; psel.stop(); centeredId = ""; readAtOpen = -1 }
     // Teams' "Last read" line (last-read-line) before the first reply that
     // came after where the thread was read to when it opened; it stays
     // there while the view is open (opening marks the thread read).
@@ -767,6 +771,7 @@ Item {
                     // ending 108 down (winpc 2026-12-01, OST test channel's
                     // post view).
                     readonly property bool tomb: !!m && m.deleted === true && !win.meetingPost && !editing
+                    readonly property var missed: thost.missedChannels(m)
                     height: !m ? 64 : editing ? (postEdit.item ? (postEdit.item as Item).height : 0) + 8 : tomb ? postBody.y + postBody.height + 12 : win.selecting ? postBody.y + postBody.height + postFiles.height + 20 : postBody.y + postBody.height + postFiles.height + 17 + 26 + 8.7
                     // Picking: the content 52 in, no picture.
                     readonly property real cx: win.selecting ? 52 : 18
@@ -818,6 +823,17 @@ Item {
                             font.family: win.th.font; font.pixelSize: 12
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                             color: win.th.textSecondary
+                        }
+                        DeleteFailedNotice {
+                            readonly property bool notDeleted: thost.deleteFailed(postItem.m)
+                            visible: notDeleted || edit
+                            edit: !notDeleted && thost.editFailed(postItem.m)
+                            th: win.th
+                            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                        }
+                        MissedChannels {
+                            th: win.th; missed: postItem.missed; names: thost.missedChannelNames(postItem.missed)
+                            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                         }
                         Text {
                             visible: !!postItem.m && postItem.m.edited === true
@@ -931,6 +947,8 @@ Item {
                         onTapped: point => thost.openMessageMenu(postItem.m, postItem, true, point.position.x, point.position.y, "post")
                     }
                 }
+                // Some of its channels didn't get your post (TASK-1335).
+                MissedChannelsButtons { th: win.th; width: card.width; inset: 52; missed: win.selecting ? null : postItem.missed }
                 Rectangle {
                     visible: win.replies.length > 0 && !win.selecting
                     width: parent.width; height: win.th.tableBorder
@@ -1026,8 +1044,10 @@ Item {
         // A grouped reply keeps its status bar: "Edited"
         // on the name's line, the text under it.
         readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
-        // (And its Saved and reminder icons.)
-        readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
+        readonly property bool deleteFailed: thost.deleteFailed(modelData)
+        readonly property bool editFailed: thost.editFailed(modelData)
+        // (And its Saved and reminder icons, and "Failed to delete.")
+        readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || editFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
         // A deleted reply is only Teams' tombstone: its
         // italic "This message has been deleted." 48 in and
         // 9 down, with no picture, name or time (38 tall).
@@ -1136,6 +1156,12 @@ Item {
         Row {
             visible: rep.groupedStatus && !rep.editing && !rep.callRow && !win.selecting
             x: 50; y: 8; spacing: 8
+            DeleteFailedNotice {
+                visible: rep.deleteFailed || rep.editFailed
+                edit: !rep.deleteFailed
+                th: win.th
+                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+            }
             Text {
                 visible: rep.groupedEdited
                 text: qsTr("Edited")
@@ -1155,6 +1181,12 @@ Item {
                 font.family: win.th.font; font.pixelSize: 12
                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                 color: win.th.textSecondary
+            }
+            DeleteFailedNotice {
+                visible: rep.deleteFailed || rep.editFailed
+                edit: !rep.deleteFailed
+                th: win.th
+                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
             }
             Text {
                 visible: rep.modelData.edited === true
@@ -1306,6 +1338,7 @@ Item {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         anchors.leftMargin: win.inPane ? Math.max(28, win.cardX - 12) : win.wide ? win.footerX + 76 : 28; anchors.rightMargin: win.paneW + (win.inPane ? Math.max(30, win.cardX - 12) : win.wide ? win.footerX + 78 : 30)
         anchors.bottomMargin: 8.7 // its box 26.7 above the bottom (the hint row is 18)
+        boxOf: win.channelId + ";" + win.rootId
         placeholder: qsTr("Reply in thread")
         // Teams' reply compose (winpc 2026-12-01, TASK-0420): Loop
         // components, and the + menu's Schedule message, Set delivery
@@ -1367,7 +1400,7 @@ Item {
         channel: true
         teamName: win.teamName
         teamId: win.teamId
-        onUploadRequested: filePicker.open()
+        onUploadRequested: filePicker.start()
         onFailed: text => compose.showBanner(text, false, 3000)
     }
     function openAttach(anchor) {
@@ -1388,8 +1421,12 @@ Item {
     }
     FileDialog {
         id: filePicker
+        // The post it was opened for (another may be shown here by then).
+        property string whose: ""
+        function start() { whose = compose.boxOf; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: win.pendingFiles = win.pendingFiles.concat(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
+        onAccepted: if (whose !== compose.boxOf) compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
+            else win.pendingFiles = win.pendingFiles.concat(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
     }
 }

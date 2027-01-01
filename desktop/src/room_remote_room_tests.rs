@@ -357,7 +357,11 @@ async fn a_paired_remote_works_the_rooms_controls() {
 
     room.state(|s| s.muted = true);
     run("mute").await;
-    assert!(room.acts().is_empty(), "already muted");
+    assert_eq!(
+        room.acts(),
+        [RoomAct::Mute(true)],
+        "shown muted: an unmute may be on its way"
+    );
     assert_eq!(
         answer(&server, BROADCAST).1["errorCode"],
         "STATE_ALREADY_SET"

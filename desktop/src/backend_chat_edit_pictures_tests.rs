@@ -38,6 +38,26 @@ fn an_edit_that_would_lose_a_picture_is_refused_in_sends_words() {
     assert_eq!(edit_picture_lost("<p>see</p>", &[]), None);
 }
 
+/// Your message with a recorded clip ("OST TEST 263 edit tools", its clip
+/// as Teams sends it): the edit box has nothing in it that refuses the edit
+/// (TASK-1362: it had an empty frame for the clip).
+#[test]
+fn an_edit_of_a_message_with_a_clip_isnt_refused() {
+    let m = json!({"id": "1795469892557", "messagetype": "RichText/Html",
+        "content": "<p>&nbsp;</p><video src=\"https://us-api.asm.skype.com/v1/objects/0-wus-d10-abc/views/video\" cardId=\"3fa8\" itemscope itemtype=\"http://schema.skype.com/AMSVideo\" data-duration=\"PT3S\" width=\"1280\" height=\"720\">Video-Clip</video><p>OST TEST 263 edit tools</p>",
+        "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1",
+        "amsreferences": ["0-wus-d10-abc"], "properties": {"importance": "", "files": "[]"}});
+    let v = api::messages::message_view(&m, "8:orgid:me", "OST Test 1").expect("shows");
+    assert!(v.edit_html.contains("OST TEST 263"), "{}", v.edit_html);
+    let media = read(&serde_json::to_string(&v.edit_media).unwrap());
+    assert_eq!(
+        edit_picture_lost(&v.edit_html, &media),
+        None,
+        "{}",
+        v.edit_html
+    );
+}
+
 /// What the refused edit's box held is its message's edit draft: its
 /// text, quote, every picture item as the box had it (the one that can't
 /// be read too), importance and the rest Done sent.

@@ -109,10 +109,11 @@ Item {
         }
         return out
     }
-    TextMetrics { id: factMetrics; font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: "" }
+    FontMetrics { id: factMetrics; font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold }
     function nameWidth(facts) {
+        void factMetrics.font
         let w = 0
-        for (const f of facts) { factMetrics.text = String(f.name || ""); w = Math.max(w, factMetrics.advanceWidth) }
+        for (const f of facts) w = Math.max(w, factMetrics.advanceWidth(String(f.name || "")))
         return w
     }
     function open(link) { Backends.core.openExternal(link) }

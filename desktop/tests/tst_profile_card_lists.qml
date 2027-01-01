@@ -31,9 +31,7 @@ Item {
         name: "ProfileCardLists"
         when: windowShown
 
-        // (Not the two QML singletons, Mri and Presence: a test's folder
-        // import has none.)
-        readonly property var bad: /ReferenceError|is not defined|Required property|Cannot assign|Unable to assign \[undefined\]|ProfileCard\.qml(?![\s\S]*of object (Mri|Presence) )[\s\S]*TypeError/
+        readonly property var bad: /ReferenceError|is not defined|Required property|Cannot assign|Unable to assign \[undefined\]|ProfileCard\.qml[\s\S]*TypeError/
 
         function init() {
             failOnWarning(bad)

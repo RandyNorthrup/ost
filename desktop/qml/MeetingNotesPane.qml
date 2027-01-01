@@ -91,7 +91,7 @@ Rectangle {
                     required property var modelData
                     width: 32; height: 32; radius: 6
                     color: hh.hovered ? root.th.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: hb.modelData[0]; size: 20; color: root.th.icon }
+                    FluentIcon { anchors.centerIn: parent; name: hb.modelData[0]; size: 20; color: root.th.onFill(hb, root.th.icon) }
                     HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: hb.modelData[0] === "dismiss-20" ? root.closed() : moreMenu.open() }
                     Accessible.role: Accessible.Button; Accessible.name: hb.modelData[1]

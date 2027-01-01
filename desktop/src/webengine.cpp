@@ -298,14 +298,19 @@ extern "C" void ost_mouse_move(void *item, double x, double y, int press) noexce
 // needs Qt WebEngine's C++ API, so it is a plugin of its own,
 // libost-websso.so (src/websso_plugin.cpp), in the package's private
 // library folder. It is loaded here, by the path web_sso.rs gives, only
-// once the broker has answered with a cookie: without the broker nothing
-// below runs past ost_websso_hold's list. All on the UI thread.
+// once there is a cookie to set, the broker's or SharePoint's
+// (src/sp_session.rs): without one nothing below runs past
+// ost_websso_hold's list. All on the UI thread.
 namespace {
 using WebSsoAttach = bool (*)(QObject *);
 using WebSsoSet = void (*)(const char *, const char *, int);
 using WebSsoTakeUsed = int (*)();
+using WebSsoSetSite = bool (*)(const char *, const char *, const char *, const char *, bool);
+using WebSsoClearSites = void (*)();
 WebSsoAttach webSsoAttach = nullptr;
 WebSsoSet webSsoSet = nullptr;
+WebSsoSetSite webSsoSetSite = nullptr;
+WebSsoClearSites webSsoClearSites = nullptr;
 // (Read from the refresher's thread: set once, as the plugin loads.)
 std::atomic<WebSsoTakeUsed> webSsoTakeUsed {nullptr};
 // The web profiles that want the header: attached once the plugin is in.
@@ -327,6 +332,8 @@ bool loadWebSsoPlugin(const char *path)
     webSsoAttach = attach;
     webSsoSet = set;
     webSsoTakeUsed.store(reinterpret_cast<WebSsoTakeUsed>(dlsym(handle, "ost_websso_plugin_take_used")));
+    webSsoSetSite = reinterpret_cast<WebSsoSetSite>(dlsym(handle, "ost_websso_plugin_set_site"));
+    webSsoClearSites = reinterpret_cast<WebSsoClearSites>(dlsym(handle, "ost_websso_plugin_clear_sites"));
     return true;
 }
 
@@ -401,6 +408,31 @@ extern "C" void ost_websso_disable() noexcept
 {
     if (webSsoSet)
         webSsoSet(nullptr, nullptr, 0);
+}
+
+// SharePoint's cookie for `host` (issue #402; src/sp_session.rs), in the
+// held profiles and in one held later: the plugin loaded from `path` on the
+// first call. It checks the host and the cookie. False when no profile has
+// the cookie yet, or the plugin couldn't be loaded.
+extern "C" bool ost_websso_set_site_cookie(const char *path, const char *name, const char *value, const char *host,
+                                           const char *cookiePath, bool httpOnly) noexcept
+{
+    if (!webSsoAttach) {
+        if (!path || !loadWebSsoPlugin(path))
+            return false;
+        webSsoProfiles.removeAll(QPointer<QObject>());
+        for (const QPointer<QObject> &p : std::as_const(webSsoProfiles))
+            webSsoAttach(p.data());
+    }
+    return webSsoSetSite && webSsoSetSite(name, value, host, cookiePath, httpOnly);
+}
+
+// SharePoint's cookies out of every profile (the account signed out or
+// changed).
+extern "C" void ost_websso_clear_site_cookies() noexcept
+{
+    if (webSsoClearSites)
+        webSsoClearSites();
 }
 
 #include <QtCore/QDir>

@@ -62,7 +62,7 @@ QtObject {
             Qt.exit(failed.length ? 1 : 0)
         } else if (failed.length) {
             // This run's own mode didn't load: it ends now, not at its time
-            // limit (TASK-1136).
+            // limit (TASK-1136); 7 is load_failure.rs's STATUS.
             console.warn("HARNESS-MODES FAILED", failed.join(" "), "(the error above); quitting")
             Qt.exit(7)
         }
@@ -313,7 +313,7 @@ QtObject {
                 // opens a chat opened it again while it loaded; TASK-0916.)
                 const o = Qt.createQmlObject(RcEval.source(arg), harness, "rc-js")
                 const r = RcEval.result(o.objectName)
-                o.destroy()
+                if (!RcEval.makes(arg)) o.destroy()
                 if (r.error) console.warn("RC js error", r.text)
                 else console.warn("RC js", r.text)
             } catch (e) { console.warn("RC js error", e) }

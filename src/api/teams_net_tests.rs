@@ -299,13 +299,21 @@ async fn your_team_order_is_saved_as_teams_does() {
         200,
         json!({}),
     );
-    set_teams_order(
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        json!({"teamsOrder": "[{\"teamId\":\"19:a@thread.tacv2\",\"order\":0},{\"teamId\":\"19:b@thread.tacv2\",\"order\":1}]"}),
+    );
+    move_team(
         &client,
         &["19:b@thread.tacv2".into(), "19:a@thread.tacv2".into()],
+        "19:b@thread.tacv2",
     )
     .await
     .unwrap();
-    let sent = server.requests_to(&format!("{CHAT}/v1/users/ME/properties"));
+    let mut sent = server.requests_to(&format!("{CHAT}/v1/users/ME/properties"));
+    sent.retain(|r| r.method == "PUT");
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].query("name").as_deref(), Some("teamsOrder"));
     assert_eq!(
@@ -324,7 +332,9 @@ async fn your_team_order_is_saved_as_teams_does() {
         500,
         json!({"message": "no"}),
     );
-    let e = set_teams_order(&client, &[]).await.unwrap_err();
+    let e = move_team(&client, &["19:b@thread.tacv2".into()], "19:b@thread.tacv2")
+        .await
+        .unwrap_err();
     assert!(format!("{e:#}").contains("HTTP 500"), "{e:#}");
 }
 

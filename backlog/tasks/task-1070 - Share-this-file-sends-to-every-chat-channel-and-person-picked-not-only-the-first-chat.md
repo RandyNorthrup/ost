@@ -3,11 +3,11 @@ id: TASK-1070
 title: >-
   Share this file sends to every chat, channel and person picked, not only the
   first chat
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T06:21:00Z'
-updated_date: '2026-12-25T23:20:00Z'
+updated_date: '2026-12-27T16:54:00Z'
 labels:
   - files
   - sharing
@@ -24,10 +24,18 @@ Found in the send-path audit (2026-12-24, at 14861816f). The Share dialog's pick
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every picked chat, channel and person gets the file's message, each in its own conversation (people alone together as Teams does it), or the dialog refuses the mix before anything goes, with a word
+- [x] #1 Every picked chat, channel and person gets the file's message, each in its own conversation (people alone together as Teams does it), or the dialog refuses the mix before anything goes, with a word
 - [x] #2 When some targets fail, the person is told which ones did not get it; none is sent twice on a retry
-- [ ] #3 Tests: two chats; a chat and a person; a channel and a chat (each red without the fix); a failed share stays open and is sent once on Share again
+- [x] #3 Tests: two chats; a chat and a person; a channel and a chat (each red without the fix); a failed share stays open and is sent once on Share again
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. One conversation per share, as Teams: a chat or channel by itself, or people together (0.6.5).
+2. Say in the dialog, and to a screen reader, when all that a search finds can't join the picks; the same words in the backend's refusal.
+3. Tests for each mix, red with the old dialog.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -52,4 +60,24 @@ Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run
 coordinator, 2026-12-25: AC #1 and #3 unticked. A silent block is no word, and 'two chats' has no test. Still to do: check whether the sh070 files are gone from OneDrive. Own Test account only, read first, and delete only files the run itself made.
 
 Built so far on main (#939): #2 (tst_share_file_dialog.qml test_a_failed_share_stays_open_and_says_so); #1 and #3 in part (no chat is offered once anything is picked: test_a_chat_is_offered_only_while_nothing_is_picked, test_nothing_more_once_a_chat_is_picked; the backend refuses a chat with more: backend_files_logic.rs a_chat_is_shared_to_by_itself). Missing: #1 a word in the dialog when a mix is blocked, and a test of the backend's refusal message; #3 a two-chats test.
+
+Built so far (#1 and #3, 2026-12-27): the dialog now says why. When the search finds only what can't join the picks, the line "A chat or channel can only be shared to by itself" stands under the picker and is told to a screen reader; when anything found can still be picked, nothing is said. The picker takes text after a chat is picked too, or nobody could search and read it. The backend refuses such a mix with the same words before anything is sent.
+
+Evidence, cloud run 1070b at bb0655b74: clippy clean with and without the test harness, 1197 desktop tests and all 170 QML test files passed, QML lint clean.
+#1: tst_share_file_dialog_mix.qml test_a_mix_says_why (five mixes) and test_a_screen_reader_hears_it; backend_files_logic.rs a_chat_is_shared_to_by_itself (the backend's words) and a_refused_mix_says_so_before_anything_is_sent (its place before the send).
+#3: test_a_mix_says_why's rows "two chats", "a chat, then a person", "a person, then a chat", "a channel, then a chat", "a chat, then a channel", all five red with main's dialog put back; a failed share: tst_share_file_dialog.qml test_a_failed_share_stays_open_and_says_so, as before.
+Drills: main's dialog put back, five single faults in the dialog and five in the backend's rule, its words and its place: each red in the tests predicted. One found a gap: test_it_fits_where_it_is stayed green with an empty line; it wants the words now and is red under that fault (laptop, Qt 6.11).
+
+The OneDrive files of the sh070 runs of 2026-12-24 are gone (listed read-only as OST Test 2, 2026-12-27 03:10 UTC): no file named "OST share check" in the drive's root or in Microsoft Teams Chat Files (both listed whole), and none in a search of the whole drive.
+
+Open: the line's look in the running app.
+
+Landing (compose, 2026-12-27), rebased onto main c4475a7e8 together with TASK-1029. Cloud run joint-1029r at 200217bcf: a_chat_is_shared_to_by_itself and a_refused_mix_says_so_before_anything_is_sent passed among 1396 desktop tests, all 209 QML test files passed, QML lint and clippy clean. The line has no text of Teams' own, so it stays English (desktop/i18n/untranslated.txt).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Share this file goes to one conversation, as in Teams: a chat or channel by itself, or people together. When all that a search finds can't join the picks, the dialog says so under the picker and to a screen reader, and the backend refuses such a mix in the same words before anything is sent. A failed share keeps the dialog open and is sent once on Share again.
+Not looked at yet: the line in the running app with the service's own answers (not a criterion; on the list for the next booked slot).
+<!-- SECTION:FINAL_SUMMARY:END -->

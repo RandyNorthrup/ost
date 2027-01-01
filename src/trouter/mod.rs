@@ -339,8 +339,8 @@ fn is_ack_of(text: &str, id: u32) -> bool {
 
 /// The config to connect with, its Skype token renewed first when it has
 /// lapsed or is missing and a refresh token can renew it.
-async fn config_with_live_token() -> Result<Config> {
-    let config = Config::load().context("Failed to load config")?;
+async fn config_with_live_token() -> Result<std::sync::Arc<Config>> {
+    let config = Config::of_window().context("Failed to load config")?;
     if config.get_skype_token().is_none_or(|t| t.is_expired())
         && config.get_refresh_token().is_some()
     {
@@ -349,7 +349,7 @@ async fn config_with_live_token() -> Result<Config> {
         crate::auth::oauth::refresh_expired()
             .await
             .context("Token refresh failed")?;
-        return Config::load().context("Failed to load config");
+        return Config::of_window().context("Failed to load config");
     }
     Ok(config)
 }
@@ -865,7 +865,7 @@ where
     }
     // Have your presence (and the people you follow) pushed here, as
     // Teams' presenceUpdateEvent, instead of waiting for a poll.
-    let me = crate::config::Config::load()
+    let me = crate::config::Config::of_window()
         .ok()
         .and_then(|c| c.self_mri());
     // (Beside the session: its retries never hold up the socket's own
@@ -1894,7 +1894,17 @@ async fn handle_call_event(json_str: &str, http: &reqwest::Client, skype_token: 
     }
     let video = call.has_video();
     println!("  Auto-answering call (video: {video})...");
-    match calling::incoming::answer(http, skype_token, call, video, true).await {
+    // On the heap: the listener's own future holds this one several times
+    // over (each socket's loop, joined or alone), and a debug build's stack
+    // has no room for that.
+    let answer = Box::pin(calling::incoming::answer(
+        http,
+        skype_token,
+        call,
+        video,
+        true,
+    ));
+    match answer.await {
         Ok(active) => {
             tokio::spawn(async move {
                 loop {

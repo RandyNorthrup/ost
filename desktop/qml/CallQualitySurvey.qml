@@ -249,12 +249,13 @@ Rectangle {
                                 }
                             }
                             Rectangle {
+                                id: tickBox
                                 visible: !reason.box
                                 x: 8; y: 8; width: 16; height: 16; radius: 2
                                 color: reason.checked ? root.th.brandFill : "transparent"
                                 border.width: reason.checked ? 0 : 0.67
                                 border.color: rh.hovered ? root.th.pick("#575757", "#ADADAD", "#FFFFFF") : root.th.pick("#616161", "#ADADAD", "#FFFFFF")
-                                FluentIcon { anchors.centerIn: parent; visible: reason.checked; size: 12; name: "checkmark-12"; color: "#FFFFFF" }
+                                FluentIcon { anchors.centerIn: parent; visible: reason.checked; size: 12; name: "checkmark-12"; color: root.th.onFill(tickBox, "#FFFFFF") }
                             }
                             Text {
                                 id: reasonText

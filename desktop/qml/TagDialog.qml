@@ -31,6 +31,9 @@ Popup {
     readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
+    /// The team it was opened for, {id, thread}: the page may show another
+    /// one by the time it is answered.
+    property var asked: ({ id: "", thread: "" })
     property string mode: "create"
     property var tag: null
     property var existing: []
@@ -50,6 +53,7 @@ Popup {
     }
 
     function reset() {
+        asked = { id: teamId, thread: teamThread }
         picked = []; results = []; searched = ""; picker.text = ""
         nameField.text = ""; descField.text = ""
     }
@@ -61,7 +65,7 @@ Popup {
         // The tag's people: names come with the members list when it was read.
         const known = people || []
         picked = (t.member_ids || []).map(m => known.find(p => p.mri === m) || { mri: m, name: "", mail: "" })
-        if (!people) Backends.chat.channelAction("tag-members", teamId, teamThread, t.id)
+        if (!people) Backends.chat.channelAction("tag-members", asked.id, asked.thread, t.id)
         open(); nameField.forceActiveFocus()
     }
     function startEdit(t) { mode = "edit"; tag = t; reset(); nameField.text = t.name; descField.text = t.description || ""; open(); nameField.forceActiveFocus() }
@@ -69,18 +73,18 @@ Popup {
     function startDelete(t) { mode = "delete"; tag = t; reset(); open() }
     function submit() {
         if (!valid) return
-        const act = (op, a) => Backends.chat.channelAction(op, teamId, teamThread, JSON.stringify(a))
+        const act = (op, a) => Backends.chat.channelAction(op, asked.id, asked.thread, JSON.stringify(a))
         if (mode === "create") act("tag-create", { name: nameField.text.trim(), description: descField.text.trim(), members: picked.map(p => p.mri) })
         else if (mode === "edit") act("tag-update", { id: tag.id, version: tag.version, name: nameField.text.trim(), description: descField.text.trim() })
         else if (mode === "add") act("tag-add-members", { id: tag.id, name: tag.name, members: picked.map(p => p.mri) })
-        else if (mode === "delete") Backends.chat.channelAction("tag-delete", teamId, teamThread, tag.id)
+        else if (mode === "delete") Backends.chat.channelAction("tag-delete", asked.id, asked.thread, tag.id)
         close()
     }
 
     Timer {
         id: debounce
         interval: 300
-        onTriggered: if (picker.text.trim()) Backends.chat.channelAction("tag-member-search", dlg.teamId, dlg.teamThread, picker.text.trim())
+        onTriggered: if (picker.text.trim()) Backends.chat.channelAction("tag-member-search", dlg.asked.id, dlg.asked.thread, picker.text.trim())
     }
     Connections {
         target: Backends.chat
@@ -93,14 +97,14 @@ Popup {
                 dlg.picked = dlg.picked.map(p => people.find(x => x.mri === p.mri) || p)
                 return
             }
-            if (r.op !== "tag-member-search" || r.channel !== dlg.teamThread || !r.ok || r.data.query.trim() !== picker.text.trim()) return
+            if (r.op !== "tag-member-search" || r.channel !== dlg.asked.thread || !r.ok || r.data.query.trim() !== picker.text.trim()) return
             dlg.searched = r.data.query
             dlg.results = (r.data.people || []).filter(p => dlg.existing.indexOf(p.mri.toLowerCase()) < 0 && !dlg.picked.some(x => x.mri === p.mri))
         }
     }
 
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600
+    modal: true; focus: true; width: 600
     height: mode === "delete" ? 164.7 : mode === "edit" ? 364.7 : 594.7
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
@@ -127,7 +131,7 @@ Popup {
         }
 
         // Name and description.
-        Label { visible: dlg.hasName; y: 33.8; text: qsTr("Tag name"); mandatory: true }
+        FieldLabel { visible: dlg.hasName; y: 33.8; text: qsTr("Tag name"); mandatory: true }
         // Counters show while their field has focus.
         Text {
             visible: dlg.hasName && nameField.activeFocus
@@ -156,7 +160,7 @@ Popup {
             }
             Rectangle { visible: nameField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
         }
-        Label { visible: dlg.hasName; y: dlg.mode === "edit" ? 109.8 : 101.8; text: qsTr("Tag description") }
+        FieldLabel { visible: dlg.hasName; y: dlg.mode === "edit" ? 109.8 : 101.8; text: qsTr("Tag description") }
         Text {
             visible: dlg.hasName && descField.activeFocus
             anchors.right: parent.right; y: dlg.mode === "edit" ? 109.8 : 101.8
@@ -186,7 +190,7 @@ Popup {
         }
 
         // Members.
-        Label { visible: dlg.hasPicker; y: dlg.mode === "add" ? 33.8 : 193.1; text: qsTr("Enter name of a member"); mandatory: true }
+        FieldLabel { visible: dlg.hasPicker; y: dlg.mode === "add" ? 33.8 : 193.1; text: qsTr("Enter name of a member"); mandatory: true }
         Item {
             id: pickerBox
             visible: dlg.hasPicker
@@ -289,7 +293,7 @@ Popup {
         picker.forceActiveFocus()
     }
 
-    component Label: Row {
+    component FieldLabel: Row {
         property string text
         property bool mandatory: false
         spacing: 4

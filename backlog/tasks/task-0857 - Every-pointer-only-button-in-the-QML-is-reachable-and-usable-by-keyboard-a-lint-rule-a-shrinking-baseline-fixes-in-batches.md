@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-27T02:12:00Z'
+updated_date: '2026-12-31T01:18:00Z'
 labels:
   - qml
   - lint
@@ -71,4 +71,49 @@ Format bar hosts (2026-12-26, ci, coordinator's reading of the PR): the share di
 Calendar batch (owner calendar, 2026-12-26, from the sweep of the meeting form's TapHandlers in #1043's review): two child tasks of this one (their parent_task_id), answering an invitation, the recurrence dialog and the suggestion lists by keyboard as by mouse (high, its #1 and #2 before the next feature release), and Outlook's event page by keyboard as by mouse, the page a work account gets for any event opened from the calendar. (Not named by id here: task_refs refuses a parent's line naming its children, which come later.)
 
 The title bar's clear button (search box, 2026-12-27): it is one of TitleBar.qml's pointer-only buttons in the baseline. Code for its keyboard exists already, written with Gemini Neon along with the search box's own fixes and left out there because that task doesn't ask for it: a Tab stop while the button shows, Enter and Space, the accessible press action, a focus ring, and the box's "leave" handlers (Go to, slash commands, suggestions) no longer firing when the focus moves from the box to its button. Patch: ~/.cache/ost-agents/agy/out/n0945/TASK.patch on the laptop, TitleBar.qml's part (the clear button and every `clearButton.activeFocus` condition). To check before using it: the focus ring should be the shared FocusRing, Teams' own Tab order around the box isn't measured, and its test has to be written (the patch's own copies Main.qml's history).
+
+Round a (2026-12-27): ten files of teams, channels, Help and personal accounts, 77 findings, all out of the baseline: ChannelNotifyDialog, ChannelModeration, ChannelMenu, MembersView, TeamSettingsView, HelpView, ManageChannel, ManageTeam, PersonalPeopleView, PersonalEventPage. Each has a test file tst_…_keys.qml. New shared parts for the next rounds: cell_rows.mjs (rows with buttons in them as one Tab stop, found again when the rows are made anew), FocusFollow.qml (a view scrolls to what the keyboard's focus reaches, and stays put while a button is pressed) and desktop/tests/KeyTestCase.qml.
+- When the row, person or button under the keyboard goes, the focus moves on by itself, and never onto a button that acts at once (unblock, remove, call): a second Enter, pressed as nothing had happened yet, would do that to somebody else.
+- Radios: in Teams all three groups here are radio groups where an arrow chooses. The notification dialog's do so too, as nothing is written before Save. The two for who may post (Moderation, the General channel) are written at once here, so arrows move and Enter or Space chooses.
+- Not read in Teams yet: the order of the stops on these pages, the tables of people and channels, where the focus goes after a row goes. One reading on a test PC is asked for; #7 stays open for it.
+- Still mouse only here: Dropdown.qml (the notification dialog's desktop preference) and DatePickerField.qml (an event's dates), both in the baseline, and links inside a Text (Help, the notification dialog, Delete channel), which the check doesn't see. For the next round.
+
+Round j (2026-12-27): six files, 57 findings, all out of the baseline: CreateTeamDialog, CreateChannelDialog, CreateTeamPage, GroupPictureDialog, EmojiPanel, FunPicker. Each has a test file tst_…_keys.qml. New shared part: RovingGrid.qml with grid_keys.mjs, a grid of choices as one Tab stop, kept on its item when the items are made anew (rounds before had rows and columns only).
+- Arrows choose where Save, Create or Done follows, and for Create team's three ways. A team type closes its page at once, so arrows move there and Enter chooses.
+- When a GIF, sticker or emoji goes with new results the focus is on the search, and a category or a pack opens on Back: a second Enter never sends one.
+- The emoji catalogue is compared as text before it is read again: each picture that landed made every emoji anew, and the keyboard lost its place.
+- Mended with it: Change group picture's Emoji page had only its first category; a renamed channel of a template lost the caret after each letter; Create a team "From scratch" on the page had neither Close nor the question before it is discarded; Create a channel's type list stayed open after its dialog.
+- Not read in Teams yet: every stop order and group here; whether the arrows go on from one emoji section to the next; the Menu key on an emoji; where the focus goes after a pack, category or tab opens, or an item goes; what Esc does in Create a team once something is typed (here it closes without a question, and from the type page too).
+- Still mouse only here: Create a team's Privacy list (Dropdown.qml) and the two links inside View Terms.
+
+Built so far (#1200): round e, part 1 (2026-12-27): five files, 26 findings, all out of the baseline (1714 to 1688): RecapWindow, RecapCard, AudioRecapPlayer, RecapShareDialog, RecapTemplateNameDialog. Each has a test file tst_…_keys.qml. The Meeting Recaps page (MeetingRecapsView, 40 findings) is built and tested too and follows in a PR of its own, as several open PRs change that file.
+- On the recap window's rows of pages the arrows only move, Enter or Space chooses: choosing one loads something or asks Copilot. When what has the keyboard goes, the focus goes to the page's pill, never onto a template card, which asks Copilot at once.
+- In Share recap access the mark stays with the person when more people come in. Opened from a chat's menu, the dialog gives the focus back when it closes: on Qt 6.10 it was on nothing before.
+- Not read in Teams yet: the stop order and the groups here. No screen reader and no right-to-left layout tried, nobody has used it in the running app yet.
+- What was found on the way but isn't a matter of the keyboard has a task of its own, added with the PR.
+
+Round b (2026-12-27): thirteen panels, dialogs and cards, 75 findings, all out of the baseline: AppLinkCard, BannerImageDialog, ClipEffectPanels, CopilotUpsellView, LobbyToast, MeetingAppsPane, MeetingInfoPane, OutlookAcceptableTimes, OutlookEditorSettings, PersonalCloudPicker, PhoneAudioDialog, RoomHome, RoomRemotePane. Each has a test file tst_…_keys.qml; tst_panels_outline_contrast.qml checks the outline on light fills in High contrast.
+- A second Enter never acts by accident: an app card that is collapsed or removed leaves the keyboard on the message box, not on Send; when the meeting whose Join has the keyboard goes from room mode's home, it moves to the cast icon, not to the next meeting's Join; a toast that shows somebody else first takes it off Admit and Deny.
+- Closed by keyboard, Meeting info, Room Remote and the meeting's Apps give the focus back to what had it.
+- Not read in Teams: the order of the stops in these places, and what a room's console does by keyboard. #7 stays open for it.
+- Still mouse only here: the clip drawer's own Back and Close, links inside rich text, and moving the picture in Add a background image, which is by dragging only.
+
+Built so far (#1226): round g (2026-12-27): six files of people, teams and files, 69 findings, all out of the baseline: CommunitiesView, YourTeams, HoverCard, DetailsPane, PeopleView, PeoplePane. Each has a test file tst_…_keys.qml. Written by a cloud agent, read, corrected and drilled by the finisher.
+- When the row under the keyboard goes: in the roster and the teams the focus goes to the row in its place, on what does nothing dangerous; from a contact to the views, from an invite to the tabs, as their first button acts at once. Enter on a person's row of the roster does nothing.
+- An open menu whose rows change with your rights (a person's in the People pane, its More actions) keeps its rows by what they do: the focus stays on its own, and when that goes the menu shuts. By number, Enter could have become "Remove from meeting".
+- The roster and a file's activity keep their rows in place (keyed_rows.js): a reply being typed survives the next read. Such lists are copies of people: the scan of QML copies finds them now (backend_identity_mask_tests.rs), and a test hides and shows a roster's names while its rows stay.
+- Add to contacts: the mark stays with its person when another answer comes in (mark_key.mjs).
+- Questions before deleting open on Cancel when asked by keyboard.
+- Not read in Teams yet: the order of the stops here, what Enter does on a roster row, whether a person's card opens by keyboard. The reading is asked for; #7 stays open for it.
+- Still mouse only: a person's card opens on hover only, so the keyboard gets into it only from its message box; Dropdown.qml (Accept's team) has no list by keyboard, the arrows choose in place.
+- Runs on Ubuntu 26.04: 27 December 2026 (with main aa9513c17, round a and the mark that stays with its person), 1293 desktop, 4771 engine and 156 ost-vfx tests, all 205 QML files, clippy both ways, qmllint and the keyboard check clean, and two faults put into the name-copy scanner red as predicted; 28 December, rebased on main 1c6bd9828, 1606 desktop tests and clippy both ways clean, the 12 QML test files concerned green on Qt 6.11.2 and 6.10.2.
+
+Built so far (#1285): round k (2026-12-28): four files, 41 findings, all out of the baseline: BreakoutTab, ChannelMeetingsPane, FindPane, OutlookFormPane. Test files: tst_breakout_tab_keys, tst_channel_meetings_keys, tst_find_pane_keys, tst_outlook_form_pane_keys.
+- A channel's Meetings pane: the filters are one Tab stop, and so are the meetings; Up and Down go from meeting to meeting, Left and Right along a meeting's Edit, Chat and More.
+- In the Organizer filter and Find's From filter, Enter takes the person marked, also when the search's answers have changed the list since.
+- The event form's Graphics pane and Accessibility checker, opened by keyboard, have the keyboard; Esc and Close give it back to the button.
+- The Email reminder dialog has round k's keyboard in place of the first version: the reminders are one Tab stop, the calendar's arrows go on into the next month, and after Remove the keyboard is on the next reminder's Edit, never on another Remove (tst_outlook_email_reminder_keys).
+- Fixed with it: in a big chat Find's From list ran off the window; a menu destroyed while it was open logged errors.
+- 53 test files pass on Qt 6.10 and 6.11.
+- Not read in Teams yet: the order of the stops here. Not tried by hand in the running app. #7 stays open for it.
 <!-- SECTION:NOTES:END -->

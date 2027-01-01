@@ -3,11 +3,11 @@ id: TASK-1157
 title: >-
   The lobby's mic switch shows on while recording consent keeps the waiting call
   muted
-status: In Progress
+status: Done
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T14:49:00Z'
-updated_date: '2026-12-27T16:19:00Z'
+updated_date: '2026-12-31T10:30:00Z'
 labels:
   - calling
   - audio
@@ -72,4 +72,12 @@ Live 2026-12-27 16:05-16:18 UTC (slot cb1227l, two OSTs on testpc1, silent sourc
 - Once let in, the question did not come a second time (0 of 6 reads over a minute).
 - Not measured: the lobby's own switch in this state (the call's unmute was used), and whether an unmute from the lobby stays after admission (this run joined with "mute on join" set, which mutes again when let in).
 So #1 is answered: yes, a waiting participant already has the consent details (cb1226t3 above, and again here).
+
+Closed 2026-12-31: #1 was answered by two live runs (2026-12-26 and 2026-12-27, above), #2 and #3 are on main since #1006. Not measured, and not part of the criteria: the lobby's own switch while the question is open, and an unmute from the lobby kept after admission. Agreeing before joining, as Teams' pre-join offers, has its own task.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+While a meeting's recording consent keeps you muted in its lobby, the lobby's microphone switch no longer shows on: an unmute the consent holds back puts it off again, and a consent that comes later turns it off. On main since #1006. Teams does send the consent details to someone waiting in the lobby (two live runs), and the question is asked there. Test: recording_consent_holds_the_lobby_switchs_unmute, red with each of six deliberate faults.
+<!-- SECTION:FINAL_SUMMARY:END -->

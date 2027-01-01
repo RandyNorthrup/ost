@@ -84,6 +84,31 @@ Item {
             h.messageMenuNow().close()
         }
 
+        // The menu has no Read by row until the readers come, nor where
+        // they aren't read (receipts off, a chat of more than 20: an empty
+        // answer), as Teams' menu; an open menu follows them (TASK-1263).
+        function test_read_by_is_there_only_with_readers() {
+            const h = host()
+            h.isGroup = true
+            const mine = Object.assign({}, message, { mine: true, reactions: [] })
+            const row = () => h.messageMenuNow().items.find(it => it.key === "read")
+            const readers = (total, names) => JSON.stringify({ message_id: mine.id, total: total, readers: names.map(n => ({ mri: "8:orgid:" + n, name: n })) })
+            chatBackend.messageReadersJson = ""
+            h.openMessageMenu(mine, anchor, true, 10, 10, "chat", false)
+            tryVerify(() => h.messageMenuNow().opened, 3000, "the menu")
+            verify(!row(), "no row before the readers are known")
+            chatBackend.messageReadersJson = readers(2, ["Pat"])
+            compare(row().label, "Read by 1 of 2")
+            verify(row().enabled)
+            chatBackend.messageReadersJson = ""
+            verify(!row(), "no row once receipts are off")
+            chatBackend.messageReadersJson = readers(2, [])
+            compare(row().label, "Read by 0 of 2")
+            verify(!row().enabled, "nobody to list")
+            h.messageMenuNow().close()
+            chatBackend.messageReadersJson = ""
+        }
+
         function test_who_reacted_and_the_picker_open_through_the_hosts_id() {
             failOnWarning(bad)
             const h = host()

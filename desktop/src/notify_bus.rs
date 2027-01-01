@@ -440,20 +440,20 @@ pub fn spawn_show(toast: Toast, on_action: Option<OnAction>) {
 }
 
 /// A notice before the window exists (TASK-1202: OST waiting for the sound
-/// service at start): shown, and its id waited for, at most 5 s. None when
-/// it wasn't shown (no notification server, no session bus).
-pub fn show_now(toast: Toast) -> Option<u32> {
+/// service at start; TASK-1137: OST not starting at all): shown, and its id
+/// waited for, at most `limit`: once the server has answered, the notice
+/// stays when OST's process ends. None when it wasn't shown (no notification
+/// server, no session bus).
+pub fn show_now(toast: Toast, limit: std::time::Duration) -> Option<u32> {
     let shown = desktop().show(toast, None);
-    match crate::backend::runtime()
-        .block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), shown).await })
-    {
+    match crate::backend::runtime().block_on(async { tokio::time::timeout(limit, shown).await }) {
         Ok(Ok(id)) => Some(id),
         Ok(Err(e)) => {
             tracing::warn!("notification failed: {e}");
             None
         }
         Err(_) => {
-            tracing::warn!("notification failed: no answer in 5 s");
+            tracing::warn!("notification failed: no answer in {} s", limit.as_secs());
             None
         }
     }

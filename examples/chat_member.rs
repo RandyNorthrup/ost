@@ -5,6 +5,7 @@
 //! the event group chat's "X and Y joined…" lines):
 //! `cargo run --example chat_member -- add|remove <chat id> <object id>`.
 use teams_cli::api::{client::TeamsClient, msgactions};
+use teams_cli::clock::now_ms;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -16,8 +17,8 @@ async fn main() -> anyhow::Result<()> {
     let client = TeamsClient::new().await?;
     match op.as_str() {
         "add" => {
-            msgactions::add_chat_members(&client, &chat, &[mri], msgactions::SharedHistory::All)
-                .await?
+            let all = msgactions::SharedHistory::All;
+            msgactions::add_chat_members(&client, &chat, &[mri], all, now_ms()).await?
         }
         "remove" => msgactions::remove_chat_member(&client, &chat, &mri).await?,
         _ => anyhow::bail!("add or remove"),

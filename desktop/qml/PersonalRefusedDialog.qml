@@ -39,7 +39,7 @@ Popup {
     function initials(n) {
         const w = (n || "").trim().split(/\s+/).filter(Boolean)
         if (w.length === 0) return ""
-        return (w[0][0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase()
+        return String(w[0][0] + (w.length > 1 ? w[w.length - 1][0] : "")).toUpperCase()
     }
 
     Rectangle {

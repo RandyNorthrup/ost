@@ -88,7 +88,7 @@ Item {
     onHiddenChanged: canvas.requestPaint()
     onHoverChanged: canvas.requestPaint()
     onPlotLeftChanged: canvas.requestPaint()
-    Connections { target: theme; function onDarkChanged() { canvas.requestPaint() } }
+    Connections { target: chart.th; function onDarkChanged() { canvas.requestPaint() } }
 
     Canvas {
         id: canvas

@@ -30,10 +30,10 @@ QtObject {
             var t2 = "8:orgid:9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5"
             var ctx = ({
                 forward: { headerTitle: qsTr("Forwarded by"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
-                delegator: { headerTitle: qsTr("Call for"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
+                delegator: { headerTitle: qsTr("Call for", "calling:k5lz85z6g"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
                 transfer: { headerTitle: qsTr("Transferred by"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
                 onbehalf: { headerTitle: qsTr("On behalf of"), headerName: "OST Test 3", headerMri: "8:orgid:01c4860d-5776-4b16-8736-6a739fcc8b34", subtitle: qsTr("is calling you"), title: "OST Test 2" },
-                queue: { headerTitle: qsTr("Call for"), headerName: "OST support queue", headerMri: "28:orgid:00000000-0000-0000-0000-000000000000", subtitle: qsTr("is calling you"), title: "+1 425-555-0100", videoAllowed: false },
+                queue: { headerTitle: qsTr("Call for", "calling:k1jc8sxpz"), headerName: "OST support queue", headerMri: "28:orgid:00000000-0000-0000-0000-000000000000", subtitle: qsTr("is calling you"), title: "+1 425-555-0100", videoAllowed: false },
                 private: { subtitle: qsTr("Incoming call to your private line"), title: "OST Test 2" },
                 group: { subtitle: qsTr("is calling you from a group"), title: "OST Test 2" },
                 plain: { subtitle: qsTr("is calling you"), title: "OST Test 2" }

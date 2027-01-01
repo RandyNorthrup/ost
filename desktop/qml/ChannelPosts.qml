@@ -37,7 +37,6 @@ Item {
     /// can't be forwarded.").
     property var selection: null
     readonly property bool selecting: !!selection && selection.selecting
-    signal reply(string rootId, string text)
     signal startPost()
     /// The post composer is open (Teams then hides Post in channel).
     property bool posting: false
@@ -190,7 +189,7 @@ Item {
     }
     function leaveReply(id) {
         const i = root.posts.findIndex(p => p.id === id)
-        const slot = i >= 0 ? list.itemAtIndex(i) : null
+        const slot = i >= 0 ? list.itemAtIndex(i) as PostSlot : null
         root.replyFocus = ""
         if (slot) slot.focusCard(); else list.forceActiveFocus()
     }
@@ -202,7 +201,10 @@ Item {
             const w = root.Window.window
             const it = w ? w.activeFocusItem : null
             if (!it || it === w.contentItem) return
-            for (let p = it; p; p = p.parent) if (p.replyPostId) { root.replyFocus = p.replyPostId; return }
+            for (let p = it; p; p = p.parent) {
+                const rb = p as ReplyBox
+                if (rb && rb.replyPostId) { root.replyFocus = rb.replyPostId; return }
+            }
             root.replyFocus = ""
         }
     }
@@ -210,7 +212,7 @@ Item {
         const id = box.postId
         const files = box.files.concat(box.cloudLines())
         // A scheduled reply leaves the box open (Teams, winpc 2026-12-01).
-        const scheduled = box.scheduleAt > 0 && !files.length
+        const scheduled = box.scheduleAt > 0
         // Its link preview or app card, delivery option, Loop component,
         // scheduled time and clip go with it, as from the channel's own
         // box (TASK-0420). (A clip still being stored holds it.)
@@ -227,10 +229,9 @@ Item {
     /// (enableChannelMeetNowInPostReply; not while in a call).
     property bool meetNowAllowed: Backends.call.callState === ""
     signal meetNowInThread(string channelId, string channelName, string rootId)
-    Component {
-        id: replyBoxComponent
-        ComposeBox {
-            id: rbox
+    Component { id: replyBoxComponent; ReplyBox {} }
+    component ReplyBox: ComposeBox {
+        id: rbox
             // The post, its channel and team (kept: the box outlasts a
             // switch to another channel, as Teams keeps a reply's draft).
             property string postId: ""
@@ -340,7 +341,6 @@ Item {
                 onUploadRequested: { root.uploadFor = rbox; replyUpload.open() }
                 onFailed: text => rbox.showBanner(text, false, 3000)
             }
-        }
     }
     /// The box whose Upload from this device is open.
     property var uploadFor: null
@@ -386,7 +386,7 @@ Item {
     /// The harness: a post's reply row as drawn, in the card's terms.
     function replyGeometryForTest(id) {
         const i = root.posts.findIndex(p => p.id === id)
-        const slot = i >= 0 ? list.itemAtIndex(i) : null
+        const slot = i >= 0 ? list.itemAtIndex(i) as PostSlot : null
         return slot ? slot.replyGeometry() : null
     }
     /// The harness: a click on the page beside the posts.
@@ -414,12 +414,8 @@ Item {
     property var findMark: ({ id: "", terms: [] })
     function markFor(id) { return id && findMark && findMark.id === id ? findMark.terms : [] }
     function headerHeightForTest() { return list.headerItem ? list.headerItem.height : -1 }
-    /// For the test harness: reply to the newest post.
-    function replyToNewestForTest(text) {
-        if (root.posts.length === 0) return false
-        root.reply(root.posts[root.posts.length - 1].id, text)
-        return true
-    }
+    /// For the test harness: the newest post's id, or "".
+    function newestPostForTest() { return root.posts.length ? root.posts[root.posts.length - 1].id : "" }
     // A second's tick for live meetings' times.
     property int clock: 0
     Timer { running: root.visible && root.posts.some(p => p.post && p.post.kind === "call"); interval: 1000; repeat: true; onTriggered: root.clock++ }
@@ -456,6 +452,9 @@ Item {
         root.pendingMarks[id] = true
         if (!markTimer.running) markTimer.start()
     }
+    // (On its own, not a closure in markTimer's loop: before Qt 6.12 compiled
+    // JavaScript can crash there, QTBUG-151325; TASK-1372.)
+    function postOf(id) { return root.posts.find(p => p.id === id) }
     // A card that left the screen (not one made again by a messages
     // change, which is still on it) comes into view anew when it's back.
     function postOnScreen(id) {
@@ -481,7 +480,7 @@ Item {
             // meantime is looked at when it comes back.)
             for (const id of ids) {
                 if (!root.postOnScreen(id)) { delete root.postsInView[id]; continue }
-                root.markShownReplies(root.posts.find(p => p.id === id), true)
+                root.markShownReplies(root.postOf(id), true)
             }
         }
     }
@@ -772,11 +771,13 @@ Item {
         TapHandler {
             enabled: root.replyFocus !== ""
             onTapped: point => {
-                const slot = list.itemAt(point.position.x + list.contentX, point.position.y + list.contentY)
+                const slot = list.itemAt(point.position.x + list.contentX, point.position.y + list.contentY) as PostSlot
                 if (!slot || !slot.onCard(point.position.x + list.contentX - slot.x)) root.gutterTapped()
             }
         }
-        delegate: Item {
+        delegate: PostSlot {}
+    }
+    component PostSlot: Item {
             id: slot
             required property string rowKey
             required property int rowRev
@@ -831,6 +832,7 @@ Item {
             // the italic "This message has been deleted." 58 in beside it, in
             // a 44 row under the header; the post ends 108 down.
             readonly property bool tomb: !!post && post.deleted === true && !meeting
+            readonly property var missed: root.host ? root.host.missedChannels(post) : null
             // Picking messages: the post's content moves 32 in.
             readonly property real sx: root.selecting ? 32 : 0
             x: list.cardX
@@ -908,6 +910,13 @@ Item {
                                 font.family: root.th.font; font.pixelSize: root.th.small
                                 color: root.th.textSecondary
                             }
+                            DeleteFailedNotice {
+                                readonly property bool notDeleted: !!root.host && root.host.deleteFailed(card.post)
+                                visible: notDeleted || edit
+                                edit: !notDeleted && !!root.host && root.host.editFailed(card.post)
+                                th: root.th
+                            }
+                            MissedChannels { th: root.th; missed: card.missed; names: root.host ? root.host.missedChannelNames(card.missed) : [] }
                             Text {
                                 visible: !!card.post && card.post.edited === true
                                 text: qsTr("Edited")
@@ -1192,6 +1201,8 @@ Item {
                         }
                     }
                 }
+                // Some of its channels didn't get your post (TASK-1335).
+                MissedChannelsButtons { th: root.th; width: card.width; inset: 52; missed: root.selecting ? null : card.missed }
                 // An ended meeting's "See details" (response-summary-button,
                 // 12 px brand, 18 in and 12 down in a 40.7 row): its thread.
                 Item {
@@ -1319,8 +1330,10 @@ Item {
                                 // "bottom" reply): "Edited" on a line of its
                                 // own where the name would be.
                                 readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
-                                // (And its Saved and reminder icons.)
-                                readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
+                                readonly property bool editFailed: !!root.host && root.host.editFailed(modelData)
+                                readonly property bool deleteFailed: !!root.host && root.host.deleteFailed(modelData)
+                                // (And its Saved and reminder icons, and "Failed to delete.")
+                                readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || editFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
                                 readonly property real headH: tomb ? 1 : grouped ? (groupedStatus ? 20 : 0) : root.compact ? 34.2 : 20
                                 // An Important reply (Teams on winpc 2026-12-01,
                                 // TASK-0420): "IMPORTANT" (12 bold, #DA3B01, 16
@@ -1383,6 +1396,7 @@ Item {
                                 Row {
                                     visible: rep.groupedStatus && !rep.editing
                                     x: 50; y: 1.4; spacing: 8
+                                    DeleteFailedNotice { visible: rep.deleteFailed || rep.editFailed; edit: !rep.deleteFailed; th: root.th }
                                     Text { visible: rep.groupedEdited; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                     MessageStatusIcons { y: -1; message: rep.modelData }
                                 }
@@ -1398,6 +1412,7 @@ Item {
                                         spacing: 8
                                         // (A scheduled one: when it goes.)
                                         Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? root.th.scheduleLine(rep.modelData) : root.conversationStamp(rep.modelData.time); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
+                                        DeleteFailedNotice { visible: rep.deleteFailed || rep.editFailed; edit: !rep.deleteFailed; th: root.th }
                                         Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }
@@ -1559,7 +1574,6 @@ Item {
             }
             Accessible.role: Accessible.Grouping
             Accessible.name: card.post ? qsTr("Post by %1").arg(card.post.sender) : qsTr("Replies")
-        }
         }
     }
 

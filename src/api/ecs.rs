@@ -210,9 +210,22 @@ pub fn segment(key: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+static INSTALLED: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Call `f` each time settings are put in place, the kept reply as well as
+/// ECS' own, once [`setting`] answers with them: what shows a setting reads
+/// it again then. ([`load`]'s end isn't that moment: the kept reply counts
+/// before the request, and alone when the request fails.)
+pub fn on_install(f: fn()) {
+    let _ = INSTALLED.set(f);
+}
+
 fn install(v: serde_json::Value) {
     if let Ok(mut s) = SETTINGS.write() {
         *s = Some(v);
+    }
+    if let Some(f) = INSTALLED.get() {
+        f();
     }
 }
 
@@ -267,13 +280,15 @@ async fn license_as_issued(client: &TeamsClient) -> Option<serde_json::Value> {
 /// A personal account's (Teams free's `consumerLicenseDetails`, Plans and
 /// upgrades' Verify subscription) come with a new Skype token.
 pub async fn refresh_license() -> Option<serde_json::Value> {
-    if crate::config::Config::load()
+    if crate::config::Config::of_window()
         .ok()?
         .identity()
         .is_some_and(|i| i.is_personal())
     {
         crate::auth::oauth::refresh().await.ok()?;
-        return crate::config::Config::load().ok()?.get_license_details();
+        return crate::config::Config::of_window()
+            .ok()?
+            .get_license_details();
     }
     let started = crate::auth::oauth::session();
     let l = fetch_license().await?;

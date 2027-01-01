@@ -33,8 +33,8 @@ pub(in crate::calling) struct Options {
     pub refuse: bool,
     /// Answer nothing at all (a relay that can't be reached).
     pub silent: bool,
-    /// Refuse this many Refresh requests (500) before granting them.
-    pub refuse_refreshes: usize,
+    /// Refuse every ChannelBind (403): Send indications only.
+    pub refuse_channels: bool,
 }
 
 /// What the server saw and did.
@@ -45,6 +45,7 @@ pub(in crate::calling) struct Counts {
     pub refreshes: Vec<u32>,
     pub permissions: usize,
     pub bindings: usize,
+    pub bindings_refused: usize,
     /// Datagrams relayed from the client to peers, and from peers to the
     /// client.
     pub to_peers: usize,
@@ -599,11 +600,6 @@ fn handle(
                 .unwrap_or(600);
             let mut s = lock(state);
             s.counts.refreshes.push(asked);
-            if asked > 0 && s.counts.refreshes.len() <= options.refuse_refreshes {
-                drop(s);
-                client.send(&error(ty, &txn, 500, "Server Error", &[]));
-                return;
-            }
             if asked == 0 {
                 s.allocations.remove(&from);
             }
@@ -625,6 +621,10 @@ fn handle(
             }
             lock(state).counts.permissions += 1;
             message(CREATE_PERMISSION_RESPONSE, &txn, &[])
+        }
+        CHANNEL_BIND_REQUEST if options.refuse_channels => {
+            lock(state).counts.bindings_refused += 1;
+            error(ty, &txn, 403, "Forbidden", &[])
         }
         CHANNEL_BIND_REQUEST => {
             let Some(alloc) = lock(state).allocations.get(&from).cloned() else {

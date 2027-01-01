@@ -16,7 +16,7 @@ const THEME = "a meeting theme's picture (TASK-0780): empty until backend.rs's p
 export const REMOTE_IMAGE_ALLOW = [
   { file: "AdaptiveCard.qml", id: "a7005b4005", why: "a data:image/svg+xml OST builds from the icon's path data" }, // ic.svg
   { file: "AudioTestDialog.qml", id: "3aaa3fc468", why: "picture() returns bundled ../assets illustrations" }, // root.picture(...)
-  { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
+  { file: "Avatar.qml", id: "191bcd3b3c", why: "photo is backend.photoFor's or photoKept's cache file (people's photos, bot icons through the checked fetch)" }, // root.photo
   { file: "Avatar.qml", id: "cb05d074dd", why: "canvasPhoto is root.photo, a square avatar's cache file with .round.png swapped for the .jpg beside it (TASK-0853): the same local file's original" }, // root.canvasPhoto
   { file: "BannerImageDialog.qml", id: "5c048d0210", why: PICKED }, // dlg.source
   { file: "CalendarView.qml", id: "6eceb44ddd", why: "dashTile() returns a data:image/svg+xml OST builds" }, // root.dashTile(root.calDash, 2)
@@ -66,6 +66,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "PreJoin.qml", id: "8aafdef421", why: THEME }, // win.themeBackground
   { file: "PreJoin.qml", id: "6aa2efdc73", why: THEME + "; else the bundled logo" }, // win.themeLogo || "../assets/logo.png"
   { file: "PreviewBody.qml", id: "801582dd03", why: "drive preview streamed to a local file" }, // root.preview.path
+  { file: "PreviewBody.qml", id: "85fc3600dc", why: "PdfPages.pages: \"image://pdfpage/<document>/\", OST's own provider (src/pdf_pages.rs), then the page's index" }, // pdf.pages + parent.index
   { file: "ProfilePictureDialog.qml", id: "64437319bd", why: PICKED }, // root.chosen
   { file: "RecapCard.qml", id: "fd99f26f46", why: "thumb_local: " + CACHE }, // root.recs[0].thumb_local
   { file: "SearchSuggest.qml", id: "ee1ceb2e20", why: "Backends.core.cardImage (backend.cardImage) inside the block" }, // { ... Backends.core.cardImage(a...) }

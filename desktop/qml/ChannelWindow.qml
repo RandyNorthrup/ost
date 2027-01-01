@@ -280,7 +280,6 @@ Window {
         busy: win.messages.length === 0
         host: host
         canOpenFiles: true
-        onReply: (rootId, text) => Backends.chat.sendThreadReply(win.channelId, rootId, win.th.esc(text).replace(/\n/g, "<br>"), "[]", "", false)
         onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
         posting: win.posting
         onStartPost: { win.posting = true; compose.focusSubject() }
@@ -344,11 +343,15 @@ Window {
             Backends.chat.setNextPost(compose.postFields())
             const media = JSON.stringify(compose.mediaInUse())
             const quote = compose.quote ? JSON.stringify(compose.quote) : ""
+            // (Why it can't go to this channel, or "": nothing went, and the
+            // box keeps the post.)
+            let no = ""
             if (compose.videoClip) {
                 const c = compose.videoClip
-                Backends.chat.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
-                compose.videoClip = null
-            } else Backends.chat.sendChannelPost(win.channelId, compose.formattedText(), media, quote)
+                no = Backends.chat.sendChannelClipPost(win.channelId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), compose.plainText().trim() || compose.mediaInUse().length ? compose.formattedText() : "", media, quote)
+            } else no = Backends.chat.sendChannelPost(win.channelId, compose.formattedText(), media, quote)
+            if (no) { Backends.chat.setNextPost(""); compose.showBanner(no, false, 3000, false); return }
+            compose.videoClip = null
             compose.quote = null; compose.clear(); compose.resetPost(); win.posting = false
         }
         // (Discarded with its clip and recordings.)

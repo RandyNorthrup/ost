@@ -9,8 +9,10 @@ import com.ost.desktop
 // reads, exports and imports a compose box, finds a received message's
 // inline code and its lines' baselines, and fills, reads and places the
 // chips of a plain-text box; KeyTyper (src/webengine.cpp) types into a
-// text field, drags across an area and hovers and clicks. GLUE ok / FAIL
-// lines; exits 0 when every check passes.
+// text field, drags across an area and hovers and clicks. A component that
+// fails once this file has loaded doesn't end the run, as a top-level file
+// that doesn't load does (src/native.cpp's ost_quit_on_load_failure,
+// TASK-1137). GLUE ok / FAIL lines; exits 0 when every check passes.
 Window {
     id: win
     width: 640; height: 480; visible: true
@@ -52,6 +54,25 @@ Window {
         }
     }
     KeyTyper { id: typer }
+    WindowTool { id: tool }
+    Loader { id: failsLater }
+
+    // ost_item_work_area: without panels each monitor's work area is all of
+    // it, by its name and as the one the window is on, and never the whole
+    // desktop's (TASK-1251; CI runs this on two monitors).
+    function workAreas() {
+        const was = win.screen
+        for (const s of Qt.application.screens) {
+            win.screen = s
+            for (const name of ["", s.name]) {
+                const a = tool.workArea(name)
+                check(`work area "${name}" on ${s.name}`, a.x === s.virtualX && a.y === s.virtualY && a.width === s.width && a.height === s.height, `${a}`)
+            }
+        }
+        win.screen = was
+        const none = tool.workArea("no such screen")
+        check("work area of no screen", none.width === 0 && none.height === 0, `${none}`)
+    }
 
     function richText() {
         // ost_rich_apply, ost_rich_state, ost_rich_export.
@@ -105,6 +126,8 @@ Window {
         onTriggered: {
             switch (win.step++) {
             case 0:
+                failsLater.source = "qrc:/qt/qml/com/ost/desktop/qml/NotInTheApp.qml"
+                win.workAreas()
                 win.richText()
                 win.chipBoxes()
                 win.receivedText(0)
@@ -114,6 +137,8 @@ Window {
                 typer.typeText("abc\bd e")
                 break
             case 1: {
+                // (Reached at all: the run went on after it.)
+                win.check("a component that fails later", failsLater.status === Loader.Error, failsLater.status)
                 check("type keys", input.text === "abd e", JSON.stringify(input.text))
                 win.receivedText(1)
                 // ost_mouse_drag: press, moves, release, over about 360 ms.

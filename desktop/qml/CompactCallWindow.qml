@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import com.ost.desktop
+import "work_area.mjs" as WorkArea
 
 // Teams' compact meeting view (call monitor, measured on winpc
 // 2026-11-08): while the meeting window is minimised, a 521.33 x 248
@@ -49,11 +50,29 @@ Window {
     title: qsTr("Meeting compact view | %1").arg(call ? call.peer : "") + " | OST"
     color: cw.th.menu
     // Where it was dragged: its distance from the work area's right and
-    // bottom edges (Teams keeps the last position).
-    property real rightGap: 6.67
-    property real bottomGap: 35
-    x: screen ? screen.virtualX + screen.desktopAvailableWidth - width - rightGap : 0
-    y: screen ? screen.virtualY + screen.desktopAvailableHeight - height - bottomGap : 0
+    // bottom edges, in this call; Teams' corner until then.
+    readonly property real cornerRight: 6.67
+    readonly property real cornerBottom: 35
+    property real rightGap: cornerRight
+    property real bottomGap: cornerBottom
+    /// The monitor it opens on, the call window's. Its place is worked out
+    /// for this one, not for its own `screen`: Qt changes that on the way,
+    /// between the new x and the new y, and it stayed on the old monitor.
+    property var monitor: null
+    /// How often it was shown. Under X11 with several monitors Qt needn't
+    /// hear of a panel's change, so the work area is asked for again then.
+    property int shown: 0
+    /// That monitor's work area.
+    readonly property var workArea: shown >= 0 ? WorkArea.monitorWorkArea(windowTool, monitor) : null
+    /// Its gaps there: a smaller monitor may have less room.
+    readonly property real atRight: WorkArea.gapInside(rightGap, workArea.width - width)
+    readonly property real atBottom: WorkArea.gapInside(bottomGap, workArea.height - height)
+    /// Dragged by the window system (OST moves only a layer surface itself):
+    /// it stays where that put it, on another monitor too, as long as that
+    /// monitor is there.
+    property bool dragged: false
+    Binding on x { when: !cw.dragged; value: cw.workArea.x + cw.workArea.width - cw.width - cw.atRight; restoreMode: Binding.RestoreNone }
+    Binding on y { when: !cw.dragged; value: cw.workArea.y + cw.workArea.height - cw.height - cw.atBottom; restoreMode: Binding.RestoreNone }
     /// A layer-shell surface (Wayland with a layer shell).
     property bool layered: false
     /// Minimize on a layer-shell surface (which can't be minimized): put
@@ -61,11 +80,30 @@ Window {
     property bool putAway: false
     WindowTool { id: windowTool }
     Component.onCompleted: layered = windowTool.layerPrepare("ost-call-monitor", 2)
-    onVisibleChanged: if (visible) place()
+    function windowToolForTest() { return windowTool }
+    onVisibleChanged: if (visible) { shown++; place() }
+    // (Once its gaps there are known.)
+    onWorkAreaChanged: Qt.callLater(place)
+    // (The monitor it was dragged to can go.)
+    onScreenChanged: Qt.callLater(place)
     function place() {
         // Anchored bottom (2) and right (8).
-        if (layered) windowTool.layerPlace(2 | 8, 0, 0, Math.round(rightGap), Math.round(bottomGap))
+        if (layered) windowTool.layerPlace(2 | 8, 0, 0, Math.round(atRight), Math.round(atBottom))
+        else if (dragged && !WorkArea.isOn(screen, x + width / 2, y + height / 2)) dragged = false
     }
+    /// Each call's small window opens in the corner, and starting a share
+    /// puts it back there (docs/spec/call-and-meeting-window.md §11). The
+    /// window itself is kept from call to call. (Only an ended call or none:
+    /// back from a breakout room or let in from the lobby, the same call goes
+    /// through "connecting".)
+    function toCorner() {
+        dragged = false; rightGap = cornerRight; bottomGap = cornerBottom
+        if (visible) place()
+    }
+    readonly property bool callOver: !call || call.state === "ended" || call.state === ""
+    onCallOverChanged: if (callOver) toCorner()
+    readonly property bool sharing: !!call && !!call.sharing
+    onSharingChanged: if (sharing) toCorner()
     /// The title bar's Minimize: Teams counts the click towards "Don't
     /// need the floating window?" (call_monitor.rs), then minimizes.
     /// Whether starting a share minimizes the meeting window at (x, y,
@@ -80,9 +118,8 @@ Window {
         if (cw.layered) cw.putAway = true; else cw.showMinimized()
     }
     function moveBy(dx, dy) {
-        const sw = screen ? screen.desktopAvailableWidth : 1920, sh = screen ? screen.desktopAvailableHeight : 1080
-        rightGap = Math.max(0, Math.min(sw - width, rightGap - dx))
-        bottomGap = Math.max(0, Math.min(sh - height, bottomGap - dy))
+        rightGap = WorkArea.gapInside(atRight - dx, workArea.width - width)
+        bottomGap = WorkArea.gapInside(atBottom - dy, workArea.height - height)
         place()
     }
 
@@ -105,7 +142,7 @@ Window {
         DragHandler {
             target: null
             property point grab
-            onActiveChanged: if (active) { if (cw.layered) grab = centroid.position; else cw.startSystemMove() }
+            onActiveChanged: if (active) { if (cw.layered) grab = centroid.position; else { cw.dragged = true; cw.startSystemMove() } }
             onCentroidChanged: {
                 if (!active || !cw.layered || settle.running) return
                 const dx = centroid.position.x - grab.x, dy = centroid.position.y - grab.y
@@ -286,21 +323,14 @@ Window {
         Rectangle {
             id: hcFill5
             x: 2; y: 105; width: 180; height: 99
-            // (Your tile's soft gradient, as in the call window; in Dark
-            // flat #1F1F1F with its glows, as there.)
-            readonly property bool darkTile: !!cw.call && cw.call.darkStage
+            // (Flat with your tile's glows, as in the call window.)
             color: cw.th.callBackground
-            gradient: darkTile ? null : selfGradient
-            Gradient {
-                id: selfGradient
-                GradientStop { position: 0.0; color: cw.th.hc("#F6EEF2", "#000000") }
-                GradientStop { position: 1.0; color: cw.th.hc("#EEF0F8", "#000000") }
-            }
             TileGlow {
+                objectName: "compactSelfGlow"
                 anchors.fill: parent
                 radius: 0
-                visible: hcFill5.darkTile && !(hcFill5.selfFrame && hcFill5.selfFrame.visible)
-                spec: hcFill5.darkTile ? cw.call.tileBackground("dark:me") : []
+                visible: !cw.th.highContrast && !(hcFill5.selfFrame && hcFill5.selfFrame.visible)
+                spec: cw.call ? cw.call.stageGlow("me") : []
             }
             property var selfFrame: null
             Avatar {

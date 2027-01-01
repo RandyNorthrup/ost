@@ -27,15 +27,15 @@ const CONTROL: &str = "io.github.RandyNorthrup.ost.MockPortal";
 
 /// A private session bus with the mock portal on it; both stop when it's
 /// dropped.
-struct Bus {
+pub(crate) struct Bus {
     dir: PathBuf,
     daemon: Child,
     portal: Option<Child>,
-    address: String,
+    pub(crate) address: String,
 }
 
 impl Bus {
-    async fn start() -> Bus {
+    pub(crate) async fn start() -> Bus {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "ost-shortcuts-bus-{}-{}",
@@ -44,8 +44,24 @@ impl Bus {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch directory");
-        let socket = dir.join("bus");
-        let address = format!("unix:path={}", socket.display());
+        let mut bus = Self::start_in(dir).await;
+        bus.start_portal().await;
+        bus
+    }
+
+    /// The bus alone, in the folder `dir`, as `bus` (see `test_support::own_session`).
+    pub(crate) async fn start_in(dir: PathBuf) -> Bus {
+        let address = format!("unix:path={}", dir.join("bus").display());
+        Bus {
+            daemon: Self::daemon(&dir, &address).await,
+            dir,
+            portal: None,
+            address,
+        }
+    }
+
+    /// The message bus itself, listening at `address` in `dir`.
+    async fn daemon(dir: &std::path::Path, address: &str) -> Child {
         // The fixtures' private bus configuration: no service directories,
         // so the machine's own portal (a real desktop's) is never started
         // on it while the mock is away.
@@ -58,15 +74,32 @@ impl Bus {
             .args(["--nofork", "--nopidfile"])
             .spawn()
             .expect("dbus-daemon (the Coverage job installs it)");
-        wait_until("the bus", || socket.exists()).await;
-        let mut bus = Bus {
-            dir,
-            daemon,
-            portal: None,
-            address,
-        };
-        bus.start_portal().await;
-        bus
+        let socket = dir.join("bus");
+        wait_until("the bus", || crate::test_support::bus_listens(&socket)).await;
+        daemon
+    }
+
+    /// The message bus ends, and everything on it with it.
+    pub(crate) async fn stop(&mut self) {
+        self.stop_portal().await;
+        let _ = self.daemon.kill();
+        let _ = self.daemon.wait();
+        let _ = std::fs::remove_file(self.dir.join("bus"));
+    }
+
+    /// A new message bus after [`Self::stop`], at the same address. No
+    /// portal is on it yet.
+    pub(crate) async fn start_again(&mut self) {
+        self.daemon = Self::daemon(&self.dir, &self.address).await;
+    }
+
+    /// OST's connection for the portal, on this bus.
+    pub(in crate::calling) fn portal_bus(&self) -> PortalBus {
+        let address = self.address.clone();
+        PortalBus::new(Box::new(move || {
+            let made = zbus::connection::Builder::address(address.as_str()).build();
+            Box::pin(made)
+        }))
     }
 
     /// The mock portal.
@@ -74,7 +107,7 @@ impl Bus {
         tree().join("tools/coverage/mock_portal.py")
     }
 
-    async fn start_portal(&mut self) {
+    pub(crate) async fn start_portal(&mut self) {
         let portal = Command::new("python3")
             .arg("-I")
             .arg(Self::mock())
@@ -97,14 +130,14 @@ impl Bus {
     }
 
     /// The portal goes away (as when the desktop session restarts it).
-    async fn stop_portal(&mut self) {
+    pub(crate) async fn stop_portal(&mut self) {
         if let Some(mut p) = self.portal.take() {
             let _ = p.kill();
             let _ = p.wait();
         }
     }
 
-    async fn connect(&self) -> zbus::Connection {
+    pub(crate) async fn connect(&self) -> zbus::Connection {
         zbus::connection::Builder::address(self.address.as_str())
             .build()
             .await
@@ -242,6 +275,45 @@ async fn wait_until(what: &str, ready: impl Fn() -> bool) {
     panic!("{what} didn't come up");
 }
 
+/// A bus that has made its socket but doesn't listen on it yet isn't up: a
+/// connection to it is still refused (TASK-1421).
+#[test]
+fn a_bus_is_up_once_it_listens_not_once_its_socket_is_there() {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let dir = std::env::temp_dir().join(format!("ost-late-bus-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a scratch directory");
+    let socket = dir.join("bus");
+    assert!(!crate::test_support::bus_listens(&socket), "nothing there");
+
+    // SAFETY: a new descriptor, owned here alone.
+    let late = unsafe {
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
+        assert!(fd >= 0);
+        OwnedFd::from_raw_fd(fd)
+    };
+    // SAFETY: all zeros is an empty sockaddr_un.
+    let mut at: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+    at.sun_family = libc::AF_UNIX as libc::sa_family_t;
+    let path = socket.as_os_str().as_bytes();
+    assert!(path.len() < at.sun_path.len(), "{socket:?} is too long");
+    for (to, from) in at.sun_path.iter_mut().zip(path) {
+        *to = *from as libc::c_char;
+    }
+    let len = std::mem::size_of_val(&at) as libc::socklen_t;
+    // SAFETY: `at` is a whole sockaddr_un that ends in a zero, `len` its size.
+    let bound = unsafe { libc::bind(late.as_raw_fd(), std::ptr::from_ref(&at).cast(), len) };
+    assert_eq!(bound, 0, "{}", std::io::Error::last_os_error());
+    assert!(socket.exists());
+    assert!(!crate::test_support::bus_listens(&socket), "only bound");
+
+    // SAFETY: listen on this test's own socket.
+    assert_eq!(unsafe { libc::listen(late.as_raw_fd(), 1) }, 0);
+    assert!(crate::test_support::bus_listens(&socket), "listening");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The tree the tests run from (cargo sets CARGO_MANIFEST_DIR when it runs
 /// them; a test executable copied to another box is run with it set to a
 /// checkout), else the one built.
@@ -278,7 +350,7 @@ async fn serve_in_background(
     back: Duration,
 ) -> (Arc<Mutex<Heard>>, tokio::task::JoinHandle<Result<()>>) {
     let heard = Arc::new(Mutex::new(Heard::default()));
-    let connection = bus.connect().await;
+    let portal = bus.portal_bus();
     let h = heard.clone();
     let task = tokio::spawn(async move {
         // (Nobody presses Assign: run_in_background's tests do.)
@@ -302,15 +374,7 @@ async fn serve_in_background(
                 Report::Asking { .. } | Report::Configured(_) => {}
             }
         };
-        serve_on(
-            Some(connection),
-            back,
-            TEST_PACE,
-            &mut assign,
-            false,
-            &report,
-        )
-        .await
+        serve_on(&portal, back, TEST_PACE, &mut assign, false, &report).await
     });
     (heard, task)
 }
@@ -448,6 +512,35 @@ async fn a_portal_that_goes_away_and_comes_back_gets_the_keys_again() {
         heard.lock().unwrap().activated,
         ["accept-audio", "accept-video"]
     );
+    task.abort();
+}
+
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn the_keys_are_bound_again_after_the_message_bus_was_restarted() {
+    let mut bus = Bus::start().await;
+    let (heard, task) = serve_in_background(&bus, PORTAL_BACK).await;
+    eventually("the keys bound", &heard, |h| h.bound.len() == 1).await;
+    // The whole bus goes, the portal and OST's connection with it, and stays
+    // away for longer than OST's first tries take.
+    bus.stop().await;
+    eventually("the loss", &heard, |h| h.lost == 1).await;
+    tokio::time::sleep(TEST_PACE.first * 4).await;
+    // A new bus, and only then a portal on it.
+    bus.start_again().await;
+    tokio::time::sleep(TEST_PACE.first).await;
+    bus.start_portal().await;
+    eventually("the keys bound again", &heard, |h| h.bound.len() == 2).await;
+    assert_eq!(sorted(heard.lock().unwrap().bound[1].clone()), all_ids());
+    assert_eq!(bus.press("decline").await, 1);
+    eventually("a press on the new bus", &heard, |h| {
+        h.activated == ["decline"]
+    })
+    .await;
+    assert_eq!(heard.lock().unwrap().lost, 1);
     task.abort();
 }
 
@@ -626,12 +719,12 @@ async fn run_in_background(
     tokio::task::JoinHandle<()>,
 ) {
     let shown = Arc::new(Mutex::new(Shown::default()));
-    let connection = bus.connect().await;
+    let portal = bus.portal_bus();
     let (press, assign) = tokio::sync::mpsc::unbounded_channel();
     let (s, a) = (shown.clone(), shown.clone());
     let task = tokio::spawn(async move {
         run_on(
-            Some(connection),
+            portal,
             PORTAL_BACK,
             pace,
             CallKeysStatus::new("KDE"),

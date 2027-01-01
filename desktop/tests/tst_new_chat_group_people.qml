@@ -10,9 +10,8 @@ import "../qml" as Ost
 // its people join the form that asked for them, and no other: not a form
 // started over since, nor one that shows a refused message's people, nor
 // from a group picked in Add members. The answers are ChatBackend's
-// channelActionResult, as its channel_action_outcome makes them. (Mri, a
-// singleton this folder import doesn't load as one, warns where NewChat
-// asks it.) Offscreen (tools/ci/qml-tests.sh).
+// channelActionResult, as its channel_action_outcome makes them.
+// Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 900

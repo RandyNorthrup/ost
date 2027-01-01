@@ -88,10 +88,11 @@ authenticated (HMAC-SHA-256) before it is decrypted
 
 From the [register](threat-model.md#residual-risk-register):
 
-- OST installs no network-access filter behind QML rich text. Remote HTML
-  only reaches rich text through `html_safe` or `sanitize_core`, and the
-  `textFormat` lint keeps every other view plain; a filter would be a second
-  line of defence (accepted, low).
+- None left for QML rich text: remote HTML only reaches it through
+  `html_safe` or `sanitize_core`, the `textFormat` lint keeps every other
+  view plain, and behind both the QML engine itself reads only `file:`,
+  `qrc:` and `data:` addresses (`desktop/src/netguard.cpp`). Pictures from
+  the network come through the engine's checked fetch.
 - Bodies from Microsoft's own services aren't size-capped in general; they
   are trusted for size as Teams trusts them (TLS, TB1). Content inside them
   that comes from other people (messages, cards, pictures) is bounded as

@@ -172,3 +172,7 @@ mod tests {
         drop(r);
     }
 }
+
+#[cfg(test)]
+#[path = "ringtone_fixture_tests.rs"]
+mod fixture_tests;

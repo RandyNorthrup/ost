@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
+use crate::calling::vaapi_gpu_tests::or_skip;
 
 const J420: &[u8] = include_bytes!("testdata/test96x64_420.jpg");
 const J422: &[u8] = include_bytes!("testdata/test96x64_422.jpg");
@@ -112,8 +113,7 @@ const J420_FFMPEG: &[u8] = include_bytes!("testdata/test96x64_420.ffmpeg.yuv");
 
 #[test]
 fn the_gpu_decodes_as_the_cpu_does() {
-    let Some(mut dec) = Decoder::open() else {
-        eprintln!("no VA-API JPEG decoder here: skipped");
+    let Some(mut dec) = or_skip(Decoder::open(), "VA-API JPEG decoder") else {
         return;
     };
     for (name, jpeg) in [("420", J420), ("422", J422), ("grey", GREY)] {

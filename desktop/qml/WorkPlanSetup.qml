@@ -193,12 +193,12 @@ Popup {
         signal picked()
         height: 42; radius: 4
         color: prH.hovered || activeFocus ? pr.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { visible: pr.checked; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: pr.th.text }
+        FluentIcon { visible: pr.checked; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: pr.th.onFill(pr, pr.th.text) }
         PlaceGlyph { x: 28; y: pr.glyphY; kind: pr.kind; th: pr.th }
         Text {
             x: 62; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText; text: pr.kind === "Office" ? qsTr("Office") : qsTr("Remote")
-            font.family: pr.th.font; font.pixelSize: 14; color: pr.th.text
+            font.family: pr.th.font; font.pixelSize: 14; color: pr.th.onFill(pr, pr.th.text)
         }
         HoverHandler { id: prH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pr.picked() }

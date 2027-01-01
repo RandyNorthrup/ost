@@ -199,7 +199,7 @@ Popup {
                 }
                 HoverHandler { id: okHover; cursorShape: root.canConfirm ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { onTapped: root.confirm() }
-                activeFocusOnTab: root.canConfirm
+                activeFocusOnTab: root.canConfirm || hcFill2.activeFocus
                 Keys.onReturnPressed: root.confirm()
                 Keys.onSpacePressed: root.confirm()
                 Rectangle {

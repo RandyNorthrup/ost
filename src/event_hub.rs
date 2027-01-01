@@ -278,6 +278,32 @@ impl ChatPush {
             .collect()
     }
 
+    /// Each conversation update in the push: its conversation, and the read
+    /// horizon and the "Mark as unread" bookmark it carries
+    /// (`api::read_marks`).
+    pub fn conversation_reads(&self) -> Vec<(String, Option<String>, Option<String>)> {
+        self.events
+            .iter()
+            .filter(|ev| {
+                ev.get("resourceType")
+                    .and_then(Value::as_str)
+                    .is_some_and(|t| t.eq_ignore_ascii_case("ConversationUpdate"))
+            })
+            .filter_map(|ev| {
+                let property = |name: &str| {
+                    ev.pointer(&format!("/resource/properties/{name}"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                };
+                Some((
+                    event_conversation_id(ev)?,
+                    property("consumptionhorizon"),
+                    property("consumptionHorizonBookmark"),
+                ))
+            })
+            .collect()
+    }
+
     /// The read horizon each conversation update in the push carries
     /// (`properties.consumptionhorizon`, "{id};{time};{clientMessageId}"),
     /// for telling a client's own read's echo from another client's change
@@ -682,8 +708,7 @@ fn is_whole_new_message(ev: &Value, types: &[&str]) -> bool {
 fn is_chat_conversation(id: &str) -> bool {
     (id.starts_with("19:") || id.starts_with("8:"))
         && !id.contains(';')
-        && !id.ends_with("@thread.tacv2")
-        && !id.ends_with("@thread.skype")
+        && !crate::api::is_channel_thread(id)
 }
 
 /// [`ChatPush::whole_messages`].
@@ -863,14 +888,22 @@ pub struct PushedMessage {
     pub sender_name: String,
     /// Sender MRI, e.g. `8:orgid:<oid>`.
     pub sender_mri: String,
-    /// Plain text of the message; for a message with no text of its own,
-    /// Teams' toast words for it ("Sent an image", "Message has no
-    /// preview", …: api::no_text, TASK-1140). Only banners and the call's
-    /// chat bubble read it; it is never stored, quoted or sent on.
+    /// The banner's words: the message's text; for one with no text of its
+    /// own, Teams' toast words for it ("Message has no preview", …:
+    /// api::no_text, TASK-1140). A file, a picture, a voice message, a
+    /// location or a video is named even when there is text ("Sent an
+    /// image"), as in Teams. Only the banner reads it; it is never stored,
+    /// quoted or sent on.
     pub text: String,
     /// `text` is a label Teams keeps with message previews off (a file, a
     /// picture, a voice message, a location, a video).
     pub label: bool,
+    /// The message's own text, empty when it has none: what the banner of a
+    /// message that @mentions you shows, also beside a picture or a file.
+    pub own_text: String,
+    /// The words of the call's chat bubble, which Teams makes in a function
+    /// of its own (api::no_text's `bubble_words`); empty: no bubble.
+    pub bubble: String,
     /// Who the message @mentions (MRIs, lowercase).
     pub mentions: Vec<String>,
     /// Sent as Urgent (`properties.importance`): Teams lets it through Do
@@ -950,8 +983,13 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 .filter(|m| !m.is_empty() && *m != message_id);
             // (No content, or null: a file-only message may come so; it is
             // still a message.)
-            let content = r.get("content").and_then(Value::as_str).unwrap_or_default();
-            let text = crate::api::strip_html(content).trim().to_string();
+            // Without the messages it quotes: those are someone else's
+            // words, or pictures (TASK-1141).
+            let content = crate::api::preview_text::own_content(
+                r.get("content").and_then(Value::as_str).unwrap_or_default(),
+            );
+            // (Emoticons alone aren't words: TASK-1140 answers for them.)
+            let wordless = crate::api::strip_html(&content).trim().is_empty();
             let sender_mri = r
                 .get("from")
                 .and_then(|f| f.as_str())
@@ -961,26 +999,54 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
             // No text of its own: Teams' toast words for what it is, for
             // the types Teams toasts; an edit gets none (TASK-1140).
             let edited = r.pointer("/properties/edittime").is_some();
-            let words = (text.is_empty() && !edited)
+            let mentions = mentions_of(r.get("properties"));
+            // Its label comes before its text ("Sent an image" for a picture
+            // with words, read live 2026-12-28), but not for a forwarded
+            // message, nor for one that mentions everyone here (Teams shows
+            // those by another toast type, with the text); one that mentions
+            // you is told apart where the banner is made.
+            let names_everyone = mentions.contains(&conversation_id.to_ascii_lowercase());
+            let forwarded = r
+                .pointer("/properties/forwardTemplateId")
+                .is_some_and(|v| !v.is_null());
+            let label_first = !forwarded && !names_everyone;
+            let words = (!edited)
                 .then(|| {
                     crate::api::no_text::toast_words_for(
                         kind,
-                        content,
+                        &content,
                         r.get("properties"),
                         &sender_mri,
                     )
                 })
-                .flatten();
+                .flatten()
+                .filter(|w| wordless || (w.label && label_first));
+            // (An edit that leaves no words says nothing.)
+            let own_text = if edited && wordless {
+                String::new()
+            } else {
+                crate::api::preview_text::preview_text(&content)
+            };
+            let bubble = if own_text.is_empty() && !edited {
+                crate::api::no_text::bubble_words(&crate::api::no_text::kind(
+                    kind,
+                    &content,
+                    r.get("properties"),
+                    &sender_mri,
+                ))
+            } else {
+                own_text.clone()
+            };
             let (text, label) = match words {
                 Some(w) => (w.text, w.label),
-                None => (text, false),
+                None if wordless => (String::new(), false),
+                None => (own_text.clone(), false),
             };
             let sender_name = r
                 .get("imdisplayname")
                 .and_then(|n| n.as_str())
                 .unwrap_or_default()
                 .to_string();
-            let mentions = mentions_of(r.get("properties"));
             let urgent = r
                 .pointer("/properties/importance")
                 .and_then(|i| i.as_str())
@@ -996,6 +1062,8 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 sender_mri,
                 text,
                 label,
+                own_text,
+                bubble,
                 mentions,
                 urgent,
                 message_id,
@@ -1061,6 +1129,11 @@ fn typing_events_in(events: &[Value]) -> Vec<Typing> {
         })
         .collect()
 }
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "event_hub_preview_tests.rs"]
+mod preview_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -1474,6 +1547,36 @@ mod tests {
         assert!(
             conversation_ids(r#"{"resourceType":"UserPresence","resource":{"id":"x"}}"#).is_empty()
         );
+    }
+
+    /// TASK-1402: a chat's properties as a push carries them: a read, "Mark
+    /// as unread" on another device, a mute that says neither.
+    #[test]
+    fn a_push_says_what_a_chat_is_read_to() {
+        let update = |properties: &str| {
+            format!(
+                r#"{{"resourceType":"ConversationUpdate","resource":{{"id":"19:r@thread.v2","properties":{properties}}}}}"#
+            )
+        };
+        let of = |properties: &str| {
+            let mut reads = ChatPush::parse(&update(properties)).conversation_reads();
+            assert_eq!(reads.len(), 1);
+            let (id, horizon, bookmark) = reads.remove(0);
+            assert_eq!(id, "19:r@thread.v2");
+            (horizon, bookmark)
+        };
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            of(r#"{"consumptionhorizon":"1;2;3"}"#),
+            (some("1;2;3"), None)
+        );
+        assert_eq!(
+            of(r#"{"consumptionhorizon":"1;2;3","consumptionHorizonBookmark":"0;4;3"}"#),
+            (some("1;2;3"), some("0;4;3"))
+        );
+        assert_eq!(of(r#"{"alerts":"false"}"#), (None, None));
+        let message = r#"{"resourceType":"NewMessage","resource":{"id":"1","conversationLink":"https://x/v1/users/ME/conversations/19:r@thread.v2"}}"#;
+        assert!(ChatPush::parse(message).conversation_reads().is_empty());
     }
 
     /// TASK-0849: what an open chat applies from a push in place (Teams

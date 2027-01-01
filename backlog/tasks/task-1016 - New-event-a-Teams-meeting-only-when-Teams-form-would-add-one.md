@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T02:28:00Z'
-updated_date: '2026-12-24T11:38:00Z'
+updated_date: '2026-12-28T09:41:00Z'
 labels:
   - calendar
   - parity
@@ -34,4 +34,11 @@ Teams desktop 26334's own New event form (the Outlook form in Teams' calendar) s
 Second pass, after the coordinator's read: follow() in online_default.mjs decides the switch on three changes. The people invited follow afterInvites. A channel taken off and Outlook's setting read after the form opened (Schedule meeting from a chat opening the calendar the first time) put the switch as at opening (atOpen), unless it was changed by hand. Only an open new event's own form follows: not while loading, nor a channel's, a personal account's or a virtual appointment's. MeetingForm can't be built in the QML tests (it needs the backend), so online_default.test.mjs tests follow itself, 6/6, and the wiring by the form's source. Red drills: without the new cases 4/2, and without the form guard 4/2. For the slot, one line each: a channel taken off with nobody invited, and the setting read after Schedule meeting from a chat.
 
 Built so far: a new event's Teams meeting switch follows Teams' rule (online_default.mjs atOpen, afterInvites, follow for invites, a channel taken off and Outlook's onlinemeetings_enabledbydefault read late; MeetingForm wired; Save and the switch read the personal account through root), with node tests and red drills (#3). Open: #1 (Teams' own form measured: nobody invited, one added, removed again, and the mailbox setting) and #2 (OST against it), both in slot S3 today.
+
+2026-12-28 (calendar agent), a reading of 2026-12-24 that was never written here (slot S3, 15:31 UTC, Teams 26334.1708.5530.6563, OST Test 1, Teams' own New event form, nothing sent or saved):
+- Nobody invited: the switch is off and says "This will be turned on automatically once you add an attendee."
+- One attendee added: it is on, "Microsoft Teams meeting".
+- The attendee removed again: it is off, with the first words.
+- Open in #1: whether the switch follows the mailbox's setting to add an online meeting to all meetings. That is only read in Teams' code (above); the slot found no such control in Teams' Calendar settings and changed nothing.
+- #2, OST beside it, wasn't run.
 <!-- SECTION:NOTES:END -->

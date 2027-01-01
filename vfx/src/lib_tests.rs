@@ -599,6 +599,111 @@ fn the_segmentation_model_runs() {
     );
 }
 
+/// A person before a wall, drawn: 640 x 360 RGBA, whole numbers only, so
+/// every machine draws the same points.
+fn drawn_person() -> Vec<u8> {
+    const W: i64 = 640;
+    const H: i64 = 360;
+    let point = |x: i64, y: i64| -> [i64; 3] {
+        // Inside the ellipse around (cx, cy) with the half axes rx, ry.
+        let within = |cx: i64, cy: i64, rx: i64, ry: i64| {
+            ((x - cx) * ry).pow(2) + ((y - cy) * rx).pow(2) <= (rx * ry).pow(2)
+        };
+        const HAIR: [i64; 3] = [60, 42, 30];
+        if within(320, 128, 58, 74) {
+            if y < 92 && within(320, 118, 66, 70) {
+                HAIR
+            } else if within(298, 122, 7, 4) || within(342, 122, 7, 4) {
+                [40, 30, 30] // the eyes
+            } else if within(320, 166, 20, 5) {
+                [170, 70, 70] // the mouth
+            } else {
+                [222, 178, 150] // the face
+            }
+        } else if within(320, 112, 70, 72) {
+            HAIR
+        } else if (296..=344).contains(&x) && (180..=236).contains(&y) {
+            [205, 160, 132] // the neck
+        } else if within(320, 372, 170, 150) {
+            [40, 70, 130] // the shirt
+        } else {
+            [176 + x / 32, 182, 170 - y / 40] // the wall
+        }
+    };
+    (0..H)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            let [r, g, b] = point(x, y);
+            [r as u8, g as u8, b as u8, 255]
+        })
+        .collect()
+}
+
+/// How many squares a side [`coarse`] cuts a mask into.
+const GRID: usize = 12;
+
+/// A mask's coarse picture: the mean of each square, in hundredths of a per
+/// cent.
+fn coarse(mask: &[f32]) -> [[f32; GRID]; GRID] {
+    const SIDE: usize = MASK / GRID;
+    let mut out = [[0f32; GRID]; GRID];
+    for (y, row) in mask.chunks_exact(MASK).enumerate() {
+        for (x, v) in row.iter().enumerate() {
+            out[y / SIDE][x / SIDE] += v * 10_000.0 / (SIDE * SIDE) as f32;
+        }
+    }
+    out
+}
+
+/// The model finds the drawn person where it found them when this was
+/// written: a new version of the library that runs the model, or a change
+/// to the picture's way there, that moves the mask fails here, though the
+/// mask still has the right size and range. (Values from tract 0.23.11 and
+/// 0.23.12, equal; after a change that is meant, take the ones printed.)
+#[test]
+fn a_drawn_person_gets_the_stored_mask() {
+    #[rustfmt::skip]
+    const STORED: [[u16; GRID]; GRID] = [
+        [    0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0,     0],
+        [    0,     0,     0,     0,     0,  4084,  4222,     1,     0,     0,     0,     0],
+        [    0,     0,     0,     0,  1116,  9873,  9923,  1308,     0,     0,     0,     0],
+        [    0,     0,     0,     0,  2995,  9999, 10000,  3034,     0,     0,     0,     0],
+        [    0,     0,     0,     0,  2165,  9998, 10000,  2291,     0,     0,     0,     0],
+        [    0,     0,     0,     0,   202,  9201,  9464,   314,     0,     0,     0,     0],
+        [    0,     0,     0,     0,     0,  5782,  5995,     0,     0,     0,     0,     0],
+        [    0,     0,     0,     0,  1013,  7325,  7227,  1015,     0,     0,     0,     0],
+        [    0,     0,     0,   861,  8819, 10000, 10000,  8906,   964,     0,     0,     0],
+        [    0,     0,     0,  5797, 10000, 10000, 10000, 10000,  5970,     0,     0,     0],
+        [    0,     0,   110,  9212, 10000, 10000, 10000, 10000,  9345,   164,     0,     0],
+        [    0,     0,  1302,  9999, 10000, 10000, 10000, 10000,  9999,  1434,     0,     0],
+    ];
+    // How far a square may be off: the stored values are rounded, and not
+    // every processor computes alike (another order of the same sums gave
+    // 0.01). A layer whose weights are 5 % off gave 11 and more.
+    const OFF: f32 = 2.0;
+    let far = |mask: &[f32]| -> usize {
+        let cells = coarse(mask);
+        let pairs = cells.iter().flatten().zip(STORED.iter().flatten());
+        pairs.filter(|&(&v, &s)| (v - s as f32).abs() > OFF).count()
+    };
+    let p = Picture::from_rgba(640, 360, &drawn_person());
+    let seg = Segmenter::new().unwrap();
+    let mask = seg
+        .segment(&model_input(&p.data, p.width, p.height))
+        .unwrap();
+    let now = coarse(&mask).map(|row| row.map(|v| v.round() as u16));
+    assert_eq!(far(&mask), 0, "another mask than the stored one: {now:?}");
+    // So small a change is noticed: the mask one point to the right.
+    let mut moved = mask.clone();
+    for row in moved.chunks_exact_mut(MASK) {
+        row.copy_within(..MASK - 1, 1);
+    }
+    assert!(
+        far(&moved) > 0,
+        "a mask moved by one point passes as the same"
+    );
+}
+
 /// A camera frame's model input reaches the model as it is. (A MASK x
 /// MASK picture has as many bytes, 192 x 192 x 3 = 256 x 144 x 3; taking
 /// every frame for one scrambled it, and the person was found only in

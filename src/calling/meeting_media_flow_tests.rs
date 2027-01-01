@@ -62,6 +62,15 @@ async fn event_at(
     path: &str,
     want: impl Fn(&Value) -> bool,
 ) -> Value {
+    whole_event_at(hub, path, want).await["body"].clone()
+}
+
+/// As [`event_at`], with what stands beside the body.
+async fn whole_event_at(
+    hub: &mut tokio::sync::broadcast::Receiver<Event>,
+    path: &str,
+    want: impl Fn(&Value) -> bool,
+) -> Value {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let left = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -74,7 +83,7 @@ async fn event_at(
             continue;
         };
         if v["callAgentPath"] == path && want(&v["body"]) {
-            return v["body"].clone();
+            return v;
         }
     }
 }
@@ -281,11 +290,11 @@ async fn a_meeting_session_asks_for_its_sources_and_passes_on_what_comes() {
             json!({ "signDetected": true }),
         ))
         .unwrap();
-    let transcript = event_at(&mut hub, "ost/transcript/", |b| {
+    let transcript = whole_event_at(&mut hub, "ost/transcript/", |b| {
         b["recognitionResults"][0]["text"] == "Hello 7702"
     })
     .await;
-    assert!(transcript.is_object());
+    assert_eq!(transcript["peer"], false, "a processor's words");
     let rtt = event_at(&mut hub, "ost/rtt/", |b| b["sourceId"] == OTHER).await;
     assert_eq!(rtt["s"], "typed");
     let sign = event_at(&mut hub, "ost/signLanguage/", |b| b["sourceId"] == OTHER).await;
@@ -349,6 +358,22 @@ async fn a_one_to_one_peer_is_up_at_once_with_no_processor() {
     events.send(DataEvent::Message(rtt)).unwrap();
     let got = event_at(&mut hub, "ost/rtt/", |b| b["s"] == "peer words").await;
     assert_eq!(got["sourceId"], UNKNOWN_SOURCE);
+    // Speech results say that no processor sent them.
+    let speech = datapacket::packetize(
+        TRANSCRIPT_DATA_ID,
+        0,
+        UNKNOWN_SOURCE,
+        &[UNKNOWN_SOURCE],
+        json!({ "recognitionResults": [{ "text": "Hello 7703" }] })
+            .to_string()
+            .as_bytes(),
+    );
+    events.send(DataEvent::Message(speech)).unwrap();
+    let got = whole_event_at(&mut hub, "ost/transcript/", |b| {
+        b["recognitionResults"][0]["text"] == "Hello 7703"
+    })
+    .await;
+    assert_eq!(got["peer"], true);
     // Input from someone not in control is dropped.
     let input = datapacket::packetize(
         crate::calling::screen_control::INPUT_DATA_ID,

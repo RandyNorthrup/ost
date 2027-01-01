@@ -1,0 +1,21 @@
+# The same account signs in again (its session had ended): what it left in
+# this profile is still its own (TASK-0967). The counterpart of the
+# account-switch flows: the same files, this account's (seed/), so what they
+# find gone is shown, listed and sent here.
+timeout 150
+like account-switch-start account-switch-device
+noseed
+# The sign-in page, before anyone is known: the last account's draft isn't
+# read from its file, which stays (it may be the same account signing in).
+expect 15 backend.signInPage.indexOf("state=") > 0 == true
+expect 10 [backend.hasCredentials, JSON.parse(chatBackend.draftsJson || "[]")] == [false,[]]
+expect 10 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/state/ost/drafts-flow.json", false); x.send(); return Object.keys(JSON.parse(x.responseText)).length })() == 1
+rc js backend.beginDeviceSignIn()
+expect 30 backend.hasCredentials == true
+expect 30 chatList.chats.map(c => c.id) == ["48:notes","19:shared0967@thread.v2","19:req0967@thread.v2"]
+expect 10 chatList.chats.find(c => c.id === "19:req0967@thread.v2").requestListed == true
+expect 10 JSON.parse(chatBackend.draftsJson || "[]").map(d => d.text) == ["My own draft"]
+wait 20 overview loaded
+wait 30 read again: the push channel connected
+expect 30 (() => { const x = new XMLHttpRequest(); x.open("GET", "file://{work}/state/ost/outbox-flow.json", false); x.send(); return JSON.parse(x.responseText || "[]").map(o => o.state) })() == ["Delivered"]
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Ashared0967%40thread.v2/messages My queued message

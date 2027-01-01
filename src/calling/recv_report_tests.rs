@@ -209,6 +209,22 @@ fn audio_jitter_follows_a_late_packet_and_falls_back() {
 }
 
 #[test]
+fn audio_jitter_is_measured_across_the_timestamps_wrap() {
+    let t0 = Instant::now();
+    let mut r = Receivers::new();
+    // 20 ms (960) apart; packet 2's timestamp is the first past 2^32, and
+    // it's 5 ms (240) late. That counts as any late packet's does: taken
+    // for a jump of 2^32 it would be left out (0).
+    let ts = |i: u32| (u32::MAX - 1000).wrapping_add(i * 960);
+    assert!(ts(2) < ts(1));
+    for (i, late) in [(0u32, 0u64), (1, 0), (2, 5)] {
+        let at = ms(t0, 20 * u64::from(i) + late);
+        r.on_rtp(Line::Audio, 7, i as u16, ts(i), AUDIO, at);
+    }
+    assert_eq!(one(&mut r, Line::Audio, ms(t0, 100)).jitter, 15);
+}
+
+#[test]
 fn a_timestamp_jump_of_seconds_leaves_the_jitter() {
     let t0 = Instant::now();
     let mut r = Receivers::new();

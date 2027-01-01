@@ -74,6 +74,10 @@ fn start_injector(kind: teams_cli::calling::screencast::Source) {
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     *slot = Some((id, tx));
+    #[cfg(test)]
+    if noted_in_tests(kind) {
+        return;
+    }
     runtime().spawn(async move {
         let mut inj = match teams_cli::calling::remote_input::Injector::start(kind).await {
             Ok(i) => i,
@@ -112,6 +116,20 @@ fn start_injector(kind: teams_cli::calling::screencast::Source) {
         tracing::info!("remote control session ended");
     });
 }
+
+/// The shares sessions were started for, in tests (always true): no portal
+/// is asked there, so none can ask the person running them.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn noted_in_tests(kind: teams_cli::calling::screencast::Source) -> bool {
+    let mut started = STARTED_IN_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    started.push(kind);
+    true
+}
+
+#[cfg(test)]
+static STARTED_IN_TESTS: std::sync::Mutex<Vec<teams_cli::calling::screencast::Source>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// The screen being shared, as the call window's Screen reports it:
 /// logical width, full and work-area heights, and its device pixel ratio

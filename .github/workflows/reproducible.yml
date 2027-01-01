@@ -36,6 +36,8 @@ on:
       # and plugins the AppImage bundles.
       - desktop/packaging/test-deb-install.sh
       - desktop/packaging/test-installed-app.sh
+      - desktop/packaging/test-load-failure.sh
+      - desktop/packaging/stand_in_bus.py
       # Which Ubuntu packages both builds install (TASK-0948).
       - tools/ci/apt-snapshot.sh
       # How the binaries are compiled and linked (profiles, build scripts,

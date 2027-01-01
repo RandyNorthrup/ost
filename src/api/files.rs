@@ -216,27 +216,45 @@ pub(crate) fn seg(s: &str) -> String {
         .replace('+', "%20")
 }
 
-/// Upload a file to your Teams chat files, share it with the chat's other
-/// members, and return the `properties.files` entry for the message. In a
-/// channel the file goes to the channel's folder instead
-/// ([`super::channel_upload`]), as Teams does.
+/// Upload a file to your Teams chat files, shared with nobody, and return
+/// the `properties.files` entry for the message, without its link: the
+/// message's Send shares it ([`share_with_chat`]), as Teams does, so a file
+/// attached and never sent stays yours alone (TASK-1373). In a channel the
+/// file goes to the channel's folder instead ([`super::channel_upload`]),
+/// which its members already reach.
 pub async fn upload_for_chat(
     client: &TeamsClient,
     chat_id: &str,
     path: &Path,
 ) -> Result<serde_json::Value> {
-    // A personal account's chats share through an anyone link, as Teams
-    // free does.
-    if client.is_personal() {
-        return super::personal_files::upload(client, chat_id, path).await;
-    }
+    upload_opened_for_chat(client, chat_id, path, None).await
+}
+
+/// [`upload_for_chat`] of a file that is open already (`opened`): that one
+/// is read, whatever `path` leads to by now, which only names it. For a
+/// caller that has looked at which file it opened (a held message's:
+/// TASK-1083). None: the file `path` leads to.
+pub async fn upload_opened_for_chat(
+    client: &TeamsClient,
+    chat_id: &str,
+    path: &Path,
+    opened: Option<std::fs::File>,
+) -> Result<serde_json::Value> {
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
         .context("File has no name")?
         .to_string();
+    // (By its number: each read opens that same file, from its start.)
+    let from = &opened.as_ref().map_or_else(
+        || path.to_path_buf(),
+        |f| format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(f)).into(),
+    );
+    if client.is_personal() {
+        return super::personal_files::upload(client, chat_id, from, &name).await;
+    }
     let meta =
-        std::fs::metadata(path).with_context(|| format!("Cannot read {}", path.display()))?;
+        std::fs::metadata(from).with_context(|| format!("Cannot read {}", path.display()))?;
     if !meta.is_file() {
         bail!("Not a file: {}", path.display());
     }
@@ -244,7 +262,7 @@ pub async fn upload_for_chat(
         bail!("{name} is larger than {} MB", MAX_FILE_BYTES / 1024 / 1024);
     }
     let read = || async {
-        tokio::fs::read(path)
+        tokio::fs::read(from)
             .await
             .with_context(|| format!("Cannot read {}", path.display()))
     };
@@ -270,42 +288,12 @@ pub async fn upload_for_chat(
         v
     } else {
         // Read from disk a chunk at a time (TASK-0470).
-        upload_file_in_session(client, &item_path, path).await?
+        upload_file_in_session(client, &item_path, from).await?
     };
     let item_id = item["id"]
         .as_str()
         .context("Upload reply has no id")?
         .to_string();
-
-    // Share with the chat's other members, as Teams does (write access, no
-    // invitation e-mail).
-    let emails = member_emails(client, chat_id).await.unwrap_or_default();
-    let mut share_url = String::new();
-    if !emails.is_empty() {
-        let recipients: Vec<_> = emails
-            .iter()
-            .map(|e| serde_json::json!({ "email": e }))
-            .collect();
-        let invite: serde_json::Value = client
-            .graph_post(
-                &format!("/me/drive/items/{item_id}/invite"),
-                &serde_json::json!({
-                    "recipients": recipients,
-                    "roles": ["write"],
-                    "requireSignIn": true,
-                    "sendInvitation": false
-                }),
-            )
-            .await?
-            .json()
-            .await
-            .unwrap_or_default();
-        share_url = invite
-            .pointer("/value/0/link/webUrl")
-            .and_then(|u| u.as_str())
-            .unwrap_or_default()
-            .to_string();
-    }
 
     // The ids and URLs Teams puts in the record.
     let full: serde_json::Value = client
@@ -338,7 +326,7 @@ pub async fn upload_for_chat(
             "fileUrl": web_url,
             "siteUrl": format!("{site_url}/"),
             "serverRelativeUrl": "",
-            "shareUrl": if share_url.is_empty() { web_url.clone() } else { share_url },
+            "shareUrl": "",
             "shareId": ""
         },
         "fileChicletState": { "serviceName": "p2p", "state": "active" },
@@ -357,6 +345,114 @@ pub async fn upload_for_chat(
         "filePreview": { "previewUrl": "", "previewHeight": 0, "previewWidth": 0 },
         "sharepointIds": ids
     }))
+}
+
+/// A message's file couldn't be shared with its chat (an error's context):
+/// the message didn't go.
+#[derive(Debug)]
+pub struct NotShared;
+
+impl std::fmt::Display for NotShared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Sharing the file with the chat")
+    }
+}
+
+/// Whether an uploaded file's record waits to be shared: in a chat it has no
+/// link yet. (A channel's record never has one. A gap in the list, `null`,
+/// is a file that is shared another way.)
+fn waits_for_share(chat_id: &str, record: &serde_json::Value) -> bool {
+    super::channel_upload::channel_of(chat_id).is_none()
+        && record.is_object()
+        && record
+            .pointer("/fileInfo/shareUrl")
+            .and_then(|u| u.as_str())
+            .is_none_or(str::is_empty)
+}
+
+/// At Send: share the uploaded files of a message (`records`,
+/// [`upload_for_chat`]'s) with the chat's other members and put each one's
+/// link in its record, as Teams does before it posts the message
+/// (`getMessageWithFileShareLinks`). A file shared by an earlier try has its
+/// link and isn't shared again.
+///
+/// An error ([`NotShared`]) when the members can't be read, none of them has
+/// an address, or a file can't be shared: the message mustn't go then,
+/// nobody could open its file. The records shared before it keep their links.
+pub async fn share_with_chat(
+    client: &TeamsClient,
+    chat_id: &str,
+    records: &mut [serde_json::Value],
+) -> Result<()> {
+    if !records.iter().any(|r| waits_for_share(chat_id, r)) {
+        return Ok(());
+    }
+    // A personal account's chats share through an anyone link, as Teams
+    // free does: nobody to look up.
+    let emails = if client.is_personal() {
+        Vec::new()
+    } else {
+        member_emails(client, chat_id).await.context(NotShared)?
+    };
+    for r in records.iter_mut().filter(|r| waits_for_share(chat_id, r)) {
+        let item_id = r
+            .pointer("/fileInfo/itemId")
+            .and_then(|i| i.as_str())
+            .filter(|i| !i.is_empty())
+            .context("The upload has no id")?
+            .to_string();
+        let (url, id) = if client.is_personal() {
+            super::personal_files::create_link(client, &format!("/drive/items/{item_id}"))
+                .await
+                .context(NotShared)?
+        } else {
+            let url = invite_to_item(client, &item_id, &emails)
+                .await
+                .context(NotShared)?;
+            // (No link of its own: the file's address.)
+            let own = || r["objectUrl"].as_str().unwrap_or_default().to_string();
+            (url.unwrap_or_else(own), String::new())
+        };
+        r["fileInfo"]["shareUrl"] = url.into();
+        r["fileInfo"]["shareId"] = id.into();
+    }
+    Ok(())
+}
+
+/// Give `emails` write access to your file, as Teams does for a chat's
+/// members (no invitation e-mail), and its link if the answer has one.
+/// (Nobody else in the chat: nothing to do.)
+async fn invite_to_item(
+    client: &TeamsClient,
+    item_id: &str,
+    emails: &[String],
+) -> Result<Option<String>> {
+    if emails.is_empty() {
+        return Ok(None);
+    }
+    let recipients: Vec<_> = emails
+        .iter()
+        .map(|e| serde_json::json!({ "email": e }))
+        .collect();
+    let invite: serde_json::Value = client
+        .graph_post(
+            &format!("/me/drive/items/{item_id}/invite"),
+            &serde_json::json!({
+                "recipients": recipients,
+                "roles": ["write"],
+                "requireSignIn": true,
+                "sendInvitation": false
+            }),
+        )
+        .await?
+        .json()
+        .await
+        .unwrap_or_default();
+    Ok(invite
+        .pointer("/value/0/link/webUrl")
+        .and_then(|u| u.as_str())
+        .filter(|u| !u.is_empty())
+        .map(str::to_string))
 }
 
 /// The `properties.files` entry Teams' "Share this file" posts for a file
@@ -547,19 +643,35 @@ pub async fn recycle_uploaded(client: &TeamsClient, record: &serde_json::Value) 
     Ok(())
 }
 
+/// How many of a chat's members a file is shared with, as in Teams
+/// (`inviteApiUserPayloadLimit`; its invite leaves out the rest).
+const INVITE_MAX: usize = 100;
+
 /// The e-mail addresses of a chat's other members (for sharing a file):
 /// their users, 20 to a Graph `$batch` (TASK-0470; they were one GET
-/// each, one after another, on every share into a group chat).
+/// each, one after another, on every share into a group chat). An error when
+/// they can't be read, or when there are people and an address for none of
+/// them: nobody could open the file. (Teams sends it then all the same. But
+/// it finds other organisations' people and personal accounts, which Graph's
+/// `/users` doesn't give.) Beside others, a member Graph has no record of
+/// (an account that is gone) is left out, as in Teams.
 pub(crate) async fn member_emails(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
-    let oids = member_oids(client, chat_id).await?;
-    let paths: Vec<String> = oids
+    // (Your notes to yourself, `48:notes`: nobody else, and no thread to ask.)
+    if chat_id.starts_with("48:") {
+        return Ok(Vec::new());
+    }
+    let people = member_mris(client, chat_id).await?;
+    let paths: Vec<String> = work_oids(&people)
         .iter()
-        .take(50)
+        .take(INVITE_MAX)
         .map(|oid| format!("/users/{oid}?$select=mail,userPrincipalName"))
         .collect();
-    Ok(emails_of(
-        &super::drive_speed::graph_gets(client, &paths).await,
-    ))
+    let emails = emails_of(&super::drive_speed::graph_gets_or_fail(client, &paths).await?);
+    anyhow::ensure!(
+        !emails.is_empty() || people.is_empty(),
+        "No address was found for anyone in the chat"
+    );
+    Ok(emails)
 }
 
 /// The addresses in these users (mail, else the sign-in name), in order.
@@ -632,13 +744,16 @@ pub async fn call_member_mris(client: &TeamsClient, chat_id: &str) -> Result<Vec
 /// The object ids of a chat's other work-account members (for Graph
 /// lookups; checked to be object ids).
 pub async fn member_oids(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
-    Ok(member_mris(client, chat_id)
-        .await?
-        .iter()
+    Ok(work_oids(&member_mris(client, chat_id).await?))
+}
+
+/// The object ids of the work accounts among `mris`.
+fn work_oids(mris: &[String]) -> Vec<String> {
+    mris.iter()
         .filter_map(|m| crate::identity::work_object_id(m))
         .filter(|o| o.chars().all(|c| c.is_ascii_hexdigit() || c == '-'))
         .map(str::to_string)
-        .collect())
+        .collect()
 }
 
 /// Post a message with files (and optional text), as Teams does.
@@ -651,7 +766,7 @@ pub async fn send_with_files(
     let content = if text.trim().is_empty() {
         String::new()
     } else {
-        format!("<p>{}</p>", super::chat::html_escape(text))
+        super::outbox::plain_html(text)
     };
     send_html_with_files(client, chat_id, &content, files).await
 }
@@ -667,7 +782,7 @@ pub async fn send_with_files_marked(
     let content = if text.trim().is_empty() {
         String::new()
     } else {
-        format!("<p>{}</p>", super::chat::html_escape(text))
+        super::outbox::plain_html(text)
     };
     send_html_with_files_as(client, chat_id, &content, files, importance, "").await
 }
@@ -702,14 +817,7 @@ pub async fn send_html_with_files_as(
         super::path_segment(chat_id)
     );
     // Pictures' media store previews go in amsreferences (Teams free).
-    let refs: Vec<String> = files
-        .iter()
-        .filter_map(|f| {
-            f.pointer("/filePreview/previewUrl")
-                .and_then(|u| u.as_str())
-        })
-        .filter_map(super::personal_files::ams_object_id)
-        .collect();
+    let refs = super::outbox::file_preview_refs(&files);
     let mut body = serde_json::json!({
         "content": content,
         "messagetype": "RichText/Html",
@@ -1008,3 +1116,7 @@ mod tests {
 #[cfg(test)]
 #[path = "files_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "files_wire_tests.rs"]
+mod wire_tests;

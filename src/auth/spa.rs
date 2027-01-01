@@ -35,6 +35,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 
+use super::pin::Renewed;
+use crate::identity::AccountIdentity;
+
 /// Teams on the web's client id.
 pub const CLIENT_ID: &str = "5e3ce6c0-2b1f-4285-8d4b-75ee78787346";
 /// Its single-page-app return address (also its broker address, as embedded
@@ -70,22 +73,59 @@ pub struct BrowserSignIn {
     verifier: String,
     state: String,
     personal: bool,
+    /// A silent renewal's account; None for a sign-in, where the user
+    /// chooses one, and for a renewal that can't tell its own.
+    renews: Option<Renewed>,
     /// The page to open in the web view.
     pub url: String,
 }
 
+/// A silent renewal's answer is for another account than the one it renews:
+/// that one has no Microsoft session in the web view any more, as after
+/// `login_required`. Nothing of the answer was stored. (It names nobody.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Microsoft answered for another account than the one being renewed")]
+pub struct AnsweredForAnother;
+
 impl BrowserSignIn {
-    /// Start a work sign-in. `silent` asks Azure AD not to show anything
-    /// (`prompt=none`): it answers at once from the browser's session, or
-    /// with `login_required`.
-    pub fn new(login_hint: Option<&str>, silent: bool) -> Self {
-        Self::build(false, AUTHORITY, login_hint, silent)
+    /// Start a work sign-in: the user chooses the account.
+    pub fn new(login_hint: Option<&str>) -> Self {
+        Self::build(false, AUTHORITY, login_hint, false)
     }
 
     /// Start a personal account's sign-in (Teams on the web for personal
     /// use's), for the address the sign-in page was given.
-    pub fn personal(login_hint: Option<&str>, silent: bool) -> Self {
-        Self::build(true, PERSONAL_AUTHORITY, login_hint, silent)
+    pub fn personal(login_hint: Option<&str>) -> Self {
+        Self::build(true, PERSONAL_AUTHORITY, login_hint, false)
+    }
+
+    /// Renew `account`'s sign-in without showing anything (`prompt=none`):
+    /// Microsoft answers at once from the browser's session, or with
+    /// `login_required`. It is asked for `account` by name, but may answer
+    /// for whoever has a session ([`Self::answered_for`]).
+    pub(crate) fn renewal(account: Option<Renewed>, personal: bool) -> Self {
+        let authority = if personal {
+            PERSONAL_AUTHORITY
+        } else {
+            AUTHORITY
+        };
+        let hint = account.as_ref().and_then(|a| a.upn.clone());
+        Self {
+            renews: account,
+            ..Self::build(personal, authority, hint.as_deref(), true)
+        }
+    }
+
+    /// The answer's tokens are `now`'s: an error when that is surely another
+    /// account than the one this renews. A sign-in takes any.
+    pub(crate) fn answered_for(
+        &self,
+        now: Option<&AccountIdentity>,
+    ) -> Result<(), AnsweredForAnother> {
+        match &self.renews {
+            Some(account) if account.another(now) => Err(AnsweredForAnother),
+            _ => Ok(()),
+        }
     }
 
     fn build(personal: bool, authority: &str, login_hint: Option<&str>, silent: bool) -> Self {
@@ -126,6 +166,7 @@ impl BrowserSignIn {
             verifier,
             state,
             personal,
+            renews: None,
             url: url.to_string(),
         }
     }
@@ -292,7 +333,7 @@ mod tests {
 
     #[test]
     fn sign_in_url_is_teams_webs() {
-        let s = BrowserSignIn::new(Some("ost-test1@scnetsolutions.com"), false);
+        let s = BrowserSignIn::new(Some("ost-test1@scnetsolutions.com"));
         let u = url::Url::parse(&s.url).unwrap();
         let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
         assert_eq!(q["client_id"], CLIENT_ID);
@@ -308,7 +349,7 @@ mod tests {
         );
         assert!(s.verifier().len() >= 43);
         assert_eq!(
-            url::Url::parse(&BrowserSignIn::new(None, true).url)
+            url::Url::parse(&BrowserSignIn::renewal(None, false).url)
                 .unwrap()
                 .query_pairs()
                 .find(|(k, _)| k == "prompt")
@@ -325,10 +366,10 @@ mod tests {
             let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
             (u.path().to_string(), q)
         };
-        let w = BrowserSignIn::new(None, false);
+        let w = BrowserSignIn::new(None);
         assert!(!w.is_personal());
         assert_eq!(q(&w).0, "/organizations/oauth2/v2.0/authorize");
-        let p = BrowserSignIn::personal(Some("ost-personal1-5135@outlook.com"), false);
+        let p = BrowserSignIn::personal(Some("ost-personal1-5135@outlook.com"));
         assert!(p.is_personal());
         let (path, pq) = q(&p);
         assert_eq!(path, "/consumers/oauth2/v2.0/authorize");
@@ -383,7 +424,7 @@ mod tests {
 
     #[test]
     fn return_address_gives_the_code_or_the_error() {
-        let s = BrowserSignIn::new(None, true);
+        let s = BrowserSignIn::renewal(None, false);
         let ok = format!(
             "{REDIRECT_URI}#code=abc&client_info=x&state={}&session_state=y",
             s.state

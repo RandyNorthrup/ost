@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import com.ost.desktop
 import QtQuick.Controls.Basic
 
@@ -23,6 +24,7 @@ Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    readonly property real hostWidth: Window.window ? Window.window.width : -1
     /// The component's name and its link.
     property string title: ""
     property string link: ""
@@ -173,10 +175,10 @@ Item {
         y: locationsButton.height
         // Centred under the button, kept inside the window.
         x: {
-            const w = locationsButton.Window.window
+            const ww = root.hostWidth
             const at = locationsButton.mapToItem(null, 0, 0).x
             const want = (locationsButton.width - width) / 2
-            return w ? Math.max(-at, Math.min(want, w.width - at - width)) : want
+            return ww >= 0 ? Math.max(-at, Math.min(want, ww - at - width)) : want
         }
         background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
         contentItem: Column {
@@ -229,7 +231,7 @@ Item {
                 color: wsHover.hovered ? root.th.rowHover : "transparent"
                 Row {
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: wsHover.hovered ? root.th.brand : root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: root.th.onFill(workspaceButton, wsHover.hovered ? root.th.brand : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                     Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 }
                 HoverHandler { id: wsHover; cursorShape: Qt.PointingHandCursor }

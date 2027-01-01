@@ -414,6 +414,11 @@ fn spelling_mark_centre(base: f64, dpr: f64) -> f64 {
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
+#[path = "rich_text_edit_table_tests.rs"]
+mod edit_table;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -429,6 +434,10 @@ mod tests {
         fn ost_rich_test_autoformat(text: *const core::ffi::c_char, pos: i32) -> RichOwned;
         fn ost_rich_test_edit_html(html: *const core::ffi::c_char, undone: bool) -> RichOwned;
         fn ost_rich_test_prepend_html(html: *const core::ffi::c_char) -> RichOwned;
+        fn ost_rich_test_edit_steps(
+            html: *const core::ffi::c_char,
+            steps: *const core::ffi::c_char,
+        ) -> RichOwned;
     }
 
     /// Teams' own list shapes (TASK-1171), each the same structure out of
@@ -440,7 +449,10 @@ mod tests {
         "<ol><li>one<ol><li>two</li></ol></li><li>three</li></ol>",
         "<ol><li>one<ul><li>dot</li></ul></li><li>two</li></ol>",
         "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>",
+        // (A bulleted list in a numbered one, three levels.)
+        "<ol><li>one<ul><li>dot<ol><li>deep</li><li>deeper</li></ol></li></ul></li><li>two</li></ol>",
         "<ol start=\"3\"><li>three</li><li>four</li></ol>",
+        "<ol start=\"0\"><li>zero</li><li>one</li></ol>",
         "<ul><li>a<ul><li>b</li></ul></li></ul><p>between</p><ol><li>one</li></ol>",
         // (Text around it: a table at the very start or end gets an empty
         // paragraph beside it, as the box always has.)
@@ -458,6 +470,290 @@ mod tests {
         let h = CString::new(html).unwrap();
         // SAFETY: a NUL-terminated string; the result is freed by `take`.
         take(unsafe { ost_rich_test_edit_html(h.as_ptr(), true) }).to_string()
+    }
+
+    /// List items moved one by one (TASK-1173): the message, the steps (see
+    /// ost_rich_test_edit_steps), then what goes out, the caret's item's
+    /// depth and whether it can be nested under the one before it.
+    const ITEM_MOVES: &[(&str, &str, &str, i64, bool)] = &[
+        // In: that item alone, under the one before it.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+            2,
+            false,
+        ),
+        // (It joins the items already nested there, and takes their kind.)
+        (
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li><li>d</li></ul>",
+            "at:c;indent",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+            2,
+            true,
+        ),
+        (
+            "<ul><li>a<ol><li>b</li></ol></li><li>c</li></ul>",
+            "at:c;indent",
+            "<ul><li>a<ol><li>b</li><li>c</li></ol></li></ul>",
+            2,
+            true,
+        ),
+        // (What is nested under it goes along.)
+        (
+            "<ol><li>a</li><li>b<ol><li>c</li></ol></li><li>d</li></ol>",
+            "at:b;indent",
+            "<ol><li>a<ol><li>b<ol><li>c</li></ol></li></ol></li><li>d</li></ol>",
+            2,
+            false,
+        ),
+        // A first item has nothing to go under.
+        (
+            "<ul><li>a</li><li>b</li></ul>",
+            "at:a;indent",
+            "<ul><li>a</li><li>b</li></ul>",
+            1,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            2,
+            false,
+        ),
+        // Out: back a level; what followed it there is nested under it.
+        (
+            "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ul><li>c</li></ul></li><li>d</li></ul>",
+            1,
+            true,
+        ),
+        // Out of the top level: a paragraph, the others stay a list.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li></ul><p>b</p><ul><li>c</li></ul>",
+            0,
+            false,
+        ),
+        // (They are a list of their own, numbered from 1.)
+        (
+            "<ol><li>a</li><li>b</li><li>c</li></ol>",
+            "at:b;outdent",
+            "<ol><li>a</li></ol><p>b</p><ol><li>c</li></ol>",
+            0,
+            false,
+        ),
+        (
+            "<ol start=\"3\"><li>a</li><li>b</li></ol>",
+            "at:b;outdent",
+            "<ol start=\"3\"><li>a</li></ol><p>b</p>",
+            0,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li></ul></li></ul>",
+            "at:a;outdent",
+            "<p>a</p><ul><li>b</li></ul>",
+            0,
+            false,
+        ),
+        // A list that goes along whole keeps its start, in, out and there and back.
+        (
+            "<ul><li>a</li><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul></li></ul>",
+            2,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ol start=\"3\"><li>c</li><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a<ol start=\"0\"><li>b</li></ol></li></ul>",
+            "at:a;outdent",
+            "<p>a</p><ol start=\"0\"><li>b</li></ol>",
+            0,
+            false,
+        ),
+        (
+            "<ol><li>a</li><li>b<ol start=\"3\"><li>c</li></ol></li></ol>",
+            "at:b;indent;outdent",
+            "<ol><li>a</li><li>b<ol start=\"3\"><li>c</li></ol></li></ol>",
+            1,
+            true,
+        ),
+        // Lists side by side under it stay as they are: neither joins the other.
+        (
+            "<ul><li>a</li><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul></li></ul>",
+            2,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ul><li>c</li></ul><ol start=\"3\"><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a</li><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            "at:b;indent",
+            "<ul><li>a<ul><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul></li></ul>",
+            2,
+            false,
+        ),
+        (
+            "<ul><li>a<ul><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        // (Nor does a list after the moved item, unless the move cut it in two.)
+        (
+            "<ul><li>a<ol><li>b<ol><li>c</li></ol></li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            "at:b;outdent",
+            "<ul><li>a</li><li>b<ol><li>c</li></ol><ol start=\"5\"><li>d</li></ol></li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ol><li>a<ol><li>b<ol><li>c</li></ol></li><li>d</li></ol></li></ol>",
+            "at:b;outdent",
+            "<ol><li>a</li><li>b<ol><li>c</li><li>d</li></ol></li></ol>",
+            1,
+            true,
+        ),
+        // One that is split: the part that goes counts from 1, the rest goes on.
+        (
+            "<ol start=\"3\"><li>a</li><li>b</li><li>c</li></ol>",
+            "at:b;indent",
+            "<ol start=\"3\"><li>a<ol><li>b</li></ol></li><li>c</li></ol>",
+            2,
+            false,
+        ),
+        (
+            "<ol start=\"3\"><li>a</li><li>b</li><li>c</li></ol>",
+            "at:b;outdent",
+            "<ol start=\"3\"><li>a</li></ol><p>b</p><ol><li>c</li></ol>",
+            0,
+            false,
+        ),
+        // Several marked ones together.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li><li>d</li></ul>",
+            "at:b;to:c;indent",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>",
+            2,
+            true,
+        ),
+        // (Each joins the list there; what is under one of them stays its own.)
+        (
+            "<ul><li>a<ol><li>b</li></ol></li><li>c<ul><li>d</li></ul></li><li>e</li></ul>",
+            "at:c;to:e;indent",
+            "<ul><li>a<ol><li>b</li><li>c<ul><li>d</li></ul></li><li>e</li></ol></li></ul>",
+            2,
+            true,
+        ),
+        // (From a first item on: nothing to go under, nothing moves.)
+        (
+            "<ul><li>a</li><li>b</li></ul>",
+            "at:a;to:b;indent",
+            "<ul><li>a</li><li>b</li></ul>",
+            1,
+            true,
+        ),
+        // (Text before the list keeps its own margin.)
+        (
+            "<p>x</p><ul><li>a</li><li>b</li></ul>",
+            "at:x;to:b;outdent",
+            "<p>x</p><p>a</p><p>b</p>",
+            0,
+            false,
+        ),
+        // In and out again, and one step to take back.
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;indent;outdent",
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            "at:b;indent;undo",
+            "<ul><li>a</li><li>b</li><li>c</li></ul>",
+            1,
+            true,
+        ),
+        (
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            "at:b;outdent;undo",
+            "<ul><li>a<ul><li>b</li><li>c</li></ul></li></ul>",
+            2,
+            false,
+        ),
+        // Typing goes on in the item, and Enter makes the next one there.
+        (
+            "<ul><li>a</li><li>b</li></ul>",
+            "at:b;indent;type:!;enter;type:c",
+            "<ul><li>a<ul><li>b!</li><li>c</li></ul></li></ul>",
+            2,
+            true,
+        ),
+        // A table's cells keep to themselves.
+        (
+            "<p>x</p><table><tbody><tr><td><ul><li>a</li><li>b</li></ul></td><td><ul><li>c</li><li>d</li></ul></td></tr></tbody></table><p>y</p>",
+            "at:c;indent;at:b;indent",
+            "<p>x</p><table><tbody><tr><td><ul><li>a<ul><li>b</li></ul></li></ul></td><td><ul><li>c</li><li>d</li></ul></td></tr></tbody></table><p>y</p>",
+            2,
+            false,
+        ),
+    ];
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn list_items_move_one_by_one() {
+        let mut wrong = Vec::new();
+        for &(html, steps, want, depth, prev) in ITEM_MOVES {
+            let (h, st) = (CString::new(html).unwrap(), CString::new(steps).unwrap());
+            // SAFETY: NUL-terminated strings; the result is freed by `take`.
+            let out = take(unsafe { ost_rich_test_edit_steps(h.as_ptr(), st.as_ptr()) });
+            let v: serde_json::Value = serde_json::from_str(&out.to_string()).unwrap();
+            if v["html"] != want || v["depth"] != depth || v["prev"] != prev {
+                wrong.push(format!("{html}\n   {steps}\n   -> {v}\n   not {want}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// `html` put in the box as an edit does (Qt's import, then RichText's
+    /// "imported"), then `steps` done (see ost_rich_test_edit_steps):
+    /// (the message's HTML, whether the box is empty).
+    pub(super) fn edit_steps(html: &str, steps: &str) -> (String, bool) {
+        let (h, st) = (CString::new(html).unwrap(), CString::new(steps).unwrap());
+        // SAFETY: NUL-terminated strings; the result is freed by `take`.
+        let out = take(unsafe { ost_rich_test_edit_steps(h.as_ptr(), st.as_ptr()) });
+        let v: serde_json::Value = serde_json::from_str(&out.to_string()).unwrap();
+        (
+            v["html"].as_str().unwrap().to_owned(),
+            v["empty"].as_bool().unwrap(),
+        )
     }
 
     fn draft_html(html: &str) -> String {
@@ -569,6 +865,61 @@ mod tests {
     }
 
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A message of yours with blank lines, edited in the box and saved:
+    /// each blank line comes back and goes out again, however often it is
+    /// edited; a table keeps its one empty line after it (TASK-1180) and a
+    /// picture its two from the send, nothing more (TASK-1239).
+    fn blank_lines_come_back_from_every_edit() {
+        use teams_cli::api::messages::{ComposeMedia, message_view, teams_html_with_media};
+        const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
+        let picture = ComposeMedia {
+            src: "ost-image:0-wus-d1-abc".into(),
+            kind: "image".into(),
+            id: "0-wus-d1-abc".into(),
+            title: "Sticker image, hi".into(),
+            url: "https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo".into(),
+            width: 240,
+            height: 180,
+            ..Default::default()
+        };
+        let pic = "<p><img src=\"ost-image:0-wus-d1-abc\" width=\"240\" height=\"180\"></p>";
+        // As typed in the box.
+        let shapes = [
+            "<p>alpha</p><p>&nbsp;</p><p>beta</p>".to_string(),
+            "<p>alpha</p><p>&nbsp;</p><p>&nbsp;</p><p>beta</p>".to_string(),
+            "<p>&nbsp;</p><p>alpha</p><p>&nbsp;</p>".to_string(),
+            "<ul><li>alpha</li></ul><p>&nbsp;</p><p>beta</p>".to_string(),
+            format!("<p>alpha</p>{T}<p>&nbsp;</p><p>beta</p>"),
+            format!("<p>&nbsp;</p>{T}<p>&nbsp;</p>"),
+            format!("<p>alpha</p><p>&nbsp;</p>{T}<p>beta</p>"),
+            format!("<p>alpha</p><p>&nbsp;</p>{pic}<p>beta</p>"),
+        ];
+        let mut wrong = Vec::new();
+        for typed in &shapes {
+            let media = if typed.contains("<img") {
+                vec![picture.clone()]
+            } else {
+                Vec::new()
+            };
+            let first = teams_html_with_media(typed, &media).0;
+            let mut sent = first.clone();
+            for round in 1..=3 {
+                let m = serde_json::json!({"id": "1797900000081", "messagetype": "RichText/Html", "content": sent, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
+                let v = message_view(&m, "8:orgid:me", "Me").expect("a message");
+                let boxed = edit_html(&v.edit_html);
+                sent = teams_html_with_media(&boxed, &v.edit_media).0;
+                if sent != first {
+                    wrong.push(format!(
+                        "round {round}: {typed}\n   box: {boxed}\n   sent: {sent}\n   first: {first}"
+                    ));
+                    break;
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
     fn a_table_gains_no_empty_line_however_often_it_is_edited() {
         const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
         let mut wrong = Vec::new();
@@ -585,8 +936,8 @@ mod tests {
                 undone = edit_html_undone(&undone);
                 drafted = draft_html(&drafted);
                 for (way, got) in [("sent", &sent), ("undone", &undone), ("draft", &drafted)] {
-                    // (An edit's quote comes back as plain paragraphs, a
-                    // draft's as a quote, and an edit's heading in bold:
+                    // (An edit's heading comes back in bold, and the
+                    // quotes are a_quote_stays_a_quote_however_often_it_is_edited's:
                     // only the lines and their kind count here.)
                     let got = ["<blockquote>", "</blockquote>", "<b>", "</b>"]
                         .iter()
@@ -596,6 +947,400 @@ mod tests {
                     }
                 }
             }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// Messages with quote blocks as Teams sends them (TASK-1255): each
+    /// stays a quote, with what is in it, however often it is edited (the
+    /// edit's import, with one undo and a redo too), sent and drafted.
+    const QUOTES: &[&str] = &[
+        "<p>before</p><blockquote><p>quoted line</p></blockquote>",
+        "<blockquote><p><b>bold</b> and <i>it</i> and <a href=\"https://example.com/\">a link</a></p></blockquote><p>after</p>",
+        "<blockquote><p>q1</p><p>q2</p></blockquote><p>then text</p>",
+        // (Qt's import puts the quote level on a quote's first paragraph
+        // only: the others are known by its margins.)
+        "<p>before</p><blockquote><p>q1</p><p>q2</p><p>q3</p></blockquote>",
+        // An empty line inside a quote, and a quote as the last thing.
+        "<blockquote><p>q1</p><p>&nbsp;</p><p>q2</p></blockquote>",
+        // A list inside a quote.
+        "<blockquote><p>q</p><ul><li>a</li></ul></blockquote>",
+        "<p>a</p><blockquote><p>q</p></blockquote><p>b</p><blockquote><p>r</p></blockquote><p>c</p>",
+    ];
+
+    /// Quotes the box holds as one (it has one quote level, as Teams'
+    /// editor shows them): a quote inside a quote with a line of the outer
+    /// one after it, and two quotes right after each other. (Shape, what
+    /// every way gives.)
+    const QUOTES_JOINED: &[(&str, &str)] = &[
+        (
+            "<blockquote><p>outer</p><blockquote><p>inner</p></blockquote><p>outer again</p></blockquote><p>end</p>",
+            "<blockquote><p>outer</p><p>inner</p><p>outer again</p></blockquote><p>end</p>",
+        ),
+        (
+            "<blockquote><p>q1</p></blockquote><blockquote><p>q2</p></blockquote><p>end</p>",
+            "<blockquote><p>q1</p><p>q2</p></blockquote><p>end</p>",
+        ),
+    ];
+
+    /// A sent message read back as its sender's app reads it (Teams'
+    /// HTML and its mentions, from this account).
+    fn received(
+        content: &str,
+        mentions: &[teams_cli::api::messages::OutMention],
+    ) -> teams_cli::api::messages::MessageView {
+        let m = serde_json::json!({
+            "id": "1797000000010", "messagetype": "RichText/Html", "content": content,
+            "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me",
+            "properties": { "mentions": serde_json::to_string(mentions).unwrap() },
+        });
+        teams_cli::api::messages::message_view(&m, "8:orgid:me", "Me").expect("a message")
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A mention inside a quote stays a mention of the same person, inside
+    /// the quote, however often it is edited and sent; from its first edit
+    /// on, every edit sends the same HTML.
+    fn a_mention_in_a_quote_stays_a_mention_of_the_same_person() {
+        const MRI: &str = "8:orgid:00000000-0000-0000-0000-0000000000a1";
+        let mut edit = format!(
+            "<blockquote><p>hi <a href=\"mention:{MRI}\">Ann Lee</a></p></blockquote><p>end</p>"
+        );
+        let mut first = None;
+        for round in 1..=3 {
+            let (html, mentions) =
+                teams_cli::api::messages::teams_html_with_media(&edit_html(&edit), &[]);
+            let (open, mention, close) = (
+                html.find("<blockquote>"),
+                html.find("schema.skype.com/Mention"),
+                html.find("</blockquote>"),
+            );
+            assert!(
+                open < mention && mention < close && open.is_some(),
+                "round {round}: the mention isn't inside the quote: {html}"
+            );
+            assert_eq!(mentions.len(), 1, "round {round}: {html}");
+            assert_eq!(
+                (
+                    mentions[0].mri.as_str(),
+                    mentions[0].display_name.as_str(),
+                    mentions[0].mention_type
+                ),
+                (MRI, "Ann Lee", "person"),
+                "round {round}"
+            );
+            // (The first send has the mention as typed in the box; an
+            // edited one goes in Teams' editor's read-only wrapper, as Teams
+            // posts it. From then on every edit sends the same.)
+            if round >= 2 {
+                assert_eq!(
+                    first.get_or_insert_with(|| html.clone()),
+                    &html,
+                    "round {round}"
+                );
+            }
+            edit = received(&html, &mentions).edit_html;
+            assert!(
+                edit.contains(&format!("href=\"mention:{MRI}")),
+                "round {round}: {edit}"
+            );
+        }
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// An edited reply keeps its reply quote as it was sent: that quote is
+    /// never in the box (the app splits it off), so the import step leaves
+    /// it alone, while a quote typed in the reply stays the box's.
+    fn an_edited_reply_keeps_its_reply_quote_as_sent() {
+        use teams_cli::api::messages::{
+            Quote, edit_body, quote_html, split_quote, teams_html_with_media,
+        };
+        let q = Quote {
+            message_id: "1797000000004".into(),
+            sender_mri: "8:orgid:00000000-0000-0000-0000-0000000000a1".into(),
+            sender_name: "Ann Lee".into(),
+            preview: "the plan".into(),
+        };
+        let sent = format!(
+            "{}<p>my answer</p><blockquote><p>q</p></blockquote>",
+            quote_html(&q)
+        );
+        let view = received(&sent, &[]);
+        assert_eq!(view.quote.as_ref(), Some(&q));
+        assert!(
+            !view.edit_html.contains("schema.skype.com/Reply"),
+            "{}",
+            view.edit_html
+        );
+        let (boxed, _) = edit_steps(&view.edit_html, "start;type:so ");
+        let content = teams_html_with_media(&boxed, &[]).0;
+        let body = edit_body(
+            &serde_json::json!({ "content": sent }),
+            &content,
+            view.quote.as_ref(),
+            1,
+        );
+        let put = body["content"].as_str().unwrap();
+        assert!(put.starts_with(&quote_html(&q)), "{put}");
+        let (back, text) = split_quote(put);
+        assert_eq!(back, Some(q));
+        assert_eq!(
+            text,
+            teams_html_with_media("<p>so my answer</p><blockquote><p>q</p></blockquote>", &[]).0
+        );
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn a_quote_stays_a_quote_however_often_it_is_edited() {
+        let send = |h: &str| teams_cli::api::messages::teams_html_with_media(h, &[]).0;
+        let mut wrong = Vec::new();
+        let shapes = QUOTES
+            .iter()
+            .map(|q| (*q, *q))
+            .chain(QUOTES_JOINED.iter().copied());
+        for (shape, want) in shapes {
+            let mut sent = shape.to_string();
+            // (A draft of this device holds what the box exports, with its
+            // one quote level: it starts from that.)
+            let (mut undone, mut drafted) = (sent.clone(), want.to_string());
+            for round in 1..=3 {
+                sent = send(&edit_html(&sent));
+                undone = edit_html_undone(&undone);
+                drafted = draft_html(&drafted);
+                // (What is sent has Teams' link attributes; the box's own
+                // export the bare link.)
+                for (way, got, want) in [
+                    ("sent", &sent, send(want)),
+                    ("undone", &undone, want.to_string()),
+                    ("draft", &drafted, want.to_string()),
+                ] {
+                    if *got != want {
+                        wrong.push(format!("{way}, round {round}: {shape}\n   -> {got}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A message given back in front of what was typed keeps its quotes
+    /// (between tables whose extra lines go), and the typed text after it
+    /// stays as it was: no quote, its own empty line after its own table.
+    fn a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own() {
+        const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
+        const OWN: &str = "T<p>&nbsp;</p><p>mine</p>";
+        let mut wrong = Vec::new();
+        for given in [
+            "<blockquote><p>q</p></blockquote><p>end</p>",
+            "<p>a</p>T<blockquote><p>q</p></blockquote><p>b</p>T<p>c</p>T<p>end</p>",
+            "<p>a</p>T<p>b</p>T<blockquote><p>q1</p><p>q2</p></blockquote><p>end</p>",
+        ] {
+            let h = CString::new(given.replace('T', T)).unwrap();
+            // SAFETY: a NUL-terminated string; the result is freed by `take`.
+            let got = take(unsafe { ost_rich_test_prepend_html(h.as_ptr()) })
+                .to_string()
+                .replace(T, "T");
+            let quotes = given.matches("<blockquote>").count();
+            let given_part = got.strip_suffix(OWN).unwrap_or(&got);
+            let given_part = given_part
+                .strip_suffix("<p>&nbsp;</p>")
+                .unwrap_or(given_part);
+            if !got.ends_with(OWN)
+                || given_part.matches("<blockquote>").count() != quotes
+                || got.matches("<blockquote>").count() != quotes
+                || given_part.contains("<p>&nbsp;</p>")
+                || !given_part.contains(
+                    &given
+                        [given.find("<blockquote>").unwrap()..given.find("</blockquote>").unwrap()],
+                )
+            {
+                wrong.push(format!("{given}\n   -> {got}"));
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// An edited message's quote behaves as one typed in the box: a line
+    /// written below the closing quote after Enter twice (as in Teams) is
+    /// the writer's own, the Quote button takes it off and puts it on again,
+    /// and one undo takes the whole import back, a redo brings it back whole.
+    /// (Every way is checked before the test fails, so a drill names each.)
+    fn an_edited_quote_behaves_as_a_typed_one() {
+        let mut wrong = Vec::new();
+        let mut check = |what: &str, got: String, want: &str| {
+            if got != want {
+                wrong.push(format!("{what}: {got}"));
+            }
+        };
+        check(
+            "line below",
+            edit_steps(QUOTES[0], "end;enter;enter;type:mine").0,
+            "<p>before</p><blockquote><p>quoted line</p></blockquote><p>mine</p>",
+        );
+        let shape = "<blockquote><p>q</p></blockquote><p>b</p>";
+        check(
+            "Quote once",
+            edit_steps(shape, "start;quote").0,
+            "<p>q</p><p>b</p>",
+        );
+        check(
+            "Quote twice",
+            edit_steps(shape, "start;quote;quote").0,
+            shape,
+        );
+        for shape in QUOTES {
+            let (html, empty) = edit_steps(shape, "undo");
+            check("undo", if empty { "empty".into() } else { html }, "empty");
+            check(
+                "redo",
+                edit_steps(shape, "undo;redo").0,
+                &edit_steps(shape, "").0,
+            );
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    const ME: &str = "8:orgid:00000000-0000-4000-8000-000000000001";
+
+    /// A message of yours with `content`, as the chat service gives it.
+    fn stored(content: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": "1797900000002",
+            "clientmessageid": "1797900000002001",
+            "messagetype": "RichText/Html",
+            "contenttype": "Text",
+            "content": content,
+            "from": format!("https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/{ME}"),
+            "imdisplayname": "OST Test 1",
+            "conversationid": "19:lists@thread.v2",
+            "originalarrivaltime": "2026-12-25T10:00:00.000Z",
+            "composetime": "2026-12-25T10:00:00.000Z",
+        })
+    }
+
+    /// `html` with its tables and cells bare (a message read back has Teams'
+    /// borders and padding on them).
+    fn bare_tables(html: &str) -> String {
+        let mut out = String::new();
+        let mut rest = html;
+        while let Some(i) = rest.find("<ta").into_iter().chain(rest.find("<td")).min() {
+            let end = i + rest[i..].find('>').unwrap();
+            let name = rest[i..end].split(' ').next().unwrap();
+            out.push_str(&rest[..i]);
+            out.push_str(name);
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// What is sent for the box's own export.
+    fn sent(exported: &str) -> String {
+        teams_cli::api::messages::teams_html_with_media(exported, &[]).0
+    }
+
+    /// What the box sends for `html`, put in it as an edit puts it.
+    fn sent_from_box(html: &str) -> String {
+        sent(&edit_html(html))
+    }
+
+    /// TASK-1171 #2, the ways a list leaves OST as (part of) a message that
+    /// comes back: scheduled, then listed and edited there; in a reply with
+    /// a quote, then shown and edited; and forwarded. (Called from
+    /// exported_code_blocks: Qt's GUI parts on one thread.)
+    fn nested_lists_come_back_scheduled_quoted_and_forwarded() {
+        use teams_cli::api::{messages, outbox::Outgoing, scheduled};
+        let mut wrong = Vec::new();
+        let mut check = |way: &str, shape: &str, got: &str| {
+            let got = bare_tables(got);
+            if got != shape {
+                wrong.push(format!("{way}: {shape}\n   -> {got}"));
+            }
+        };
+        for shape in NESTED {
+            let content = sent_from_box(shape);
+
+            // Sent as it is: shown, and edited.
+            let mine = stored(&content);
+            let v = messages::message_view(&mine, ME, "OST").expect("shown");
+            check("shown", shape, &v.html);
+            let edited =
+                messages::edit_body(&mine, &sent_from_box(&v.edit_html), None, 1_797_900_000_003);
+            check("edited", shape, edited["content"].as_str().unwrap());
+
+            // Scheduled: the draft Teams keeps, read back from its list.
+            let o: Outgoing = serde_json::from_value(serde_json::json!({
+                "conversation_id": "19:lists@thread.v2",
+                "client_message_id": "1797900000002001",
+                "content": content,
+                "display_name": "OST Test 1",
+                "sender_mri": ME,
+                "compose_time": "2026-12-25T10:00:00.000Z",
+                "arrival_ms": 1_797_900_000_002_i64,
+                "created_ms": 0,
+                "state": "Sending",
+                "pipeline_status": null,
+                "failures": 0,
+                "queued": false,
+                "server_id": null,
+            }))
+            .unwrap();
+            let body = scheduled::schedule_body(&o, 1_797_990_000_000);
+            let mut draft = stored(body["message"]["content"].as_str().unwrap());
+            for k in ["draftType", "draftDetails", "innerThreadId"] {
+                draft[k] = body[k].clone();
+            }
+            let list =
+                scheduled::scheduled_from(&serde_json::json!({ "drafts": [draft] }), ME, "OST");
+            assert_eq!(list.len(), 1, "{body}");
+            check("scheduled, shown", shape, &list[0].message.html);
+            let back = &list[0].message.edit_html;
+            check("scheduled, edited", shape, &sent_from_box(back));
+
+            // A reply with a quote: the quote's card, then the lists.
+            let quote = messages::Quote {
+                message_id: "1797900000001".into(),
+                sender_mri: "8:orgid:00000000-0000-4000-8000-00000000000a".into(),
+                sender_name: "Ay".into(),
+                preview: "the question".into(),
+            };
+            let reply = stored(&format!("{}{content}", messages::quote_html(&quote)));
+            let v = messages::message_view(&reply, ME, "OST").expect("shown");
+            assert_eq!(v.quote.as_ref(), Some(&quote));
+            check("quoted, shown", shape, &v.html);
+            let edited = messages::edit_body(
+                &reply,
+                &sent_from_box(&v.edit_html),
+                v.quote.as_ref(),
+                1_797_900_000_003,
+            );
+            let (kept, rest) = messages::split_quote(edited["content"].as_str().unwrap());
+            assert_eq!(kept.as_ref(), Some(&quote));
+            check("quoted, edited", shape, &rest);
+
+            // Forwarded: the service puts the message in its forward card.
+            let mut fwd = stored(&format!(
+                "<p>fyi</p><blockquote itemtype=\"http://schema.skype.com/Forward\">{content}</blockquote>"
+            ));
+            fwd["properties"] = serde_json::json!({ "originalMessageContext": {
+                "originalSender": ME, "originalSentTime": 1_797_900_000_002_i64,
+                "messageId": "1797900000002", "originalThreadId": "19:lists@thread.v2",
+            } });
+            let v = messages::message_view(&fwd, ME, "OST").expect("shown");
+            check("forwarded", shape, &v.forward.expect("its card").html);
+
+            // Quoted text of your own (the box's Quote format) with the
+            // lists inside it, as a kept draft brings it back. (A table in a
+            // quote splits the quote in two, lists or not.)
+            if shape.contains("<table") {
+                continue;
+            }
+            let q = format!("<blockquote>{shape}</blockquote>");
+            let draft = draft_html(&q);
+            check("in a quote, a draft", &q, &draft);
+            check("in a quote, sent", &q, &sent(&draft));
         }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
@@ -822,10 +1567,19 @@ mod tests {
     fn exported_code_blocks() {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
+        super::edit_table::every_edit_form_saves_as_it_came();
         markdown_autoformat();
         a_table_gains_no_empty_line_however_often_it_is_edited();
+        blank_lines_come_back_from_every_edit();
         a_message_put_in_front_leaves_the_typed_text_alone();
+        a_quote_stays_a_quote_however_often_it_is_edited();
+        an_edited_quote_behaves_as_a_typed_one();
+        a_mention_in_a_quote_stays_a_mention_of_the_same_person();
+        an_edited_reply_keeps_its_reply_quote_as_sent();
+        a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own();
         nested_lists_keep_their_structure_every_way_out();
+        nested_lists_come_back_scheduled_quoted_and_forwarded();
+        list_items_move_one_by_one();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(

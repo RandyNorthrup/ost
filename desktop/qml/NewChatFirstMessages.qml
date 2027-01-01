@@ -18,6 +18,9 @@ QtObject {
     // chatBackend: currentChatId, newChatAnswered(asked, id, outcome),
     // oneOnOneChatId(oid), openChatWith(oid, name), selectChat(id, name)
     required property var chats
+    // HeldMessages: puts its id and account on a message as it waits
+    // (withIds, TASK-1083); none, as it is.
+    property var heldStore: null
     // What waits: [{asked, people, topic, message}], one per request, in
     // the order asked (the backend answers each request once).
     property var waiting: []
@@ -47,7 +50,7 @@ QtObject {
     // never for a refused or failed one, nor for a chat opened meanwhile.
     function request(asked, people, topic, message, start, opened) {
         if (!asked) return
-        const r = { asked: asked, people: people || [], topic: topic || "", message: message || "", start: start || null, opened: opened || null }
+        const r = { asked: asked, people: people || [], topic: topic || "", message: root.heldStore ? root.heldStore.withIds(message || "") : (message || ""), start: start || null, opened: opened || null }
         if (root.waiting.some(x => x.asked === asked)) { root.held = root.held.concat([r]); return }
         root.waiting = root.waiting.concat([r])
         if (start) start()

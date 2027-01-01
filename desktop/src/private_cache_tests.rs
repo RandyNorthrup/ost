@@ -94,6 +94,7 @@ fn a_file_with_the_umasks_rights_is_listed() {
         ("backend_qobject.rs", "save_video_frame"),
         ("backend_identity_mask_walk.rs", "stand_in"),
         ("net_guard_test.rs", "start"),
+        ("box_pictures_test.rs", "start"),
         ("audio.rs", "open_capture"),
     ]
     .map(|(f, n)| (f.to_string(), n.to_string()));

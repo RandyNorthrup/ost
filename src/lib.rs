@@ -28,6 +28,7 @@ pub mod html_safe;
 pub mod i18n;
 pub mod identity;
 pub mod log_file;
+pub mod message_bus;
 pub mod net;
 pub mod policy;
 pub mod private_files;

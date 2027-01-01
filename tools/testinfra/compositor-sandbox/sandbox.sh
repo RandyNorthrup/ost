@@ -6,8 +6,12 @@
 # touching the real screen. Nothing it starts is visible: it uses its own XDG_RUNTIME_DIR and its
 # own D-Bus session bus, and renders to memory.
 #
-#   sandbox.sh start <sway|hyprland|kwin|weston> [--id ID] [--out WxH@X,Y[*S]]... [--xwayland]
+#   sandbox.sh start <sway|hyprland|kwin|weston> [--id ID] [--out WxH@X,Y[*S]]... [--xwayland] [--services]
 #                    (--xwayland: X11 clients get the sandbox's own DISPLAY; without it none at all)
+#        --services: the sandbox's bus starts the machine's own D-Bus services on demand (a desktop
+#        portal, the accessibility bus Orca needs, a keyring): started inside the sandbox, with its
+#        runtime directory and display, but with your home directory. Without it the bus starts
+#        nothing, and a name nobody owns answers ServiceUnknown.
 #        Outputs are created in the order given (Qt's first screen is the first one); default:
 #        --out 1920x1080@0,0 --out 1920x1080@-1920,0 (the leftmost output is not the first).
 #        *S is a scale, e.g. 1920x1080@0,0*1.5. KWin's virtual outputs all take the first --out's
@@ -22,7 +26,9 @@
 #   sandbox.sh to-output ID APP_ID OUT move that window to output OUT
 #   sandbox.sh shot ID FILE.png [OUT]  screenshot of one output (default: the whole layout)
 #   sandbox.sh input ID ARGS...        wlinject ARGS inside the sandbox (pointer/keys; see wlinject)
-#   sandbox.sh stop ID                 stop everything this sandbox started (by recorded pid only)
+#   sandbox.sh stop ID                 stop everything this sandbox started (by recorded pid, and what
+#                                      its bus started by the mark the bus gave it), then unmount what
+#                                      they mounted in its runtime directory; exit 1 if any is left
 #   sandbox.sh selftest [COMPOSITOR]   start, inject into an event viewer, check, stop
 #
 # Needs: sway (and grim) | Hyprland + sway (Hyprland runs nested in an invisible headless sway,
@@ -60,12 +66,13 @@ parse_out() {
 
 start() {
   local comp=${1:?compositor}; shift
-  local id=$comp xwl=0 outs=()
+  local id=$comp xwl=0 services=0 outs=()
   while [ $# -gt 0 ]; do
     case $1 in
       --id) id=$2; shift 2;;
       --out) outs+=("$(parse_out "$2")"); shift 2;;
       --xwayland) xwl=1; shift;;
+      --services) services=1; shift;;
       *) die "unknown option $1";;
     esac
   done
@@ -75,7 +82,9 @@ start() {
   [ -f "$d/env" ] && die "sandbox '$id' exists; stop it first"
   # (what a start killed outright left running, by its records, before they're deleted)
   if [ -d "$d" ]; then cmd_stop "$id" >/dev/null 2>&1 || true; fi
-  rm -rf "$d"; mkdir -p "$d/run"; chmod 700 "$d/run"
+  # never delete through a live mount: a document portal's (run/doc) shows the user's own files
+  local left; left=$(mounts_under "$d"); [ -z "$left" ] || die "still mounted, so $d is left alone: $left"
+  rm -rf --one-file-system "$d"; mkdir -p "$d/run"; chmod 700 "$d/run"
   # a start that fails part-way stops what it has launched so far (the bus, a host KWin, ...) and
   # drops its runtime link, so nothing outlives its records; disarmed once the env is written
   local prev_exit; prev_exit=$(trap -p EXIT)
@@ -87,13 +96,21 @@ start() {
   local run; run="$rbase/sb-$(printf '%s' "$id" | md5sum | cut -c1-6)"
   [ -e "$run" ] && [ ! -L "$run" ] && die "$run exists and isn't a sandbox link"
   ln -sfn "$d/run" "$run"; echo "$run" > "$d/runlink"
-  # private session bus, so nothing reaches the real desktop's notifications, portals or KWin
-  dbus-daemon --session --fork --nopidfile --print-pid=3 --print-address=4 --address="unix:path=$run/bus" 3>"$d/dbus.pid" 4>"$d/dbus.addr"
+  # private session bus, so nothing reaches the real desktop's notifications, portals or KWin. What
+  # the bus starts inherits the bus's environment, so the bus gets the sandbox's own: with the
+  # caller's, a document portal started here took /run/user/<uid>/doc from the real session's.
+  local clean=(env -u WAYLAND_DISPLAY -u DISPLAY -u WAYLAND_SOCKET -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK -u I3SOCK
+               -u DBUS_SESSION_BUS_ADDRESS -u AT_SPI_BUS_ADDRESS XDG_RUNTIME_DIR="$run" XDG_SESSION_TYPE=wayland)
+  local busconf=(--session)
+  if [ $services = 0 ]; then no_services_conf > "$d/bus.conf"; busconf=(--config-file="$d/bus.conf"); fi
+  # (the mark is how stop finds what the bus started: services leave the bus's process group)
+  local mark; mark=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n'); echo "$mark" > "$d/bus.mark"
+  "${clean[@]}" OST_SANDBOX_BUS="$mark" dbus-daemon "${busconf[@]}" --fork --nopidfile --print-pid=3 --print-address=4 \
+    --address="unix:path=$run/bus" 3>"$d/dbus.pid" 4>"$d/dbus.addr"
   local bus; bus=$(head -1 "$d/dbus.addr")
   # with --xwayland the compositor opens an X display; the new socket tells which one
   local xbefore; xbefore=$(find /tmp/.X11-unix/ -maxdepth 1 -name "X*" -printf "%f\n" 2>/dev/null | sort || true)
-  local base=(env -u WAYLAND_DISPLAY -u DISPLAY -u WAYLAND_SOCKET -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK
-              XDG_RUNTIME_DIR="$run" DBUS_SESSION_BUS_ADDRESS="$bus" XDG_SESSION_TYPE=wayland)
+  local base=("${clean[@]}" DBUS_SESSION_BUS_ADDRESS="$bus")
   local i n=${#outs[@]} w h x y s xarg=()
   [ $xwl = 1 ] && xarg=(--xwayland)
   case $comp in
@@ -164,11 +181,12 @@ start() {
       # call so one refusal doesn't drop the rest; KWin's virtual outputs all have the first
       # --out size (their only mode)
       if command -v kscreen-doctor >/dev/null; then
-        local names; mapfile -t names < <(XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor -j 2>/dev/null | jq -r '.outputs | sort_by(.id) | .[].name')
+        # (KSCREEN_BACKEND_INPROCESS: its backend is otherwise a D-Bus service, which this bus may not start)
+        local names; mapfile -t names < <(KSCREEN_BACKEND_INPROCESS=1 XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor -j 2>/dev/null | jq -r '.outputs | sort_by(.id) | .[].name')
         for i in $(seq 0 $((n - 1))); do read -r w h x y s <<<"${outs[$i]}"; local o=${names[$i]:-}
           [ -n "$o" ] || continue
           for setting in "output.$o.position.$x,$y" "output.$o.scale.$s"; do
-            XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor "$setting" >>"$d/kwin.log" 2>&1 || echo "sandbox: kwin refused $setting" >&2
+            KSCREEN_BACKEND_INPROCESS=1 XDG_RUNTIME_DIR=$run WAYLAND_DISPLAY=wayland-1 DBUS_SESSION_BUS_ADDRESS=$bus kscreen-doctor "$setting" >>"$d/kwin.log" 2>&1 || echo "sandbox: kwin refused $setting" >&2
           done
         done
       else
@@ -196,6 +214,12 @@ start() {
       [ -n "$xdisp" ] && break; sleep 0.1
     done
     [ -n "$xdisp" ] && echo "DISPLAY=:$xdisp" >> "$d/env.comp" || echo "sandbox: --xwayland, but no X display appeared (see the compositor log in $d; under WSLg /tmp/.X11-unix lacks the sticky bit wlroots requires); X11 clients get no DISPLAY" >&2
+  fi
+  # services started from now on get the sandbox's display (the bus was started before it had one)
+  if [ $services = 1 ]; then
+    local vars; mapfile -t vars < "$d/env.comp"
+    "${base[@]}" dbus-update-activation-environment "${vars[@]}" XDG_SESSION_TYPE=wayland >"$d/activation.log" 2>&1 \
+      || { cat "$d/activation.log" >&2; die "the bus did not take the sandbox's display"; }
   fi
   { echo "SANDBOX_ID=$id"; echo "SANDBOX_COMPOSITOR=$comp"; echo "XDG_RUNTIME_DIR=$run"
     echo "DBUS_SESSION_BUS_ADDRESS=$bus"; echo "XDG_SESSION_TYPE=wayland"; echo "QT_QPA_PLATFORM=wayland"
@@ -313,6 +337,55 @@ signal_group() {
   kill "-$sig" "$p" 2>/dev/null || true
 }
 
+# a session bus that starts no services: no service directories at all
+no_services_conf() {
+  cat <<'EOF'
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:tmpdir=/tmp</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*" eavesdrop="true"/>
+    <allow eavesdrop="true"/>
+    <allow own="*"/>
+  </policy>
+</busconfig>
+EOF
+}
+
+# the pids that carry this sandbox's bus mark: the bus itself and everything it started
+marked() {
+  local mark; mark=$(cat "$1/bus.mark" 2>/dev/null) || return 0
+  [[ $mark =~ ^[0-9a-f]{32}$ ]] || return 0
+  # (grep's own errors: other users' processes, and ones that ended meanwhile)
+  { grep -lzxF "OST_SANDBOX_BUS=$mark" /proc/[0-9]*/environ 2>/dev/null || true; } | cut -d/ -f3
+}
+
+# the mount points inside a directory, deepest first
+mounts_under() {
+  local r; r=$(realpath -e -- "$1" 2>/dev/null) || return 0
+  R="$r/" awk '{ m = $5; gsub(/\\040/, " ", m); gsub(/\\011/, "\t", m); gsub(/\\012/, "\n", m); gsub(/\\134/, "\\", m)
+                if (index(m, ENVIRON["R"]) == 1) print length(m) " " m }' /proc/self/mountinfo | sort -rn | cut -d' ' -f2-
+}
+
+# ends what the bus started and takes their mounts down; 1 if a process or a mount is left
+stop_services() {
+  local d=$1 p m sig i left
+  for sig in TERM KILL; do
+    for p in $(marked "$d"); do kill "-$sig" "$p" 2>/dev/null || true; done
+    for i in $(seq 30); do [ -n "$(marked "$d")" ] || break; sleep 0.1; done
+  done
+  while read -r m; do
+    [ -n "$m" ] || continue
+    fusermount3 -u -- "$m" 2>/dev/null || fusermount -u -- "$m" 2>/dev/null || umount -- "$m" 2>/dev/null \
+      || fusermount3 -uz -- "$m" 2>/dev/null || umount -l -- "$m" 2>/dev/null || true
+  done < <(mounts_under "$d")
+  left=$(marked "$d" | tr '\n' ' ')$(mounts_under "$d" | tr '\n' ' ')
+  [ -z "$left" ] || { echo "sandbox: still there after stop: $left" >&2; return 1; }
+}
+
 cmd_stop() {
   local d; d=$(sdir "$1"); [ -d "$d" ] || die "no sandbox '$1'"
   local f p
@@ -326,8 +399,11 @@ cmd_stop() {
     while read -r p; do signal_group KILL "$p"; done < "$d/$f.pid"
   done
   [ -f "$d/dbus.pid" ] && kill "$(head -1 "$d/dbus.pid")" 2>/dev/null || true
+  local rc=0; stop_services "$d" || rc=1
   if [ -f "$d/runlink" ]; then local l; l=$(cat "$d/runlink"); [ -L "$l" ] && rm -f "$l"; fi
-  rm -f "$d/env"; echo "stopped $1 (logs kept in $d)"
+  rm -f "$d/env"
+  [ $rc = 0 ] || return 1
+  echo "stopped $1 (logs kept in $d)"
 }
 
 selftest() {
@@ -343,7 +419,7 @@ selftest() {
   if kill -0 "$(head -1 "$fd/dbus.pid" 2>/dev/null || echo 0)" 2>/dev/null || [ -L "$(cat "$fd/runlink" 2>/dev/null || echo /nonexistent)" ]; then
     echo "  FAIL a failed start left its bus or runtime link"; kill "$(head -1 "$fd/dbus.pid")" 2>/dev/null; rm -rf "$shim"; exit 1
   fi
-  echo "  ok   a failed start cleans up after itself"; rm -rf "$shim" "$fd"
+  echo "  ok   a failed start cleans up after itself"; rm -rf --one-file-system "$shim" "$fd"
   start "$comp" --id "$id" --out 1280x720@0,0 --out 1024x768@-1024,0 >/dev/null
   local d; d=$(sdir "$id")
   echo "outputs:"; cmd_outputs "$id" | sed 's/^/  /'

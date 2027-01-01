@@ -4,7 +4,7 @@
 //! An edit never saves your message without a picture it had: a picture
 //! the edit box can't take (an AMS picture without its id, or one that
 //! isn't a Teams picture, such as one posted through Graph) stands in the
-//! box as a frame, and Done refuses the edit while it is there. Deleting
+//! box as a frame, and Done sends it back as it came (TASK-1398). Deleting
 //! the frame is your choice; the message itself shows as before.
 
 use super::*;
@@ -50,24 +50,28 @@ fn views(content: &str) -> [(&'static str, MessageView); 2] {
 }
 
 #[test]
-fn an_edit_is_refused_while_a_picture_it_cant_take_is_there() {
+fn an_edit_sends_back_a_picture_it_cant_take() {
     for tag in CANT_TAKE {
         for content in [
             format!("<p>before {tag} after</p>"),
             format!("<p>OST TEST 90 scheduled {tag}</p>"),
         ] {
             for (way, v) in views(&content) {
-                // Untouched: refused (the existing "picture" refusal).
+                // Untouched: saved with the picture's own tag.
                 assert!(
                     v.edit_html.contains(KEPT_PIC_SRC),
                     "{way} {tag}: {}",
                     v.edit_html
                 );
-                assert!(
-                    lost_pictures(&v.edit_html, &v.edit_media) >= 1,
+                assert_eq!(
+                    lost_pictures(&v.edit_html, &v.edit_media),
+                    0,
                     "{way} {tag}: {}",
                     v.edit_html
                 );
+                let saved = teams_html_with_media(&v.edit_html, &v.edit_media).0;
+                assert_eq!(saved.matches(tag).count(), 1, "{way}: {saved}");
+                assert_eq!(saved.matches("<img").count(), 1, "{way}: {saved}");
                 // A frame big enough to see.
                 assert!(
                     v.edit_html.contains(r#"width="120" height="90""#)
@@ -86,6 +90,8 @@ fn an_edit_is_refused_while_a_picture_it_cant_take_is_there() {
                     0,
                     "{way} {tag}: {without}"
                 );
+                let saved = teams_html_with_media(&without, &v.edit_media).0;
+                assert!(!saved.contains("<img"), "{way}: {saved}");
                 // The message shows as before: no frame, no mark.
                 assert!(
                     !v.html.contains("ost-") && !v.html.contains("<!--"),

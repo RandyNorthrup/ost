@@ -1245,6 +1245,16 @@ The team menu's **Manage tags** opens Manage team on its **Tags** tab.
   from the right; badge 42 at 96 and the name 16/22 bold at 150, 100.3
   down; **Members (n)** (14/20 bold) 190.3 down, then Name, Title,
   Location, Organization (rows 44: picture 32 with presence, Remove).
+- When a tag's people can't be read (from Teams 26334's code; the look isn't
+  measured on a screen). After **Chat with group**: a dialog of one sentence
+  and **OK** (600 wide, no title): "We can't get the member list right now.",
+  for a 404 "This tag was deleted since the last time you searched for it."
+  On the tag's page, in its place: **All tags**, and in the middle a 200
+  picture, a sentence (18 bold) and **Try again** (brand), 30 apart: "We can't
+  get the member list right now"; for a 403 "You don't have access to these
+  tags. Contact a team owner for help."; for a 404 that says the tag isn't
+  found or is deleted "It looks like this tag doesn't exist anymore", without
+  Try again, and All tags reads the list again.
 - Dialogs (Northstar: 600 wide, padding 27 32 32, title 18/25.7 bold):
   **Create a new tag** (594.7: Tag name * with n/40 while focused, filled
   field "Letters, numbers, spaces and emojis are allowed"; Tag description

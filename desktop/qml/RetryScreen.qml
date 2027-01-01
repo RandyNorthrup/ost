@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' call retry screen (calling-retry-screen): what the meeting window
@@ -68,7 +69,7 @@ Rectangle {
         // Reconnecting failed (Teams' 2pNetworkReconnectError /
         // NetworkReconnectError: the call-missed glyph, "Call back" for a
         // call, "Rejoin" for a meeting).
-        networkReconnect: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't reconnect your call. Make sure you have an internet connection and try calling back."), retry: qsTr("Call back") },
+        networkReconnect: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't reconnect your call. Make sure you have an internet connection and try calling back."), retry: qsTr("Call back", "calling:k24aw1bbh") },
         networkReconnectMeeting: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't get you back into the meeting. Make sure you have an internet connection and try to rejoin."), retry: qsTr("Rejoin") },
         // Answered on another device or by someone else on the line
         // (Teams' calling_call_answered_by_on_call_end /
@@ -128,7 +129,7 @@ Rectangle {
     component RetryButton: Rectangle {
         id: btn
         /// The window's theme, typed: read it as btn.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: rs.th
         property string text
         property bool primary: false
         signal clicked()

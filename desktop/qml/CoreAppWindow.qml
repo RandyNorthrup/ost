@@ -97,7 +97,7 @@ Window {
     /// calendarBackend.calendarActionDone here when calendar_place.mjs says so).
     function calendarActionDone(op, result, error) {
         const v = calendarLoader.item as CalendarView
-        if (v) v.actionDone(op, result, error)
+        if (v) v.actionDone(op, result, error, CalPlace.pageOf(Backends.calendar.calendarActionFrom))
     }
     function showChat(id, name) {
         if (id === chatId) return
@@ -246,7 +246,7 @@ Window {
             chatId: win.chatId
             chatName: win.chatName
             // (A 19:uni01_… one-on-one the chat list knows as such isn't.)
-            isGroup: (win.chatId.endsWith("@thread.v2") || win.chatId.indexOf("meeting_") >= 0) && ((chatStore.byId[win.chatId] || {}).isGroup !== false)
+            isGroup: chatStore.isGroup(win.chatId)
             isChannel: win.isChannel
             myName: Backends.core.userName
             messages: win.messages

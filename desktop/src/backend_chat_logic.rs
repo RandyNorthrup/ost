@@ -4,11 +4,12 @@
 //! The Chat domain's decisions, apart from its Qt glue (backend_chat.rs),
 //! so they're unit-tested.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use serde_json::{Value, json};
 use teams_cli::{api::messages::MessageView, calling::outgoing};
 
+use super::chat::on_its_way;
 use super::{
     LOCALIZE_AT_ONCE, TeamsClient, api, in_conversation, localize_message, window_channel,
 };
@@ -69,19 +70,27 @@ pub(super) fn displayed(conversation: &str, chat: Option<&str>, channels: &[Stri
 }
 
 /// scheduledJson's rows: `list`'s shown in `chat` or `channels`, each
-/// with what its cancel came to (TASK-1178; `stale`: the last read failed).
+/// with what its cancel came to (TASK-1178; `stale`: the last read failed),
+/// and those still on their way to Teams (TASK-1002).
 pub(super) fn scheduled_json(
     list: &[Scheduled],
     chat: Option<&str>,
     channels: &[String],
     stale: bool,
 ) -> String {
-    let mut rows: Vec<Value> = list
+    let rows = list
         .iter()
         .filter(|s| displayed(&s.conversation, chat, channels))
         .filter_map(|s| serde_json::to_value(s).ok())
         .collect();
-    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
+    decorated(rows, chat, channels, stale)
+}
+
+fn decorated(mut rows: Vec<Value>, chat: Option<&str>, channels: &[String], stale: bool) -> String {
+    let shown = |c: &str| displayed(c, chat, channels);
+    on_its_way::add_rows(&mut rows, shown);
+    crate::scheduled_cancels::decorate(&mut rows, stale, shown);
+    on_its_way::say(&mut rows);
     serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
 }
 
@@ -93,14 +102,28 @@ pub(super) fn redecorated(
     channels: &[String],
     stale: bool,
 ) -> String {
-    let mut rows: Vec<Value> = serde_json::from_str::<Vec<Value>>(json)
+    let rows = serde_json::from_str::<Vec<Value>>(json)
         .unwrap_or_default()
         .into_iter()
         // (A sent-first row is put back by decorate while it's kept.)
         .filter(|r| r["cancel"].as_str() != Some("sent"))
         .collect();
-    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
-    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
+    decorated(rows, chat, channels, stale)
+}
+
+/// missedChannelsJson: your posts that some of their channels didn't get,
+/// by their own channel and id there, without one being asked for again
+/// (Teams says nothing of it until its answer; TASK-1335).
+pub(super) fn missed_channels(missed: &BTreeMap<String, api::cross_post::Missed>) -> String {
+    let rows: Vec<Value> = missed
+        .iter()
+        .filter(|(_, m)| !m.retrying)
+        .map(|(id, m)| {
+            json!({ "id": id, "channel": m.channel, "post": m.post, "edit": m.edit,
+                    "channels": m.channels, "can_retry": m.can_retry })
+        })
+        .collect();
+    Value::from(rows).to_string()
 }
 
 pub(super) async fn localize_scheduled(client: &TeamsClient, list: &mut [Scheduled]) {
@@ -137,6 +160,35 @@ pub(crate) fn team_channel_ids(teams: &Value) -> HashSet<String> {
 pub(crate) fn is_channel_conversation(id: &str, teams: impl FnOnce() -> Value) -> bool {
     id.ends_with("@thread.tacv2")
         || (id.ends_with("@thread.skype") && team_channel_ids(&teams()).contains(id))
+}
+
+/// Thread ids whose activity time `load_overview` records for the new-chat
+/// form's local channel search. Readers only look up ids listed under
+/// `teams_json`, so an unlisted `@thread.skype` chat is never treated as a
+/// channel.
+pub(crate) fn is_channel_activity_candidate(id: &str) -> bool {
+    id.ends_with("@thread.tacv2") || id.ends_with("@thread.skype")
+}
+
+/// Whether the chat-window roster request (`chatMembers`) accepts `thread`.
+pub(crate) fn allows_window_chat_members(thread: &str, teams: impl FnOnce() -> Value) -> bool {
+    thread.starts_with("19:") && !is_channel_conversation(thread, teams)
+}
+
+/// Whether opening `chat_id` in the main window should load its chat roster.
+pub(crate) fn loads_chat_members(chat_id: &str, teams: impl FnOnce() -> Value) -> bool {
+    !chat_id.is_empty() && !chat_id.starts_with("48:") && !is_channel_conversation(chat_id, teams)
+}
+
+/// Whom Report a concern offers of a meeting chat's `members`: everybody
+/// but you and bots. Someone no lookup named is there too, with an empty
+/// name (report_people.mjs says how they're shown: TASK-1356).
+pub(crate) fn reportable_people(members: &[api::Member]) -> Vec<Value> {
+    members
+        .iter()
+        .filter(|p| !p.me && !p.mri.starts_with("28:"))
+        .map(|p| json!({ "id": p.mri, "name": p.name }))
+        .collect()
 }
 
 /// A post's other channels as the composer chose them: channels only (a
@@ -365,11 +417,12 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
 /// Where a card's messageBack display text goes: a channel post's card
 /// answers in the post's thread (`<channel>;messageid=<post>`), any other
 /// card in its own conversation.
-pub(crate) fn display_message_conversation(thread: &str, reply_root: &str) -> String {
-    if thread.ends_with("@thread.tacv2")
-        && !reply_root.is_empty()
-        && reply_root.bytes().all(|b| b.is_ascii_digit())
-    {
+pub(crate) fn display_message_conversation(
+    thread: &str,
+    reply_root: &str,
+    channel: bool,
+) -> String {
+    if channel && !reply_root.is_empty() && reply_root.bytes().all(|b| b.is_ascii_digit()) {
         format!("{thread};messageid={reply_root}")
     } else {
         thread.to_string()
@@ -431,6 +484,95 @@ pub(crate) fn settle_message_changes(
     (changed, unsettled)
 }
 
+/// A team put elsewhere in the teams list: the list as shown after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TeamMove {
+    /// The sign-in it was made in.
+    pub(super) session: u64,
+    pub(super) shown: Vec<String>,
+    pub(super) moved: String,
+}
+
+/// The team moves on their way to the service, one at a time and in the
+/// order they were made (TASK-0883): each starts from what the one before
+/// it saved.
+#[derive(Default)]
+pub(super) struct TeamMoves {
+    session: u64,
+    saving: bool,
+    waiting: VecDeque<TeamMove>,
+    /// The order the service has, as far as known here: before the first
+    /// move, then as each saved it.
+    saved: Vec<String>,
+}
+
+impl TeamMoves {
+    /// A move made in the list that showed `before`: the move to save now,
+    /// or None while another is being saved (it follows that one). Moves
+    /// waiting from a sign-in that has ended are dropped.
+    pub(super) fn add(&mut self, before: Vec<String>, m: TeamMove) -> Option<TeamMove> {
+        if self.session != m.session {
+            *self = Self {
+                session: m.session,
+                ..Self::default()
+            };
+        }
+        if self.saving {
+            self.waiting.push_back(m);
+            return None;
+        }
+        self.saving = true;
+        self.saved = before;
+        Some(m)
+    }
+
+    /// A move of `session` ended, `saved` the order it left (None: not
+    /// saved): the order to show once no other move waits, else the next
+    /// move to save.
+    pub(super) fn ended(
+        &mut self,
+        session: u64,
+        saved: Option<Vec<String>>,
+    ) -> (Option<Vec<String>>, Option<TeamMove>) {
+        if self.session != session {
+            return (None, None);
+        }
+        if let Some(order) = saved {
+            self.saved = order;
+        }
+        let next = self.waiting.pop_front();
+        self.saving = next.is_some();
+        (next.is_none().then(|| self.saved.clone()), next)
+    }
+}
+
+/// The teams list's thread ids, as listed.
+pub(super) fn team_ids(teams: &Value) -> Vec<String> {
+    teams
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["thread_id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Sort the teams list by `order` (thread ids); the teams it lacks keep
+/// their place after them.
+pub(super) fn sort_teams(teams: &mut Value, order: &[String]) {
+    if let Some(teams) = teams.as_array_mut() {
+        teams.sort_by_key(|t| {
+            order
+                .iter()
+                .position(|o| Some(o.as_str()) == t["thread_id"].as_str())
+                .unwrap_or(usize::MAX)
+        });
+    }
+}
+
+#[cfg(test)]
+#[path = "team_moves_tests.rs"]
+mod team_moves_tests;
+
 #[cfg(test)]
 mod direct_title_tests;
 
@@ -438,6 +580,29 @@ mod direct_title_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_offers_people_without_a_name_but_not_you_or_a_bot() {
+        let member = |mri: &str, name: &str, me| api::Member {
+            mri: mri.into(),
+            name: name.into(),
+            me,
+            ..Default::default()
+        };
+        let members = [
+            member("8:orgid:me", "Me", true),
+            member("8:orgid:ann", "Ann", false),
+            member("8:orgid:x", "", false),
+            member("28:bot", "", false),
+        ];
+        assert_eq!(
+            reportable_people(&members),
+            [
+                json!({ "id": "8:orgid:ann", "name": "Ann" }),
+                json!({ "id": "8:orgid:x", "name": "" })
+            ]
+        );
+    }
 
     #[test]
     fn localize_only_the_open_chat_and_channel_windows() {
@@ -470,6 +635,38 @@ mod tests {
         assert_eq!(asked.get(), 2);
         assert!(displayed("19:legacy@thread.skype", None, &channels));
         assert!(!displayed("19:group@thread.skype", None, &channels));
+    }
+
+    /// The page has each post by its own channel and id; one being asked
+    /// for again says nothing until its answer (TASK-1335).
+    #[test]
+    fn the_page_gets_the_channels_a_post_missed() {
+        let missed = |post: &str, edit, retrying| api::cross_post::Missed {
+            channel: "19:own@thread.tacv2".into(),
+            post: post.into(),
+            edit,
+            channels: vec!["19:a@thread.tacv2".into(), "19:b@thread.tacv2".into()],
+            taken_out: vec![],
+            can_retry: !edit,
+            retrying,
+        };
+        let all = BTreeMap::from([
+            ("cp1".to_string(), missed("100", false, false)),
+            ("cp2".to_string(), missed("200", true, false)),
+            ("cp3".to_string(), missed("300", false, true)),
+        ]);
+        let rows: Value = serde_json::from_str(&missed_channels(&all)).unwrap();
+        let channels = ["19:a@thread.tacv2", "19:b@thread.tacv2"];
+        assert_eq!(
+            rows,
+            json!([
+                { "id": "cp1", "channel": "19:own@thread.tacv2", "post": "100",
+                  "edit": false, "channels": channels, "can_retry": true },
+                { "id": "cp2", "channel": "19:own@thread.tacv2", "post": "200",
+                  "edit": true, "channels": channels, "can_retry": false },
+            ])
+        );
+        assert_eq!(missed_channels(&BTreeMap::new()), "[]");
     }
 
     #[test]
@@ -632,6 +829,36 @@ mod tests {
                 "{id}"
             );
         }
+    }
+
+    #[test]
+    fn a_listed_legacy_channel_loads_no_chat_roster() {
+        let teams = json!([{"channels": [{"id": "19:listed@thread.skype"}]}]);
+        for (id, chat) in [
+            ("19:listed@thread.skype", false),
+            ("19:modern@thread.tacv2", false),
+            // A group chat can have an old id too: only a team's is a channel.
+            ("19:unlisted@thread.skype", true),
+            ("19:chat@thread.v2", true),
+            ("48:notes", false),
+            ("", false),
+        ] {
+            assert_eq!(loads_chat_members(id, || teams.clone()), chat, "{id}");
+            assert_eq!(
+                allows_window_chat_members(id, || teams.clone()),
+                chat,
+                "{id}"
+            );
+        }
+        // Before the teams list is there, nothing is known to be a channel's.
+        assert!(loads_chat_members("19:listed@thread.skype", || Value::Null));
+    }
+
+    #[test]
+    fn an_old_channels_activity_time_is_kept_for_the_channel_search() {
+        assert!(is_channel_activity_candidate("19:modern@thread.tacv2"));
+        assert!(is_channel_activity_candidate("19:listed@thread.skype"));
+        assert!(!is_channel_activity_candidate("19:chat@thread.v2"));
     }
 
     #[test]
@@ -886,16 +1113,21 @@ mod tests {
     fn a_post_cards_display_text_answers_in_the_posts_thread() {
         let channel = "19:c@thread.tacv2";
         assert_eq!(
-            display_message_conversation(channel, "1700000000123"),
+            display_message_conversation(channel, "1700000000123", true),
             "19:c@thread.tacv2;messageid=1700000000123"
         );
-        // A chat's card, or no post: its own conversation.
-        assert_eq!(display_message_conversation(channel, ""), channel);
+        // An old channel's too, whose id ends as a group chat's.
         assert_eq!(
-            display_message_conversation("19:chat@thread.v2", "1700000000123"),
+            display_message_conversation("19:old@thread.skype", "1700000000123", true),
+            "19:old@thread.skype;messageid=1700000000123"
+        );
+        // A chat's card, or no post: its own conversation.
+        assert_eq!(display_message_conversation(channel, "", true), channel);
+        assert_eq!(
+            display_message_conversation("19:chat@thread.v2", "1700000000123", false),
             "19:chat@thread.v2"
         );
         // (Only a post id: nothing else is put into the conversation id.)
-        assert_eq!(display_message_conversation(channel, "1;x"), channel);
+        assert_eq!(display_message_conversation(channel, "1;x", true), channel);
     }
 }

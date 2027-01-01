@@ -74,17 +74,8 @@ Item {
             }, 2000, "the Open button")
             // Where it settles, as a user would see it: its Column places
             // it on the frame after the dialog opens.
-            const button = label.parent
-            let last = ""
-            let steady = 0
-            tryVerify(() => {
-                const p = button.mapToItem(null, 0, 0)
-                const at = p.x + "," + p.y
-                steady = at === last ? steady + 1 : 0
-                last = at
-                return steady >= 3
-            }, 2000, "the Open button settled")
-            return button
+            verify(waitForPolish(root.Window.window), "the Open button settled")
+            return label.parent
         }
 
         function init() {

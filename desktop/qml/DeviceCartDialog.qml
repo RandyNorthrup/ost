@@ -58,7 +58,7 @@ Popup {
         id: closeBtn
         x: 667.3; y: 20.7; width: 32; height: 31.3; radius: 4
         color: closeHover.hovered ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(closeBtn, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -95,7 +95,7 @@ Popup {
                         id: delBtn
                         x: 513.5; width: 32; height: 32; radius: 4; anchors.verticalCenter: parent.verticalCenter
                         color: delHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(delBtn, root.th.textStrong) }
                         HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.removeItem(row.modelData.id) }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("delete button")

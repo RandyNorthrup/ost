@@ -213,6 +213,15 @@ pub struct AppDetails {
     /// Where it can be used, for the Store's quick-start dialog ("Let's
     /// go").
     pub places: Places,
+    /// The details' screenshots carousel (the definition's
+    /// `screenshotUrls`, https only, in order).
+    pub screenshots: Vec<String>,
+    /// It includes an agent: the badge by its name and the stats row's
+    /// "Includes an agent and uses AI" (Teams 26304's 571721 header and
+    /// stats: `metaCapabilities` has `copilotPlugins` or
+    /// `copilotExtensions`; bots count too only with ECS
+    /// extensibility.enableRebrandBotsAsAgents, which is off).
+    pub agent: bool,
 }
 
 /// Where an app can be used (Teams' install scopes, as its contextless
@@ -1157,7 +1166,11 @@ pub fn relative_time(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
     } else if minutes < 43200.0 {
         ((minutes / 1440.0).round(), "day")
     } else if minutes < 525600.0 {
-        ((minutes / 43200.0).round(), "month")
+        match (minutes / 43200.0).round() {
+            // (Twelve rounded months are a year there.)
+            12.0 => (1.0, "year"),
+            months => (months, "month"),
+        }
     } else {
         ((minutes / 525600.0).round(), "year")
     };
@@ -1494,6 +1507,21 @@ pub fn details_from(
             })
             .unwrap_or_default(),
         places: places(def),
+        screenshots: def
+            .get("screenshotUrls")
+            .and_then(|l| l.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|u| u.as_str())
+            .map(super::tabs::https_only)
+            .filter(|u| !u.is_empty())
+            .collect(),
+        agent: [
+            "/metaCapabilities/copilotPlugins",
+            "/metaCapabilities/copilotExtensions",
+        ]
+        .iter()
+        .any(|p| def.pointer(p).is_some_and(|v| !v.is_null())),
         id,
     }
 }
@@ -2218,6 +2246,87 @@ mod tests {
         assert_eq!(p.preferred, "meeting");
     }
 
+    #[test]
+    fn screenshots_and_agent_from_definition() {
+        let base = help();
+        let mut shots = base.clone();
+        shots["screenshotUrls"] = serde_json::json!([
+            "https://res.cdn.office.net/teamsappdata/a/0.png",
+            "http://example.com/1.png",
+            "file:///etc/passwd",
+            "https://res.cdn.office.net/teamsappdata/a/{x}.png",
+            "https://res.cdn.office.net/teamsappdata/a/2.png"
+        ]);
+        let v = serde_json::to_value(details_from(
+            &shots,
+            &serde_json::Value::Null,
+            0,
+            0,
+            "en-us",
+            None,
+        ))
+        .unwrap();
+        assert_eq!(
+            v["screenshots"],
+            serde_json::json!([
+                "https://res.cdn.office.net/teamsappdata/a/0.png",
+                "https://res.cdn.office.net/teamsappdata/a/2.png"
+            ])
+        );
+        let plain = serde_json::to_value(details_from(
+            &base,
+            &serde_json::Value::Null,
+            0,
+            0,
+            "en-us",
+            None,
+        ))
+        .unwrap();
+        assert_eq!(plain["screenshots"], serde_json::json!([]));
+        assert_eq!(plain["agent"], serde_json::json!(false));
+        let agent_of = |meta: serde_json::Value| {
+            let mut a = base.clone();
+            a["metaCapabilities"] = meta;
+            serde_json::to_value(details_from(
+                &a,
+                &serde_json::Value::Null,
+                0,
+                0,
+                "en-us",
+                None,
+            ))
+            .unwrap()["agent"]
+                .clone()
+        };
+        assert_eq!(
+            agent_of(serde_json::json!({
+                "bots": { "scopes": ["Team"] },
+                "copilotExtensions": { "scopes": [] },
+                "copilotPlugins": { "scopes": [] }
+            })),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({ "copilotPlugins": { "scopes": [] } })),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({ "copilotExtensions": { "scopes": [] } })),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({ "bots": { "scopes": ["Team", "Personal"] } })),
+            serde_json::json!(false)
+        );
+        assert_eq!(
+            agent_of(serde_json::json!({
+                "declarativeCopilots": { "scopes": [] },
+                "copilotExtensions": null
+            })),
+            serde_json::json!(false)
+        );
+    }
+
     /// Which meetings an app works in (TASK-0393; Teams web's picker as
     /// ost-test1, 2026-11-29, with the catalog's definitions).
     #[test]
@@ -2407,6 +2516,14 @@ mod tests {
         let at = |s: &str| crate::clock::parse_instant(s).unwrap();
         assert_eq!(relative_time(at("2026-11-07T09:00:00Z"), now), "2 days ago");
         assert_eq!(relative_time(at("2025-09-25T18:45:56Z"), now), "1 year ago");
+        // date-fns never says twelve months.
+        assert_eq!(
+            relative_time(at("2025-11-30T10:00:00Z"), now),
+            "11 months ago"
+        );
+        for day in ["2025-11-29T10:00:00Z", "2025-11-10T10:00:00Z"] {
+            assert_eq!(relative_time(at(day), now), "1 year ago", "{day}");
+        }
         assert_eq!(
             relative_time(at("2026-11-09T09:59:00Z"), now),
             "1 minute ago"
@@ -2557,10 +2674,13 @@ pub struct PermissionApp {
     pub permissions: Vec<DevicePermission>,
 }
 
-/// The apps Settings ▸ App permissions lists, by Teams' rule (worker
-/// `installedAppsPermissions`): your installed apps that ask for device
-/// permissions, the ones installed in your teams, and any app whose
-/// permissions you changed; by name, 100 at most.
+/// The apps Settings ▸ App permissions lists, by Teams' rule (Teams 26334's
+/// worker resolver `installedAppsPermissions`, TASK-0678): your installed
+/// apps that ask for device permissions; then the apps of the teams your
+/// list shows (`team_threads`; Teams' `getFavoriteTeamIds`), whatever their
+/// state, with the definition their entitlements' answer carries (one
+/// without isn't looked up); then any other app whose permissions you
+/// changed. The first 100 of them, by name.
 pub async fn permission_apps(
     client: &TeamsClient,
     team_threads: &[String],
@@ -2571,53 +2691,68 @@ pub async fn permission_apps(
         .iter()
         .filter_map(|d| Some((d.get("id")?.as_str()?.to_lowercase(), d)))
         .collect();
-    let mut ids: Vec<String> = entitlements(client)
-        .await
-        .unwrap_or_default()
-        .into_keys()
-        .collect();
-    // Your teams' apps, whatever their state (Teams lists suggested ones
-    // too), with the definitions their reply carries.
-    let mut team_defs: HashMap<String, serde_json::Value> = HashMap::new();
-    for (id, d) in super::store_content::teams_entitled_definitions(client, team_threads)
-        .await
-        .unwrap_or_default()
-    {
-        ids.push(id.clone());
-        if d.is_object() {
-            team_defs.insert(id, d);
+    // (From the catalog, else fetched: an app uploaded for your org isn't
+    // in it.)
+    let definition_of = async |id: &str| match by_id.get(id) {
+        Some(d) => Some((*d).clone()),
+        None => definition(client, id).await.ok(),
+    };
+    // (Each once, in the middle tier's order: the first 100 are taken by it.)
+    let mut ids: Vec<String> = Vec::new();
+    for (id, _) in entitlement_list(client).await.unwrap_or_default() {
+        if !ids.contains(&id) {
+            ids.push(id);
         }
     }
-    ids.extend(changed.iter().map(|c| c.to_lowercase()));
-    ids.sort();
-    ids.dedup();
-    let mut out = Vec::new();
+    let mut found: Vec<(String, serde_json::Value)> = Vec::new();
     for id in ids {
-        let def = match by_id
-            .get(&id)
-            .map(|d| (*d).clone())
-            .or_else(|| team_defs.get(&id).cloned())
-        {
-            Some(d) => d,
-            None => match definition(client, &id).await {
-                Ok(d) => d,
-                Err(_) => continue,
-            },
-        };
+        if let Some(d) = definition_of(&id).await {
+            found.push((id, d));
+        }
+    }
+    found.extend(
+        super::store_content::teams_entitled_definitions(client, team_threads)
+            .await
+            .unwrap_or_default(),
+    );
+    let mut out = permission_list(found);
+    for id in changed.iter().map(|c| c.to_lowercase()) {
+        if out.iter().any(|a| a.id == id) {
+            continue;
+        }
+        if let Some(d) = definition_of(&id).await {
+            out.extend(permission_list([(id, d)]));
+        }
+    }
+    out.truncate(100);
+    out.sort_by_key(|a| a.name.to_lowercase());
+    Ok(out)
+}
+
+/// The apps of `defs` (id, definition) that ask for device permissions, in
+/// order, each once: a later definition of one takes the earlier's place, as
+/// in Teams' map.
+fn permission_list(
+    defs: impl IntoIterator<Item = (String, serde_json::Value)>,
+) -> Vec<PermissionApp> {
+    let mut out: Vec<PermissionApp> = Vec::new();
+    for (id, def) in defs {
         let permissions = device_permissions(&def);
         if permissions.is_empty() {
             continue;
         }
-        out.push(PermissionApp {
+        let app = PermissionApp {
             id,
             name: str_at(&def, "name").to_string(),
             icon: super::tabs::https_only(str_at(&def, "largeImageUrl")),
             permissions,
-        });
+        };
+        match out.iter_mut().find(|a| a.id == app.id) {
+            Some(a) => *a = app,
+            None => out.push(app),
+        }
     }
-    out.sort_by_key(|a| a.name.to_lowercase());
-    out.truncate(100);
-    Ok(out)
+    out
 }
 
 /// Whether Teams turns an app's device permissions on by default (ECS
@@ -2634,6 +2769,29 @@ pub fn device_permissions_preapproved(app_id: &str) -> bool {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod device_permission_tests {
     use super::*;
+
+    #[test]
+    fn each_app_once_the_later_definition_in_the_earlier_place() {
+        let d = |name: &str, perms: &[&str]| {
+            (
+                name[..1].to_lowercase(),
+                serde_json::json!({ "name": name, "devicePermissions": perms }),
+            )
+        };
+        let got = permission_list([
+            d("Avatars", &["media"]),
+            d("Bulletins", &[]),
+            d("Copilot", &["notifications"]),
+            d("Avatars of the team", &["media", "notifications"]),
+            d("Copilot without any", &[]),
+        ]);
+        assert_eq!(
+            got.iter()
+                .map(|a| (a.name.as_str(), a.permissions.len()))
+                .collect::<Vec<_>>(),
+            [("Avatars of the team", 2), ("Copilot", 1)]
+        );
+    }
 
     #[test]
     fn listed_as_teams_lists_them() {

@@ -46,8 +46,8 @@ Item {
         name: "ConversationBoundRows"
         when: windowShown
 
-        // (Not "is not a function": Mri's functions warn so here, a
-        // singleton this folder import doesn't load as one.)
+        // (Not "is not a function": a compose box that goes away with a call
+        // still waiting warns so.)
         readonly property var bad: /ReferenceError|is not defined|Required property|Cannot assign|Unable to assign \[undefined\]|Cannot read property/
         function find(item, test) {
             if (!item) return null

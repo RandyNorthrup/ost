@@ -1,0 +1,16 @@
+# A group chat with no title whose name a chat-service hold left (TASK-0868
+# #5): the read of its members is throttled (429, Retry-After 6 s), so the
+# start's chat list shows it by a stand-in name; once the hold is over the
+# list is read once more, and names it. One more read, not one before the
+# hold's end, and within 30 s of the read that left the name.
+timeout 120
+log teams_cli::api::chat=info
+wait 60 chat names left for a later list read
+# (What the service answers once the hold is over: OST asks it nothing before.)
+phase over
+wait 30 chat list read again for the names a hold left
+expect 20 chatList.chats.filter(c => c.id === "19:flowuntitled@thread.v2").map(c => c.name) == ["Flow and Third"]
+# (Named: no read waits any more.)
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats == 2
+after 6 30 GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowuntitled%40thread.v2
+after 6 30 GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats

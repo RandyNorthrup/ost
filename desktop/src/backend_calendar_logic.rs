@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
+use teams_cli::api::{calendar, client::TeamsClient};
 
 use super::tr;
 
@@ -19,10 +20,60 @@ pub(crate) fn take_from(args: &mut Value) -> String {
         .unwrap_or_default()
 }
 
+/// A channel meeting's update, in its team's calendar; `args` as the page
+/// sends them: {icalUid, startUtc, endUtc, eventType, seriesMasterId,
+/// calendar}, the times those of the event it opened.
+pub(crate) async fn update_channel_meeting(
+    client: &TeamsClient,
+    args: &Value,
+    team_id: &str,
+    form: &calendar::MeetingForm,
+    me: &calendar::Me,
+) -> anyhow::Result<()> {
+    let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+    // (Teams' team events edit one event or the series.)
+    if form.scope == "following" {
+        return Err(calendar::for_the_person(
+            "A channel meeting's series is edited as a whole or one event at a time",
+        ));
+    }
+    let mut team_event = calendar::TeamEventRef {
+        team_id: team_id.to_string(),
+        ical_uid: s("icalUid"),
+        start_utc: s("startUtc"),
+        event_type: s("eventType"),
+        opened_start: s("startUtc"),
+        opened_end: s("endUtc"),
+    };
+    // Edit series: the series master (its iCalUId and start; in its
+    // team's calendar for a page read from there).
+    if form.scope == "series"
+        && let Some(master) = args["seriesMasterId"]
+            .as_str()
+            .filter(|m| !m.is_empty() && !m.contains(['/', '?', '#']))
+    {
+        let path = calendar::event_path_in(&s("calendar"), master)?;
+        let v: Value = client
+            .graph_get(&format!("{path}?$select=iCalUId,start"))
+            .await?
+            .json()
+            .await?;
+        team_event.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
+        team_event.start_utc = v
+            .pointer("/start/dateTime")
+            .and_then(|t| t.as_str())
+            .map(|t| format!("{}Z", t.split('.').next().unwrap_or(t)))
+            .unwrap_or_default();
+        team_event.event_type = "seriesMaster".into();
+    }
+    calendar::update_team_meeting(client, &team_event, form, me).await
+}
+
 /// A failed action's answer: the meeting it was for, as its success names
 /// it, so the page that asked tells its own failure from another
 /// meeting's (TASK-1091): a meeting's options by its join link, a personal
-/// meeting's by the form's draft and the meeting. Other actions: "".
+/// meeting's by the form's draft and the meeting, a new one's making by the
+/// form's draft. Other actions: "".
 pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
     match op {
         "eventOptions" | "setEventOptions" | "eventFacilitator" => {
@@ -36,6 +87,7 @@ pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
                 .unwrap_or(Value::Null);
             json!({ "draft": args["draft"], "meeting": meeting }).to_string()
         }
+        "makeMeeting" => json!({ "draft": args["draft"] }).to_string(),
         _ => String::new(),
     }
 }
@@ -219,9 +271,8 @@ pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
 ///   from any service (Outlook's actions, the answers and proposed times
 ///   sent through it, the middle tier, Graph): the caller
 ///   keeps today's words for that ("The connection timed out"), since "try
-///   again" could make it twice; but a new meeting's create from its form
-///   sends the same TransactionId on every try, as Teams' does (TASK-1213),
-///   so it says Teams' words ([`failed_write_shown`], [`retry_safe`]);
+///   again" could make it twice (a new meeting's create has a sentence of
+///   its own: [`failed_write_shown`]);
 /// - Teams' sentence for the service's error code where Teams has one
 ///   ([`teams_error_words`], Teams 26334's calendar error map: by the
 ///   answer's code, not its status; the middle tier's errorCode, Graph's
@@ -245,7 +296,7 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
             return None;
         }
         return Some(
-            service_code(&h.body)
+            teams_cli::api::calendar::error_code(&h.body)
                 .and_then(|c| teams_error_words(&c))
                 .unwrap_or(refused),
         );
@@ -265,31 +316,26 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
     }
 }
 
-/// The words a failed write shows (refusal_words), and whether its
-/// outcome is open: then today's words for it (open_outcome_words), or,
-/// when trying again can't make it twice (`retry_safe`), the refusal's
-/// (Teams' "We could not schedule this meeting. Please try again.").
-pub(crate) fn failed_write_shown(
-    e: &anyhow::Error,
-    refused: String,
-    retry_safe: bool,
-) -> (String, bool) {
-    match refusal_words(e, refused.clone()) {
+/// The words the failed write `op` shows (refusal_words), and whether its
+/// outcome is open: then today's words for it (open_outcome_words). A new
+/// meeting's says that it may exist and to look before trying again
+/// (api::calendar::MAY_EXIST): nothing keeps a second Save from making a
+/// second meeting (TASK-1213: the service took the same TransactionId
+/// twice, read live 2026-12-28). A failure before its create was sent made
+/// nothing: a refusal, whatever it was.
+pub(crate) fn failed_write_shown(op: &str, e: &anyhow::Error, refused: String) -> (String, bool) {
+    use teams_cli::api::calendar::{MAY_EXIST, create_maybe_made};
+    if op == "schedule" {
+        return if create_maybe_made(e) {
+            (MAY_EXIST.to_string(), true)
+        } else {
+            (refusal_words(e, refused.clone()).unwrap_or(refused), false)
+        };
+    }
+    match refusal_words(e, refused) {
         Some(w) => (w, false),
-        None if retry_safe => (refused, true),
         None => (open_outcome_words(e), true),
     }
-}
-
-/// Whether a write can be tried again without making it twice (TASK-1213):
-/// a new meeting's create whose form sends its TransactionId (the same on
-/// every Save of that form); the service answers a repeat
-/// ErrorDuplicateTransactionId, which the create takes as made.
-pub(crate) fn retry_safe(op: &str, args: &Value) -> bool {
-    op == "schedule"
-        && args["form"]["transactionId"]
-            .as_str()
-            .is_some_and(|t| !t.trim().is_empty())
 }
 
 /// An open outcome's words: today's (display_error's), never a status
@@ -313,15 +359,6 @@ fn open_outcome_words(e: &anyhow::Error) -> String {
     display_error(e, 200)
 }
 
-/// The error code in a service's answer: the middle tier's `errorCode`,
-/// Graph's and Outlook's `error.code`.
-fn service_code(body: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    [&v["errorCode"], &v["error"]["code"]]
-        .into_iter()
-        .find_map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_string))
-}
-
 /// The error code of a refused write: the service's answer's (an
 /// HttpError's body), or Outlook's ResponseCode of an answered no
 /// (TASK-1214).
@@ -329,7 +366,7 @@ pub(crate) fn refusal_code(e: &anyhow::Error) -> Option<String> {
     use teams_cli::api::client::HttpError;
     e.chain().find_map(|c| {
         c.downcast_ref::<HttpError>()
-            .and_then(|h| service_code(&h.body))
+            .and_then(|h| teams_cli::api::calendar::error_code(&h.body))
             .or_else(|| {
                 c.downcast_ref::<teams_cli::api::calendar::OutlookRefused>()
                     .map(|o| o.code.clone())
@@ -789,7 +826,8 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
 /// line (TASK-1159): `kept_repeat_text`'s arguments as JSON to Graph's
 /// `{pattern, range}` (and `last` for a numbered one), "" for none. This
 /// and all following events carry the meetings left (`kept_left`), so
-/// `last` is the new series' last one; no `last` where none is left.
+/// `last` is the new series' last one; no `last` where none is left, or
+/// where their number can't be told (a zone OST doesn't know, TASK-1121).
 pub fn kept_series_rule(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     let mut a: Value = serde_json::from_str(args_json).unwrap_or_default();
     if !a["read"].is_object() {
@@ -805,7 +843,8 @@ pub fn kept_series_rule(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
         &a["recurrence"],
         [mark(0), mark(1), mark(2)],
     );
-    if left == Some(0)
+    if a["original_start"].is_string()
+        && left.is_none_or(|n| n == 0)
         && let Some(r) = rule.as_object_mut()
     {
         r.remove("last");
@@ -1084,27 +1123,6 @@ mod tests {
         assert_eq!(refusal_words(&e, refused.clone()), Some(refused));
     }
 
-    // TASK-1213: only a new meeting's create whose form sends its
-    // TransactionId can be tried again safely.
-    #[test]
-    fn only_a_create_with_its_forms_transaction_id_is_retry_safe() {
-        let with = json!({"form": {"subject": "Plan", "transactionId": "1-2-3-4-5"}});
-        assert!(retry_safe("schedule", &with));
-        // (No form of its own: a new TransactionId on each call.)
-        assert!(!retry_safe(
-            "schedule",
-            &json!({"form": {"subject": "Plan"}})
-        ));
-        assert!(!retry_safe(
-            "schedule",
-            &json!({"form": {"transactionId": "  "}})
-        ));
-        // (An update, a cancel, an answer: none sends one.)
-        for op in ["update", "cancel", "respond", "forward"] {
-            assert!(!retry_safe(op, &with), "{op}");
-        }
-    }
-
     /// Every code of Teams 26334's calendar error map (services-io-calendar,
     /// module 894670) says Teams' en-us sentence for it; an unknown code
     /// leaves the action's own (TASK-1214).
@@ -1326,7 +1344,7 @@ mod tests {
             ("504", &refused_http(504, "")),
             ("502", &refused_http(502, "")),
         ] {
-            let (shown, open) = failed_write_shown(e, refused.clone(), false);
+            let (shown, open) = failed_write_shown("update", e, refused.clone());
             assert!(open, "{what}: not open");
             assert!(!shown.is_empty(), "{what}: no words");
             assert!(
@@ -1337,13 +1355,20 @@ mod tests {
                 !shown.to_lowercase().contains("try again"),
                 "{what}: {shown}"
             );
-            // TASK-1213: a new meeting's create from its form, which sends
-            // the same TransactionId on every Save, says Teams' words: a
-            // Save again can't make a second meeting.
-            let (shown, open) = failed_write_shown(e, refused.clone(), true);
-            assert!(open, "{what}: still logged as open");
-            assert_eq!(shown, refused, "{what}");
+            // (A new meeting's Save that failed like this before its create
+            // was sent: nothing was made, Teams' words.)
+            assert_eq!(
+                failed_write_shown("schedule", e, refused.clone()),
+                (refused.clone(), false),
+                "{what}"
+            );
         }
+        // TASK-1213: its create itself with no answer: it may exist.
+        let e = e.context(teams_cli::api::calendar::CreateMaybeMade);
+        assert_eq!(
+            failed_write_shown("schedule", &e, refused.clone()),
+            (teams_cli::api::calendar::MAY_EXIST.to_string(), true)
+        );
         // (Nobody there: nothing was sent.)
         let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let at = gone.local_addr().unwrap();
@@ -1383,6 +1408,10 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(v, json!({ "draft": 4, "meeting": null }));
+        assert_eq!(
+            failed_answer("makeMeeting", &json!({ "draft": 5 })),
+            r#"{"draft":5}"#
+        );
         assert_eq!(failed_answer("schedule", &json!({ "joinUrl": link })), "");
     }
 
@@ -1534,6 +1563,13 @@ mod tests {
         assert_eq!(rule(whole)["last"], json!("2028-01-06"));
         // None left: no last day to say.
         assert_eq!(rule(args("2027-11-26", 5, 3)).get("last"), None);
+        // In a zone OST doesn't know the number can't be told (TASK-1121):
+        // no last day, not the whole series' own.
+        let mut unknown = args("2027-02-04", 4, 0);
+        unknown["read"]["range"]["recurrenceTimeZone"] = json!("Atlantis Standard Time");
+        let unknown = rule(unknown);
+        assert_eq!(unknown["pattern"]["index"], json!("first"));
+        assert_eq!(unknown.get("last"), None);
     }
 
     // TASK-1039: the day split at is the series' own (its
@@ -1583,6 +1619,12 @@ mod tests {
             kept_repeat_text(&args(day, true, Some("W. Europe Standard Time")), &berlin),
             "8"
         );
+        // A zone OST doesn't know (TASK-1121): no number rather than the
+        // PC's (the save counts from the first meeting, which isn't here);
+        // all-day, still its date's.
+        let unknown = Some("Atlantis Standard Time");
+        assert_eq!(kept_repeat_text(&args(late, false, unknown), &berlin), "");
+        assert_eq!(kept_repeat_text(&args(day, true, unknown), &berlin), "8");
     }
 
     #[test]

@@ -103,7 +103,7 @@ Popup {
                     component DialogButton: Rectangle {
                         id: db
                         /// The window's theme, typed: read it as db.th.<token> (TASK-0666).
-                        readonly property Theme th: theme
+                        readonly property Theme th: root.th
                         property string label
                         property bool primary: false
                         signal clicked()

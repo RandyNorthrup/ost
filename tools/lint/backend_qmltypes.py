@@ -25,7 +25,6 @@ Usage: tools/lint/backend_qmltypes.py <out dir>   (writes <out>/com/ost/desktop)
 
 import os
 import re
-import shutil
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
@@ -398,9 +397,7 @@ def mock_qml(o):
 
 def write_mocks(out_dir, src=SRC):
     """Write <out_dir>/com/ost/desktop/: a QML-only com.ost.desktop module with
-    a mock_qml stand-in for each bridge object, and the app's own Mri singleton
-    (a component loaded from its folder doesn't find it as one: a people picker
-    that imports the module does), for qmltestrunner's -import
+    a mock_qml stand-in for each bridge object, for qmltestrunner's -import
     (tools/ci/qml-tests.sh). Returns out_dir."""
     folder = os.path.join(out_dir, *MODULE.split("."))
     os.makedirs(folder, exist_ok=True)
@@ -408,10 +405,9 @@ def write_mocks(out_dir, src=SRC):
     for o in objs:
         with open(os.path.join(folder, o["name"] + ".qml"), "w", encoding="utf-8") as f:
             f.write(mock_qml(o))
-    shutil.copy(os.path.join(ROOT, "desktop", "qml", "Mri.qml"), folder)
     with open(os.path.join(folder, "qmldir"), "w", encoding="utf-8") as f:
         f.write(
-            f"module {MODULE}\nsingleton Mri 1.0 Mri.qml\n"
+            f"module {MODULE}\n"
             + "".join(f"{'singleton ' if o.get('singleton') else ''}{o['name']} 1.0 {o['name']}.qml\n" for o in objs)
         )
     return out_dir

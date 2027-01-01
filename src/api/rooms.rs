@@ -24,7 +24,7 @@ use anyhow::{Context, Result, bail};
 use super::client::TeamsClient;
 
 /// Teams' address for a profile it couldn't resolve.
-const UNKNOWN_EMAIL: &str = "unknown_email_address@invalid.teams.ms";
+pub(crate) const UNKNOWN_EMAIL: &str = "unknown_email_address@invalid.teams.ms";
 
 /// A room Teams can put in a meeting.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
@@ -172,12 +172,13 @@ pub fn rooms_from_profiles(profiles: &[serde_json::Value]) -> Vec<Room> {
         .collect()
 }
 
-/// Resolve room addresses to Teams users, as Teams' people service does by
-/// mail.
-pub async fn resolve(client: &TeamsClient, emails: &[String]) -> Result<Vec<Room>> {
-    if emails.is_empty() {
-        return Ok(Vec::new());
-    }
+/// The Teams users with these mail addresses, as the people service records
+/// them (`{mri, email, displayName, userPrincipalName, objectId, …}`; an
+/// address it doesn't know comes back as [`UNKNOWN_EMAIL`]).
+pub(crate) async fn profiles_by_mail(
+    client: &TeamsClient,
+    emails: &[String],
+) -> Result<Vec<serde_json::Value>> {
     let (base, token) = super::tabs::middle_tier(client).await?;
     let v: serde_json::Value = client
         .http()
@@ -188,12 +189,22 @@ pub async fn resolve(client: &TeamsClient, emails: &[String]) -> Result<Vec<Room
         .json(emails)
         .send()
         .await?
-        .error_for_status()
-        .context("Room profiles")?
+        .error_for_status()?
         .json()
         .await?;
-    let mut rooms =
-        rooms_from_profiles(v["value"].as_array().map(Vec::as_slice).unwrap_or_default());
+    Ok(v["value"].as_array().cloned().unwrap_or_default())
+}
+
+/// Resolve room addresses to Teams users, as Teams' people service does by
+/// mail.
+pub async fn resolve(client: &TeamsClient, emails: &[String]) -> Result<Vec<Room>> {
+    if emails.is_empty() {
+        return Ok(Vec::new());
+    }
+    let profiles = profiles_by_mail(client, emails)
+        .await
+        .context("Room profiles")?;
+    let mut rooms = rooms_from_profiles(&profiles);
     // In the order the scheduling service gave them.
     rooms.sort_by_key(|r| {
         emails

@@ -341,6 +341,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     }
     let mut id = id.to_string();
     let mut cur = personal_event(client, &id).await?;
+    let opened = cur.clone();
     // All events in the series: the series' own event.
     if form.scope == "series"
         && let Some(master) = cur
@@ -353,6 +354,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         id = master;
     }
     let id = id.as_str();
+    let own_times = form.scope == "series" && mt_keeps_own_times(form, &cur, &opened)?;
     // A series edit opened from an occurrence carries that occurrence's
     // dates: the form's time of day and length go onto the series' own
     // first date (as the work path's update does).
@@ -365,7 +367,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     } else {
         form
     };
-    let config = crate::config::Config::load()?;
+    let config = crate::config::Config::of_window()?;
     let me = Me {
         name: config.display_name().unwrap_or_default(),
         mail: cur
@@ -375,7 +377,10 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
             .to_string(),
         mri: config.self_mri().unwrap_or_default(),
     };
-    let body = personal_update_body(form, &me, &cur)?;
+    let mut body = personal_update_body(form, &me, &cur)?;
+    if own_times {
+        copy_mt_times(&cur, &mut body["updatedCalendarEvent"]);
+    }
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
     let url = crate::auth::token_hosts::service_url(
         &format!("{base}/v2.0/me/calendars/events"),
@@ -649,8 +654,64 @@ fn on_series_date(form: &MeetingForm, master: &serde_json::Value) -> Option<Meet
     Some(f)
 }
 
+/// Whether an update of a middle-tier series `own` keeps the series' own
+/// times and zone, because the series' zone or the form's is one OST doesn't
+/// know (TASK-1121) and the form left the times of `opened`, the event it
+/// opened, alone. Times the form changed are refused then: they can't be put
+/// on the series' first date. False with both zones known: the form's times
+/// go, as ever.
+fn mt_keeps_own_times(
+    form: &MeetingForm,
+    own: &serde_json::Value,
+    opened: &serde_json::Value,
+) -> Result<bool> {
+    let unknown = |zone: &str| !zone.is_empty() && super::events_tz::zone_named(zone).is_none();
+    if !unknown(own["eventTimeZone"].as_str().unwrap_or_default()) && !unknown(&form.time_zone) {
+        return Ok(false);
+    }
+    let time = |k: &str| opened[k].as_str().unwrap_or_default();
+    let all_day = opened["isAllDayEvent"].as_bool().unwrap_or(false);
+    if times_untouched(form, time("startTime"), time("endTime"), all_day) {
+        return Ok(true);
+    }
+    Err(for_the_person(SERIES_ZONE_UNKNOWN))
+}
+
+/// Whether the form still has the times of the event it opened: the same
+/// moments, or for an all-day event the same days.
+fn times_untouched(form: &MeetingForm, start: &str, end: &str, all_day: bool) -> bool {
+    if form.all_day != all_day {
+        return false;
+    }
+    if all_day {
+        let day = |t: &str| t.get(..10).map(str::to_string);
+        return day(start).is_some()
+            && day(start) == day(&form.start)
+            && day(end) == day(&form.end);
+    }
+    let same = |a: &str, b: &str| event_instant(a).is_some_and(|a| event_instant(b) == Some(a));
+    same(start, &form.start) && same(end, &form.end)
+}
+
+/// The times and zone of a middle-tier event, copied from `from` as they are.
+fn copy_mt_times(from: &serde_json::Value, to: &mut serde_json::Value) {
+    for k in [
+        "startTime",
+        "endTime",
+        "eventTimeZone",
+        "utcOffset",
+        "isAllDayEvent",
+    ] {
+        if let Some(v) = from.get(k) {
+            to[k] = v.clone();
+        }
+    }
+}
+
 /// The zone the form's times are wall-clock times in: the middle tier's
-/// name for your zone it sends ("PacificSt"), else the system's.
+/// name for your zone it sends ("PacificSt"), else the system's. (A series'
+/// update with a name OST doesn't know never gets here with changed times:
+/// [`mt_keeps_own_times`].)
 fn form_zone(form: &MeetingForm) -> jiff::tz::TimeZone {
     super::events_tz::zone_named(&form.time_zone).unwrap_or_else(crate::clock::local_zone)
 }
@@ -1701,11 +1762,10 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
         None,
     )
     .await?;
-    let cfg = crate::config::Config::load().ok();
-    let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
-    let anchor = cfg
-        .as_ref()
-        .and_then(|c| c.object_id())
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     let resp = crate::auth::token_hosts::http_client()
@@ -3464,11 +3524,10 @@ impl OutlookBoot {
             None,
         )
         .await?;
-        let cfg = crate::config::Config::load().ok();
-        let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
-        let anchor = cfg
-            .as_ref()
-            .and_then(|c| c.object_id())
+        let stored = crate::config::Config::of_window()?;
+        let tenant = stored.tenant_id().unwrap_or_default();
+        let anchor = stored
+            .object_id()
             .map(|o| format!("OID:{o}@{tenant}"))
             .unwrap_or_default();
         Ok(Self {
@@ -4314,15 +4373,12 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
         None,
     )
     .await?;
-    let tenant = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.tenant_id())
-        .unwrap_or_default();
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
     static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let session = SESSION.get_or_init(|| uuid::Uuid::new_v4().to_string());
-    let anchor = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     // encodeURIComponent, as the page encodes it: a space is %20 (a "+"
@@ -4477,13 +4533,10 @@ pub async fn ows(
         None,
     )
     .await?;
-    let tenant = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.tenant_id())
-        .unwrap_or_default();
-    let anchor = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -4652,8 +4705,8 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
         },
         "week": week,
         "calendarId": calendar_id,
-        "objectId": crate::config::Config::load().ok().and_then(|c| c.object_id()).unwrap_or_default(),
-        "tenantId": crate::config::Config::load().ok().and_then(|c| c.tenant_id()).unwrap_or_default(),
+        "objectId": crate::config::Config::of_window().ok().and_then(|c| c.object_id()).unwrap_or_default(),
+        "tenantId": crate::config::Config::of_window().ok().and_then(|c| c.tenant_id()).unwrap_or_default(),
         // A Copilot licence (authz licenseDetails isCopilot): the calendar's
         // Copilot entry points.
         "copilot": client.license_details().and_then(|l| l.get("isCopilot").and_then(|b| b.as_bool())).unwrap_or(false),
@@ -5515,11 +5568,14 @@ pub struct MeetingForm {
     /// [`schedule`]). Not the form's: the backend puts them here.
     #[serde(skip)]
     pub meeting_options: serde_json::Map<String, serde_json::Value>,
-    /// A new meeting's TransactionId (TASK-1213), as Teams' form keeps its
-    /// clientOptimisticEventId: made once when the form opens and sent
-    /// unchanged by every Save of it, so a Save after a create that got no
-    /// answer can't make a second meeting. "" for a caller without a form
-    /// of its own: a new one per create ([`transaction_id`]).
+    /// A new meeting's TransactionId (TASK-1213), sent where Teams' create
+    /// sends its clientOptimisticEventId: made once when the form opens and
+    /// sent unchanged by every Save of it. It is no protection against a
+    /// second meeting: the middle tier neither keeps it nor refuses a
+    /// repeat (read live 2026-12-28), so a create with no clear answer says
+    /// the meeting may exist ([`create_maybe_made`]). "" for a caller
+    /// without a form of its own: a new one per create
+    /// ([`transaction_id`]).
     pub transaction_id: String,
     /// What the form's first Save sent (TASK-1213; CalendarView.qml keeps
     /// it): a meeting made by that try and found again is compared with
@@ -5538,10 +5594,12 @@ pub struct MeetingForm {
     pub found_id: String,
 }
 
-/// What a new meeting's form says when the service answered that its
-/// create was made already but OST can't read it back to check it (a
-/// personal account, a channel meeting, not found): it may exist. The form
-/// stays open, and its next Save is a new create (a new TransactionId).
+/// What a new meeting's form says when its create had no clear answer
+/// ([`create_maybe_made`]), and when the service answered that the create
+/// was made already but OST can't read it back to check it (a personal
+/// account, a channel meeting, not found: [`may_exist`], the next Save is a
+/// new create with a new TransactionId): the meeting may exist. The form
+/// stays open.
 pub const MAY_EXIST: &str =
     "This meeting may already have been scheduled. Check your calendar before you try again.";
 
@@ -5559,17 +5617,53 @@ pub const NOT_ALL_SAVED: &str =
 pub const SERIES_STAYS: &str = "This meeting was scheduled as a series. It can't be changed to a meeting that doesn't repeat, so your latest changes weren't saved.";
 
 /// Whether a new meeting's Save that failed with `e` made nothing, for sure
-/// (Codex on #1080): a definite no to its create (not an open outcome,
-/// [`outcome_open`]), not one of the sentences of a meeting an earlier try
-/// made ([`MAY_EXIST`], [`NOT_ALL_SAVED`], [`SERIES_STAYS`]). The form's
-/// next Save is then its first try again, unless an earlier one may have
-/// made it.
+/// (Codex on #1080): a definite no to its create, or a failure before it
+/// was sent (not [`create_maybe_made`]), not one of the sentences of a
+/// meeting an earlier try made ([`MAY_EXIST`], [`NOT_ALL_SAVED`],
+/// [`SERIES_STAYS`]). The form's next Save is then its first try again,
+/// unless an earlier one may have made it.
 pub fn create_refused(e: &anyhow::Error) -> bool {
     let made_before = e
         .chain()
         .find_map(|c| c.downcast_ref::<ForThePerson>())
         .is_some_and(|p| [MAY_EXIST, NOT_ALL_SAVED, SERIES_STAYS].contains(&p.0.as_str()));
-    !made_before && !outcome_open(e)
+    !made_before && !create_maybe_made(e)
+}
+
+/// On a new meeting's create that failed with no clear answer (TASK-1213):
+/// the meeting may have been made.
+#[derive(Debug)]
+pub struct CreateMaybeMade;
+
+impl std::fmt::Display for CreateMaybeMade {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the meeting may have been made")
+    }
+}
+
+/// Whether a new meeting's Save failed after its create may have made the
+/// meeting ([`CreateMaybeMade`]). What [`schedule`] asks before it (your
+/// zone, the Teams meeting, the team's address) makes no event, whatever it
+/// failed with.
+pub fn create_maybe_made(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<CreateMaybeMade>().is_some()
+}
+
+/// The create request's own failure, marked [`CreateMaybeMade`] when it may
+/// have made the event: an open outcome ([`outcome_open`]), or a server
+/// error without the service's own answer (a 5xx whose body names no error
+/// code). Not a 503, which refuses before the work
+/// ([`open_outcome_status`]).
+fn create_failed(e: anyhow::Error) -> anyhow::Error {
+    let unanswered = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
+        .is_some_and(|h| h.status >= 500 && h.status != 503 && error_code(&h.body).is_none());
+    if outcome_open(&e) || unanswered {
+        e.context(CreateMaybeMade)
+    } else {
+        e
+    }
 }
 
 /// On a [`NOT_ALL_SAVED`] whose update went through before the patch
@@ -5627,10 +5721,9 @@ pub fn update_maybe_taken(e: &anyhow::Error) -> bool {
 }
 
 /// Whether `e`, an update's failure, came after Outlook may have taken it:
-/// an open outcome ([`outcome_open`], the one rule for "definite" that a
-/// new meeting's create follows too: [`create_refused`]) of Outlook's own
-/// request. Outlook's own no (an Error class, a status other than 408, 502
-/// or 504) and a failure of the read before it are not.
+/// an open outcome ([`outcome_open`]) of Outlook's own request. Outlook's
+/// own no (an Error class, a status other than 408, 502 or 504) and a
+/// failure of the read before it are not.
 fn outlook_may_have_taken(e: &anyhow::Error) -> bool {
     let outlook = |u: &str| u.contains("/owa/service.svc");
     let at_outlook = e.chain().any(|c| {
@@ -5651,7 +5744,9 @@ pub fn may_exist(e: &anyhow::Error) -> bool {
 
 /// The service's answer to a create whose TransactionId was made already
 /// (Teams 26334's expected calendar error codes): the middle tier's
-/// `errorCode`, Graph's and Outlook's `error.code`.
+/// `errorCode`, Graph's and Outlook's `error.code`. The middle tier gave it
+/// to no repeat (read live 2026-12-28, TASK-1213); Graph keeps its
+/// `transactionId` and is documented to avoid the repeat.
 pub const DUPLICATE_TRANSACTION: &str = "ErrorDuplicateTransactionId";
 
 /// A new event's TransactionId: the form's ([`MeetingForm::transaction_id`]),
@@ -5671,12 +5766,17 @@ pub fn transaction_id(form: &MeetingForm) -> String {
 pub fn made_already(e: &anyhow::Error) -> bool {
     e.chain()
         .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
-        .and_then(|h| serde_json::from_str::<serde_json::Value>(&h.body).ok())
-        .is_some_and(|v| {
-            [&v["errorCode"], &v["error"]["code"]]
-                .into_iter()
-                .any(|c| c.as_str() == Some(DUPLICATE_TRANSACTION))
-        })
+        .and_then(|h| error_code(&h.body))
+        .is_some_and(|c| c == DUPLICATE_TRANSACTION)
+}
+
+/// The error code a service's answer names: the middle tier's `errorCode`,
+/// Graph's and Outlook's `error.code`.
+pub fn error_code(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    [&v["errorCode"], &v["error"]["code"]]
+        .into_iter()
+        .find_map(|c| c.as_str().filter(|c| !c.is_empty()).map(str::to_string))
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
@@ -5829,14 +5929,24 @@ fn in_event_zone<'a>(
     // is; else the system's zone changed since, and a repeat's weekdays are
     // the old zone's.)
     if start.offset() != system.to_offset(from) {
-        // (A mailbox zone OST doesn't know: the form as it is, as before.)
-        let Some(mailbox) = super::events_tz::zone_named(&form.time_zone) else {
-            return Ok(Cow::Borrowed(form));
-        };
-        if mailbox.to_offset(from) == start.offset()
-            && mailbox.to_offset(end.timestamp()) == end.offset()
-        {
-            return Ok(Cow::Borrowed(form));
+        match super::events_tz::zone_named(&form.time_zone) {
+            Some(mailbox)
+                if mailbox.to_offset(from) == start.offset()
+                    && mailbox.to_offset(end.timestamp()) == end.offset() =>
+            {
+                return Ok(Cow::Borrowed(form));
+            }
+            // (A mailbox zone OST doesn't know can't be checked: a repeat is
+            // refused, and a single meeting goes at its moments in the
+            // system's zone, below, rather than as wall-clock times in the
+            // unknown one; TASK-1121.)
+            None if form.recurrence.is_some() => {
+                return Err(for_the_person(format!(
+                    "Outlook has no time zone for {:?}. Nothing was sent.",
+                    form.time_zone
+                )));
+            }
+            _ => {}
         }
         if form.recurrence.is_some() {
             return Err(for_the_person(
@@ -5901,6 +6011,22 @@ fn mt_event_with(
     system: &jiff::tz::TimeZone,
     update: bool,
 ) -> Result<serde_json::Value> {
+    // A timed event with a zone OST doesn't know goes as one without a zone:
+    // the middle tier would read the form's local times as wall-clock times
+    // in that zone, at another hour (TASK-1121).
+    let known;
+    let form = if !form.all_day
+        && !form.time_zone.is_empty()
+        && super::events_tz::zone_named(&form.time_zone).is_none()
+    {
+        known = MeetingForm {
+            time_zone: String::new(),
+            ..form.clone()
+        };
+        &known
+    } else {
+        form
+    };
     let start = crate::clock::parse_rfc3339(&form.start)
         .with_context(|| format!("Not a time: {}", form.start))?;
     crate::clock::parse_rfc3339(&form.end).with_context(|| format!("Not a time: {}", form.end))?;
@@ -6039,8 +6165,7 @@ fn mt_event_with(
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"cid": c.channel_id, "uid": me.mri, "type": 0}).to_string()
         );
-        // (A channel meeting's create can be repeated safely too, TASK-1213:
-        // Teams' create sends its clientOptimisticEventId as TransactionId.)
+        // (As Teams' create sends its clientOptimisticEventId: TASK-1213.)
         ev["TransactionId"] = serde_json::json!(id);
     } else {
         // A virtual appointment is a meeting with its guests, never an
@@ -6119,9 +6244,13 @@ pub async fn schedule(
             Err(e) if made_already(&e) => {
                 return made_before(client, form, &calendar, &tid).await;
             }
-            made => made?,
+            made => made.map_err(create_failed)?,
         };
-        let v: serde_json::Value = made.json().await.context("Create event reply")?;
+        let v: serde_json::Value = made
+            .json()
+            .await
+            .context("Create event reply")
+            .map_err(create_failed)?;
         return Ok(v);
     }
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
@@ -6154,7 +6283,8 @@ pub async fn schedule(
     };
     // A create the service says was made already (a Save again after one
     // that got no answer: the same TransactionId, TASK-1213) is done, as
-    // Teams' create takes it: the meeting is read back.
+    // Teams' create takes it: the meeting is read back. (The middle tier
+    // said so to no repeat, read live 2026-12-28: it made a second event.)
     let tid_of =
         |ev: &serde_json::Value| ev["TransactionId"].as_str().unwrap_or_default().to_string();
     if let Some(c) = &form.channel {
@@ -6166,7 +6296,11 @@ pub async fn schedule(
         return match post(url, ev).await {
             // (In the team's calendar: the channel's read shows it.)
             Err(e) if made_already(&e) => Err(for_the_person(MAY_EXIST)),
-            made => Ok(made?.get("value").cloned().unwrap_or_default()),
+            made => Ok(made
+                .map_err(create_failed)?
+                .get("value")
+                .cloned()
+                .unwrap_or_default()),
         };
     }
     let ev = mt_event(form, me, None)?;
@@ -6205,7 +6339,11 @@ pub async fn schedule(
     );
     match post(url, body).await {
         Err(e) if made_already(&e) => made_before(client, form, "/me", &tid).await,
-        made => Ok(made?.get("value").cloned().unwrap_or_default()),
+        made => Ok(made
+            .map_err(create_failed)?
+            .get("value")
+            .cloned()
+            .unwrap_or_default()),
     }
 }
 
@@ -6487,13 +6625,14 @@ pub fn picks_for_new(
     })
 }
 
-/// A personal account's new meeting, made as Teams for personal use makes
-/// it when its New meeting form's Meeting options open (captured
-/// 2026-11-29): `POST {mt}/beta/me/calendarEvents/privateMeeting/
+/// A new meeting before its event, made as Teams for personal use makes it
+/// when its New meeting form's Meeting options open (captured 2026-11-29)
+/// and a work account's form as it opens; OST's work form makes it at More
+/// options (TASK-1094): `POST {mt}/beta/me/calendarEvents/privateMeeting/
 /// schedulingService/create` with `{isStreamEnabled: false, meetingType:
 /// "Scheduled"}`. Answers its `value` (links.join, groupContext,
 /// meetingUrl…), which Save then books ([`MeetingForm::scheduling_event`]).
-pub async fn personal_meeting_create(client: &TeamsClient) -> Result<serde_json::Value> {
+pub async fn meeting_create(client: &TeamsClient) -> Result<serde_json::Value> {
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
     let v: serde_json::Value = client
         .http()
@@ -6982,7 +7121,10 @@ async fn update_from_form(
             .filter(|m| !m.is_empty())
     {
         path_id = event_path_id(master)?.to_string();
-        cur = get(path_id.clone()).await?;
+        let master = get(path_id.clone()).await?;
+        // (What the form opened: which of its times changed, TASK-1121.)
+        let opened = std::mem::replace(&mut cur, master);
+        cur["openedFrom"] = opened;
     }
     // This and all following events, its rule kept as read: the series' own
     // rule is its master's (Graph gives an occurrence no recurrence).
@@ -6997,6 +7139,7 @@ async fn update_from_form(
         let m = get(event_path_id(master)?.to_string()).await?;
         if let Some(r) = m.get("recurrence").filter(|r| r.is_object()) {
             cur["recurrence"] = r.clone();
+            cur["seriesStart"] = m["start"]["dateTime"].clone();
         }
     }
     let tz = mailbox_time_zone().await;
@@ -7020,6 +7163,39 @@ fn update_event_request(
     tz: &str,
 ) -> Result<serde_json::Value> {
     update_event_request_if(ews, cur, form, tz, true)?.context("No update to send")
+}
+
+/// A Teams meeting's own place, which the form hides.
+const TEAMS_PLACE: &str = "Microsoft Teams Meeting";
+
+/// The places in an event's location, by name ("Room 1; Cafe"), without a
+/// Teams meeting's own.
+fn place_names(location: &str) -> Vec<&str> {
+    location
+        .split(';')
+        .map(str::trim)
+        .filter(|n| !n.is_empty() && *n != TEAMS_PLACE)
+        .collect()
+}
+
+/// An event's place in an update, as Teams' form sends it (26334, read live
+/// 2026-12-31, TASK-1422): `Locations`, all of them, a Teams meeting's own
+/// first where the event has it (`had`, its location now), [] for none.
+/// Without its own a Teams meeting loses it, at the attendees too. A plain
+/// `Location` is accepted and changes nothing.
+fn places_sent(had: &str, location: &str) -> serde_json::Value {
+    let place =
+        |n: &str| serde_json::json!({ "__type": "EnhancedLocation:#Exchange", "DisplayName": n });
+    let mut places = Vec::new();
+    if had.split(';').any(|n| n.trim() == TEAMS_PLACE) {
+        let mut own = place(TEAMS_PLACE);
+        own["Id"] = TEAMS_PLACE.into();
+        own["IdType"] = "Private".into();
+        own["LocationType"] = "Unknown".into();
+        places.push(own);
+    }
+    places.extend(place_names(location).into_iter().map(place));
+    serde_json::json!({ "Locations": places })
 }
 
 /// The `UpdateCalendarEvent` request; `always` false: None when nothing differs
@@ -7074,36 +7250,52 @@ fn update_event_request_if(
     // start date, as Outlook's series form shows them, read in the series'
     // own zone (its repeat's, else its start's, else your mailbox's), so
     // that a summer occurrence's time of day is the series' winter one too
-    // and a subject-only edit leaves the times be.
+    // and a subject-only edit leaves the times be. In a zone OST doesn't
+    // know nothing is worked out: the times stay out of the update, and
+    // changed ones are refused (TASK-1121).
     let series = cs("/type") == "seriesMaster";
-    // ("UTC" is also what an unread mailbox zone falls back to: then the
-    // system's zone.)
-    let series_zone = || {
-        let mailbox = if tz == "UTC" { "" } else { tz };
-        [
-            cs("/recurrence/range/recurrenceTimeZone"),
-            cs("/originalStartTimeZone"),
-            mailbox,
-        ]
-        .iter()
-        .find_map(|n| super::events_tz::zone_named(n))
-        .unwrap_or_else(crate::clock::local_zone)
-    };
+    // ("UTC" is also what an unread mailbox zone falls back to: no zone.)
+    let zone_names = [
+        cs("/recurrence/range/recurrenceTimeZone"),
+        cs("/originalStartTimeZone"),
+        if tz == "UTC" { "" } else { tz },
+    ];
+    let mut own_times = false;
     let (start, end, same_time) = match utc(cs("/start/dateTime")).zip(utc(cs("/end/dateTime"))) {
         Some((s0, e0)) if series => {
-            let zone = series_zone();
+            let zone = series_zone(&zone_names, None);
             let length = end.duration_since(&start);
-            match on_series_day(&start, &end, s0, &zone) {
-                Some((s, e)) => {
+            match zone.map(|z| on_series_day(&start, &end, s0, &z)) {
+                Some(Some((s, e))) => {
                     let same = s.timestamp() == s0 && e0.duration_since(s0) == length;
                     (s, e, same)
                 }
-                None => (start, end, same_time),
+                Some(None) => (start, end, same_time),
+                None => {
+                    // (Against the event the form opened: the series itself,
+                    // or one of it, which Graph gives in UTC.)
+                    let opened = cur.get("openedFrom").unwrap_or(cur);
+                    let at = |k: &str| match opened.pointer(k).and_then(|t| t.as_str()) {
+                        Some(t) => format!("{}Z", t.trim_end_matches('Z')),
+                        None => String::new(),
+                    };
+                    let opened_all_day = opened["isAllDay"].as_bool().unwrap_or(false);
+                    if !times_untouched(
+                        form,
+                        &at("/start/dateTime"),
+                        &at("/end/dateTime"),
+                        opened_all_day,
+                    ) {
+                        return Err(for_the_person(SERIES_ZONE_UNKNOWN));
+                    }
+                    own_times = true;
+                    (start, end, true)
+                }
             }
         }
         _ => (start, end, same_time),
     };
-    if !same_time || form.all_day != all_day {
+    if !own_times && (!same_time || form.all_day != all_day) {
         updates.push(set(
             "Start",
             serde_json::json!({ "Start": ews_time(&start) }),
@@ -7163,7 +7355,16 @@ fn update_event_request_if(
                         let s = cs("/start/dateTime");
                         (!s.is_empty()).then(|| format!("{}Z", s.split('.').next().unwrap_or(s)))
                     })
-                    .and_then(|o| split_day(&o, all_day, &series_zone()));
+                    .and_then(|o| {
+                        // (Without any name the system's zone, as the words
+                        // take the PC's. In a zone OST doesn't know, by the
+                        // series' first meeting; TASK-1121.)
+                        let zone = series_zone(&zone_names, Some(crate::clock::local_zone()));
+                        split_day(&o, all_day, zone.as_ref()).or_else(|| {
+                            let first = utc(cs("/seriesStart"))?;
+                            split_from_first(&o, first, first_day(cur.get("recurrence")?, first)?)
+                        })
+                    });
                 let left = split
                     .zip(cur.get("recurrence"))
                     .and_then(|(split, read)| numbered_left(read, split, start.date()))
@@ -7177,11 +7378,9 @@ fn update_event_request_if(
         updates.push(set("Recurrence", serde_json::json!({ "Recurrence": r })));
     }
     // (A Teams meeting's "Microsoft Teams Meeting" isn't in the form.)
-    let cur_location = Some(cs("/location/displayName"))
-        .filter(|l| *l != "Microsoft Teams Meeting")
-        .unwrap_or_default();
-    if form.location.trim() != cur_location {
-        updates.push(set("Location", serde_json::json!({ "Location": { "__type": "EnhancedLocation:#Exchange", "DisplayName": form.location.trim() } })));
+    let had_place = cs("/location/displayName");
+    if place_names(&form.location) != place_names(had_place) {
+        updates.push(set("Locations", places_sent(had_place, &form.location)));
     }
     if form.body_changed {
         updates.push(set("Body", serde_json::json!({ "Body": { "__type": "BodyContentType:#Exchange", "BodyType": "HTML", "Value": form.body_html } })));
@@ -7324,17 +7523,10 @@ fn update_event_request_if(
                 "Resources",
                 serde_json::json!({ "Resources": remaining }),
             ));
-            // The place as Teams' form sends it then (cal31, 2026-12-17): its
-            // places as Locations ([] for none), not the plain Location.
-            updates.retain(|u| u["Path"]["FieldURI"].as_str() != Some("Location"));
-            let places: Vec<serde_json::Value> = form
-                .location
-                .split(';')
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .map(|n| serde_json::json!({ "__type": "EnhancedLocation:#Exchange", "DisplayName": n }))
-                .collect();
-            updates.push(set("Locations", serde_json::json!({ "Locations": places })));
+            // (Its places go with it even when the form's are as they were:
+            // cal31, 2026-12-17.)
+            updates.retain(|u| u["Path"]["FieldURI"].as_str() != Some("Locations"));
+            updates.push(set("Locations", places_sent(had_place, &form.location)));
             let b = body.as_object_mut().context("request")?;
             for k in [
                 "AddedRequiredAttendees",
@@ -7603,6 +7795,11 @@ pub const KEPT_REPEAT_REFUSED: &str = "OST can't make this change and keep the s
 /// its Start date moved past the series' last meeting (TASK-1039): none of
 /// its meetings would be left, so nothing is sent.
 pub const KEPT_COUNT_GONE: &str = "The series' last meeting is before this Start date, so none of its meetings would be left. Choose an earlier date, or a different kind of repeat here. Nothing was sent.";
+
+/// A series in a time zone OST doesn't know (one Windows added since, a
+/// custom one), whose times the form changed: worked out in another zone they
+/// could be an hour off for part of the year, so nothing is sent (TASK-1121).
+pub const SERIES_ZONE_UNKNOWN: &str = "OST doesn't know this series' time zone, so it can't change its times. Change them in Outlook. Nothing was sent.";
 
 /// A series' repeat as Graph read it (`{pattern: {type, interval, daysOfWeek,
 /// index, month, dayOfMonth, firstDayOfWeek}, range: {type, numberOfOccurrences,
@@ -7957,7 +8154,9 @@ fn mt_range_as_graph(mut r: serde_json::Value) -> serde_json::Value {
 /// its day found as the save finds it, in the series' zone or else `tz`;
 /// TASK-1039): for a series with a number of meetings, the number left
 /// that a save sends (0: none would be left, and the save sends
-/// nothing); None for a series without a number.
+/// nothing); None for a series without a number, and for a timed one in a
+/// zone OST doesn't know: `read` has no first meeting to count from, as the
+/// save has (TASK-1121).
 pub fn kept_count_left(
     read: &serde_json::Value,
     form: &serde_json::Value,
@@ -7969,12 +8168,12 @@ pub fn kept_count_left(
     let kept = kept_ews(read, form, marks)?;
     // (The day the save splits at: split_day in the series' own zone, as
     // update_event_request finds it; `tz` without one.)
-    let zone = read
+    let name = read
         .pointer("/range/recurrenceTimeZone")
         .and_then(|z| z.as_str())
-        .and_then(super::events_tz::zone_named)
-        .unwrap_or_else(|| tz.clone());
-    let split = split_day(original_start, all_day, &zone)?;
+        .unwrap_or_default();
+    let zone = series_zone(&[name], Some(tz.clone()));
+    let split = split_day(original_start, all_day, zone.as_ref())?;
     if kept
         .pointer("/RecurrenceRange/__typename")
         .and_then(|t| t.as_str())
@@ -8369,18 +8568,58 @@ fn series_days(read: &serde_json::Value, count: usize) -> Option<Vec<jiff::civil
     Some(out)
 }
 
+/// The zone a series' days and times of day are told in: the first of
+/// `names` that says one, or `unnamed` when none does. None for a name OST
+/// doesn't know: nothing is worked out in another zone (TASK-1121).
+fn series_zone(names: &[&str], unnamed: Option<jiff::tz::TimeZone>) -> Option<jiff::tz::TimeZone> {
+    match names.iter().find(|n| !n.trim().is_empty()) {
+        Some(name) => super::events_tz::zone_named(name),
+        None => unnamed,
+    }
+}
+
 /// The day an occurrence splits its series for this and all following
 /// events (TASK-1039): its original start (`at`, UTC) in the series'
 /// `zone`; an all-day one's at 00:00 UTC is that date itself (in a zone
 /// west of UTC it would be the day before, and a daily or weekly series
 /// would get one meeting too many), as the form reads an all-day date.
-fn split_day(at: &str, all_day: bool, zone: &jiff::tz::TimeZone) -> Option<jiff::civil::Date> {
+/// Another one's day can't be told without a zone (TASK-1121).
+fn split_day(
+    at: &str,
+    all_day: bool,
+    zone: Option<&jiff::tz::TimeZone>,
+) -> Option<jiff::civil::Date> {
     let t = at.parse::<jiff::Timestamp>().ok()?;
     let utc = t.to_zoned_datetime(jiff::tz::TimeZone::UTC);
     if all_day && utc.time() == jiff::civil::Time::midnight() {
         return Some(utc.date());
     }
-    Some(t.to_zoned_datetime(zone.clone()).date())
+    Some(t.to_zoned_datetime(zone?.clone()).date())
+}
+
+/// The day of a series' first meeting (at `first`) in a zone OST doesn't
+/// know: the first one its repeat (`read`, Graph's) falls on. Its range can
+/// start before that ("The first occurrence of the meeting may be this date
+/// or later", Graph's startDate), and the series' own start is its first
+/// meeting's (MS-OXOCAL, PidLidAppointmentStartWhole). None when that day is
+/// more than one from the meeting's date in UTC, where no zone has it.
+fn first_day(read: &serde_json::Value, first: jiff::Timestamp) -> Option<jiff::civil::Date> {
+    let day = series_days(read, 1)?.first().copied()?;
+    let utc = first.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
+    (day.since(utc).ok()?.get_days().abs() <= 1).then_some(day)
+}
+
+/// [`split_day`] in a zone OST doesn't know (TASK-1121): the series' first
+/// meeting is at `first`, on `first_day` there, and each later one (`at`,
+/// UTC) whole days after it, give or take what the zone's clocks changed.
+fn split_from_first(
+    at: &str,
+    first: jiff::Timestamp,
+    first_day: jiff::civil::Date,
+) -> Option<jiff::civil::Date> {
+    let after = at.parse::<jiff::Timestamp>().ok()?.duration_since(first);
+    let days = (after.as_secs() + 43_200).div_euclid(86_400);
+    Some(crate::clock::add_days(first_day, days))
 }
 
 /// This and all following events of a series with a number of meetings
@@ -8746,6 +8985,8 @@ pub async fn update_team_meeting(
         ical_uid,
         start_utc,
         event_type,
+        opened_start,
+        opened_end,
     } = team_event;
     let uid = ical_uid.to_lowercase();
     anyhow::ensure!(
@@ -8799,6 +9040,16 @@ pub async fn update_team_meeting(
     anyhow::ensure!(ev.is_object(), "Not a channel meeting");
     // Edit series from an occurrence: the form's times on the series' own
     // first date, as Outlook's Edit series sends them.
+    // (The series' own event when its times are kept: not `own`, the
+    // people the event holds that the form doesn't, below.)
+    let series_own = if event_type == "seriesMaster" {
+        let mut opened = ev.clone();
+        opened["startTime"] = opened_start.as_str().into();
+        opened["endTime"] = opened_end.as_str().into();
+        mt_keeps_own_times(form, &ev, &opened)?.then(|| ev.clone())
+    } else {
+        None
+    };
     let on_master;
     let form = if event_type == "seriesMaster" {
         on_master = on_date_of(form, ev["startTime"].as_str().unwrap_or_default());
@@ -8829,6 +9080,9 @@ pub async fn update_team_meeting(
         }
     }
     team_event_changes(&mut ev, &changes, form, &mail)?;
+    if let Some(s) = &series_own {
+        copy_mt_times(s, &mut ev);
+    }
     let kind = team_event_kind(event_type);
     let online = if form.online { "true" } else { "false" };
     let url = crate::auth::token_hosts::service_url(
@@ -8861,13 +9115,16 @@ pub async fn update_team_meeting(
 }
 
 /// A channel meeting in its team's calendar, for its update: the team,
-/// the meeting's iCalUId, start (UTC ISO) and Graph `type`.
+/// the meeting's iCalUId, start (UTC ISO) and Graph `type`; and the times
+/// of the event the form opened, for Edit series one of the series' own.
 #[derive(Debug, Clone, Default)]
 pub struct TeamEventRef {
     pub team_id: String,
     pub ical_uid: String,
     pub start_utc: String,
     pub event_type: String,
+    pub opened_start: String,
+    pub opened_end: String,
 }
 
 /// The form's changes on a team event as the middle tier loaded it: the
@@ -10235,12 +10492,82 @@ mod tests {
             serde_json::json!([])
         );
         assert!(field("Location").is_none());
+        let places = |u: &&serde_json::Value| u["Path"]["FieldURI"] == "Locations";
+        assert_eq!(ups.iter().filter(places).count(), 1);
         // The people stay as they were.
         assert!(field("RequiredAttendees").is_none());
+        // A Teams meeting's own place stays when its room goes (TASK-1422),
+        // as Teams' form sends it.
+        let mut online = cur.clone();
+        online["location"]["displayName"] = "Microsoft Teams Meeting; OST Test Room".into();
+        let r = super::update_event_request("ID/1=", &online, &form, "UTC").unwrap();
+        let ups = r["Body"]["ItemChange"]["Updates"].as_array().unwrap();
+        let sent: Vec<_> = ups.iter().filter(places).collect();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(
+            sent[0]["Item"]["Locations"],
+            serde_json::json!([{ "__type": "EnhancedLocation:#Exchange", "DisplayName": "Microsoft Teams Meeting",
+                                 "Id": "Microsoft Teams Meeting", "IdType": "Private", "LocationType": "Unknown" }])
+        );
         // A page that sends no rooms (None) touches none.
         form.rooms = None;
         let r = super::update_event_request("ID/1=", &cur, &form, "UTC").unwrap();
         assert!(r["Body"].get("RemovedResources").is_none());
+    }
+
+    /// TASK-1422: a place typed, changed or cleared goes as Teams sends an
+    /// event's places; a place left as it was isn't sent.
+    #[test]
+    fn a_changed_place_goes_as_the_events_places() {
+        let sent = |had: &str, typed: &str| {
+            let cur = serde_json::json!({
+                "subject": "Plan", "isAllDay": false, "showAs": "busy",
+                "start": { "dateTime": "2026-12-18T10:00:00.0000000", "timeZone": "UTC" },
+                "end": { "dateTime": "2026-12-18T10:30:00.0000000", "timeZone": "UTC" },
+                "location": { "displayName": had }, "attendees": []
+            });
+            let form = super::MeetingForm {
+                subject: "Plan".into(),
+                start: "2026-12-18T10:00:00Z".into(),
+                end: "2026-12-18T10:30:00Z".into(),
+                show_as: "Busy".into(),
+                location: typed.into(),
+                ..Default::default()
+            };
+            let r = super::update_event_request_if("ID/1=", &cur, &form, "UTC", false).unwrap()?;
+            let ups = r["Body"]["ItemChange"]["Updates"].clone();
+            assert_eq!(ups.as_array().unwrap().len(), 1, "{ups}");
+            assert_eq!(ups[0]["Path"]["FieldURI"], "Locations", "{ups}");
+            let places = ups[0]["Item"]["Locations"].as_array().unwrap();
+            Some(
+                places
+                    .iter()
+                    .map(|p| p["DisplayName"].as_str().unwrap().to_string())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(sent("", " Room 1 "), Some(vec!["Room 1".to_string()]));
+        assert_eq!(sent("Room 1", "Room 2"), Some(vec!["Room 2".to_string()]));
+        assert_eq!(
+            sent("Room 1", "Room 1; Cafe"),
+            Some(vec!["Room 1".to_string(), "Cafe".to_string()])
+        );
+        assert_eq!(sent("Room 1", ""), Some(Vec::new()));
+        assert_eq!(sent("Room 1", "Room 1"), None);
+        // (A Teams meeting's own place isn't in the form, and stays.)
+        let own = "Microsoft Teams Meeting";
+        let with_own = |n: &[&str]| {
+            let all = std::iter::once(&own).chain(n);
+            Some(all.map(ToString::to_string).collect::<Vec<_>>())
+        };
+        assert_eq!(sent(own, ""), None);
+        assert_eq!(sent("Room 1; Microsoft Teams Meeting", "Room 1"), None);
+        assert_eq!(sent(own, "Cafe"), with_own(&["Cafe"]));
+        assert_eq!(
+            sent("Microsoft Teams Meeting; Cafe", "Room 1; Cafe"),
+            with_own(&["Room 1", "Cafe"])
+        );
+        assert_eq!(sent("Microsoft Teams Meeting; Cafe", ""), with_own(&[]));
     }
 
     #[test]
@@ -12358,10 +12685,11 @@ pub async fn office_colleagues(
 async fn collaborators(mailbox: &str, start: &str, zone: &str) -> Result<Vec<String>> {
     let at = |t: &str| serde_json::json!({ "dateTime": t, "timeZone": { "name": zone } });
     // (Places names your mailbox by its object id, as the page does.)
-    let cfg = crate::config::Config::load().ok();
-    let oid = cfg
-        .as_ref()
-        .and_then(|c| Some(format!("OID:{}@{}", c.object_id()?, c.tenant_id()?)))
+    let stored = crate::config::Config::of_window()?;
+    let oid = stored
+        .object_id()
+        .zip(stored.tenant_id())
+        .map(|(o, t)| format!("OID:{o}@{t}"))
         .unwrap_or_else(|| mailbox.to_string());
     let body = serde_json::json!({
         "operationName": "GetCollaborators",
@@ -12811,6 +13139,14 @@ mod net_tests;
 mod groups_net_tests;
 
 #[cfg(test)]
+#[path = "calendar_people_and_plan_net_tests.rs"]
+mod people_and_plan_net_tests;
+
+#[cfg(test)]
+#[path = "calendar_update_times_tests.rs"]
+mod update_times_tests;
+
+#[cfg(test)]
 #[path = "calendar_invitees_net_tests.rs"]
 mod invitees_net_tests;
 
@@ -12849,3 +13185,6 @@ mod range_start_tests;
 #[cfg(test)]
 #[path = "calendar_transaction_tests.rs"]
 mod transaction_tests;
+#[cfg(test)]
+#[path = "calendar_unknown_zone_tests.rs"]
+mod unknown_zone_tests;

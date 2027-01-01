@@ -20,8 +20,10 @@ pub(crate) enum RenameAfter {
         named: String,
     },
     /// Not saved, another chat open by now: its header isn't touched, and
-    /// the person is told which name didn't go.
-    Told { line: String },
+    /// the person is told which name didn't go. `why`: for the rename box
+    /// of the chat's own window, which may have sent it (`None` when a
+    /// later rename is on its way: that one's answer counts).
+    Told { line: String, why: Option<String> },
 }
 
 /// How a rename of `chat` to `typed` ends, given its request's `result`,
@@ -49,8 +51,9 @@ pub(crate) fn after_rename(
             why: told("Couldn't rename the chat", e, cause),
             named: rename_not_saved(typed, e, cause),
         },
-        _ => RenameAfter::Told {
+        back => RenameAfter::Told {
             line: rename_not_saved(typed, e, cause),
+            why: back.map(|_| told("Couldn't rename the chat", e, cause)),
         },
     }
 }
@@ -135,6 +138,11 @@ impl<T: Clone> Confirmed<T> {
         } else {
             None
         }
+    }
+
+    /// The value the service last confirmed.
+    pub(crate) fn confirmed(&self) -> &T {
+        &self.value
     }
 
     /// No change on its way.

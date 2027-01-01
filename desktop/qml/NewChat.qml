@@ -6,6 +6,7 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "mark_key.mjs" as MarkKey
 
 // Teams' new chat form (measured on Teams web, 2026-11-16; the spec is
 // docs/spec/chat-list-and-header.md §2.4):
@@ -96,16 +97,21 @@ Rectangle {
     /// under "Failed to send." with Retry and Delete at their left and the
     /// red warning at their right. {messages: [the message() sent, …],
     /// time}; a message written after it goes with them on the next try.
+    /// `held`: a message held since OST closed before it went (TASK-1083),
+    /// never refused: it says so in place of "Failed to send.".
     property var refused: null
     /// Show the refusal for `people` ([{id, name, mail}]) and `topic`;
-    /// `message`: one message() or a JSON list of them.
-    function showRefused(people, topic, message) {
+    /// `message`: one message() or a JSON list of them; `held` (see
+    /// `refused`).
+    function showRefused(people, topic, message, held) {
         picked = people; awaited = []; nameField.text = topic || ""; naming = !!topic
         field.text = ""; suggestOpen = false
         let m = []
         try { m = message ? JSON.parse(message) : [] } catch (e) { m = [] }
-        refused = { messages: Array.isArray(m) ? m : [m], time: new Date() }
+        refused = { messages: Array.isArray(m) ? m : [m], time: new Date(), held: !!held }
     }
+    /// A held message (its heldId) deleted here: Main lets it go.
+    signal heldDeleted(string id)
     /// Ask for the chat again with the refused messages and `more` (a
     /// message() just written, or "").
     function askAgain(more) {
@@ -127,14 +133,18 @@ Rectangle {
     /// Delete one refused message (the form is empty again with none left).
     function deleteRefused(i) {
         if (!refused) return
+        const gone = refused.messages[i]
         const list = refused.messages.filter((_, k) => k !== i)
-        refused = list.length ? { messages: list, time: refused.time } : null
+        refused = list.length ? { messages: list, time: refused.time, held: refused.held } : null
+        if (gone && gone.heldId) root.heldDeleted(String(gone.heldId))
     }
+    /// Which form this is: a new one with every reset.
+    property int form: 0
     /// An empty form (shown afresh, or filled by a new-chat link).
     function reset() {
-        refused = null
+        refused = null; form++
         picked = []; awaited = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
-        highlight = -1; suggestOpen = true; field.forceActiveFocus()
+        markedKey = ""; suggestOpen = true; field.forceActiveFocus()
         root.search("")
     }
 
@@ -142,18 +152,18 @@ Rectangle {
         if (p.chat) { root.openChat(p.id, p.name); return }
         // A distribution list or group: its people join the To: line
         // (Teams' chat with a group, allowChatWithGroup).
-        if (p.kind === "dl") { root.askPeople("group-people", "", "", p.id); field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return }
+        if (p.kind === "dl") { root.askPeople("group-people", "", "", p.id); field.text = ""; root.search(""); markedKey = ""; field.forceActiveFocus(); return }
         // A tag: its people join the To: line (Teams' teamTagResults; OST
         // Test 2 picking "OST test tag (OST Test Team)" got OST Test 1).
         if (p.kind === "tag") {
             const t = JSON.parse(root.backendRef.teamsJson || "[]").find(x => x.thread_id === p.team)
             if (t) root.askPeople("tag-members", t.id, t.thread_id, p.id)
-            field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return
+            field.text = ""; root.search(""); markedKey = ""; field.forceActiveFocus(); return
         }
         if (!picked.some(x => x.id === p.id)) picked = picked.concat([{ id: p.id, name: (p.plain_name || p.name), mail: p.guest || p.external ? (p.sub || "") : (p.upn || p.mail || ""), external: p.external === true }])
         field.text = ""
         root.search("")
-        highlight = -1
+        markedKey = ""
         field.forceActiveFocus()
     }
     // Teams bolds what was typed where a word starts with it, in the name
@@ -200,17 +210,25 @@ Rectangle {
     }
     function unpick(id) { picked = picked.filter(x => x.id !== id) }
     /// What the compose box holds, for the chat's own box to send
-    /// (Conversation.adoptAndSend): {text, html, media, importance, files,
-    /// cloud, clip}; "" when there is nothing to send.
+    /// (Conversation.adoptAndSend): {text, html, media, preview, importance,
+    /// files, cloud, clip}; "" when there is nothing to send.
     function message() {
         const d = compose.draftState()
         const text = compose.plainText()
         const m = {
-            text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(),
+            text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(), preview: compose.previewAtSend(),
             importance: compose.importance, files: root.externalPicked ? [] : root.pendingFiles, cloud: root.externalPicked ? [] : cloudAttach.pending, clip: root.externalPicked ? null : compose.videoClip
         }
         const empty = !text.trim() && m.media.length === 0 && m.files.length === 0 && m.cloud.length === 0 && !m.clip
         return empty ? "" : JSON.stringify(m)
+    }
+    /// Nothing in the form: no people (none on their way from a group or a
+    /// tag picked either), no topic, nothing typed or attached, no message
+    /// shown as not sent (a held message is shown only into such a form,
+    /// never over what's there: TASK-1083).
+    function isEmpty() {
+        return !root.refused && root.picked.length === 0 && !nameField.text.trim() && !field.text.trim()
+            && !root.message() && root.awaited.length === 0
     }
     function submit() {
         if (picked.length === 0 || root.clipKept()) return
@@ -231,14 +249,17 @@ Rectangle {
     }
     CloudAttach {
         id: cloudAttach
-        onUploadRequested: filePicker.open()
+        onUploadRequested: filePicker.start()
         onFailed: text => compose.showBanner(text, false, 3000)
     }
     FileDialog {
         id: filePicker
+        // The form it was opened for: a later new chat isn't given its files.
+        property string whose: ""
+        function start() { whose = compose.boxOf; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.addFiles(selectedFiles)
+        onAccepted: if (whose === compose.boxOf) root.addFiles(selectedFiles); else compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
     }
     // Teams' recorder; the clip is stored once the chat is made.
     // (Made the first time it is used: TASK-0484.)
@@ -267,8 +288,27 @@ Rectangle {
     readonly property var suggestions: (field.text.length > 0
         ? (typedItems !== null ? typedItems : root.people.map(p => ({ id: p.id, name: p.name, sub: p.mail || "" })))
         : zeroItems).filter(p => !root.picked.some(x => x.id === p.id))
-    /// The row Up / Down reached (-1: none; Return then takes the first).
-    property int highlight: -1
+    /// The suggestion Up / Down went to, by its kind and id ("": none;
+    /// Return then takes the first). The service's answer replaces the
+    /// interim list after the typing, and Return picks the one marked, not
+    /// whoever took its row (TASK-1272).
+    property string markedKey: ""
+    function keyOf(p) { return (p.kind || (p.chat ? "chat" : "person")) + ":" + p.id }
+    readonly property int highlight: markedKey ? MarkKey.at(suggestions, markedKey, keyOf) : -1
+    function move(step) {
+        if (!suggestions.length) return
+        const i = highlight < 0 ? 0 : Math.max(0, Math.min(suggestions.length - 1, highlight + step))
+        markedKey = keyOf(suggestions[i])
+    }
+    /// Gone from a new answer, Return only marks the first (announced); a
+    /// second Return picks it.
+    function enter() {
+        const e = MarkKey.enter(suggestions, markedKey, keyOf)
+        if (!e) return
+        if (e.take !== undefined) { pick(suggestions[e.take]); return }
+        markedKey = keyOf(suggestions[0])
+        field.Accessible.announce(suggestions[0].plain_name || suggestions[0].name)
+    }
     /// Esc closes the suggestions first; typing or a click shows them again.
     property bool suggestOpen: true
     readonly property bool suggesting: field.activeFocus && suggestOpen && suggestions.length > 0
@@ -367,13 +407,13 @@ Rectangle {
                     color: root.th.text
                     background: Item {}
                     focus: true
-                    onTextEdited: { root.suggestOpen = true; root.highlight = -1; debounce.restart() }
+                    onTextEdited: { root.suggestOpen = true; root.markedKey = ""; debounce.restart() }
                     onActiveFocusChanged: if (activeFocus) root.suggestOpen = true
                     Keys.onEscapePressed: { if (root.suggesting) root.suggestOpen = false; else root.cancelled() }
-                    Keys.onDownPressed: if (root.suggesting) root.highlight = Math.min(root.suggestions.length - 1, root.highlight + 1)
-                    Keys.onUpPressed: if (root.suggesting) root.highlight = Math.max(0, root.highlight - 1)
+                    Keys.onDownPressed: if (root.suggesting) root.move(1)
+                    Keys.onUpPressed: if (root.suggesting) root.move(-1)
                     Keys.onReturnPressed: {
-                        if (root.suggesting) root.pick(root.suggestions[Math.max(0, Math.min(root.highlight, root.suggestions.length - 1))])
+                        if (root.suggesting) root.enter()
                         else if (root.picked.length > 0) compose.focusEditor()
                     }
                     Keys.onPressed: e => {
@@ -510,7 +550,7 @@ Rectangle {
                 Item { width: 1; height: 4 }
                 Text {
                     anchors.right: parent.right; anchors.rightMargin: 14
-                    text: qsTr("Failed to send.", "messaging:kmkig6iv")
+                    text: root.refused && root.refused.held ? qsTr("This message wasn't sent before OST closed.") : qsTr("Failed to send.", "messaging:kmkig6iv")
                     font.family: root.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     color: root.th.redForeground1
@@ -651,6 +691,7 @@ Rectangle {
         scheduleAllowed: false
         placeholder: qsTr("Type a message")
         newConversation: true
+        boxOf: "new chat " + root.form
         // Teams' new-chat checks (its noRecipient, notEnoughGroupParticipants
         // and exceedsMaxChatRosterSize evaluators; the limit is Teams'
         // maxRosterSizeInGroupChat, 250).
@@ -776,13 +817,13 @@ Rectangle {
                         width: 12 + 16 + 2 + guestText.implicitWidth; height: 24; radius: 4
                         color: root.th.pick("#EBEBEB", "#3D3D3D", "transparent")
                         border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
-                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.th.onFill(guestTag, root.th.textSecondary) }
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.th.onFill([guestTag, person], root.th.textSecondary) }
                         Text {
                             id: guestText
                             x: 24; anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Guest")
                             font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
-                            color: root.th.onFill(guestTag, root.th.textSecondary)
+                            color: root.th.onFill([guestTag, person], root.th.textSecondary)
                         }
                     }
                     // Someone on Teams free found by their address: Teams'

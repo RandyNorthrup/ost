@@ -9,6 +9,8 @@
 use futures::StreamExt;
 use teams_cli::api::presence;
 
+use crate::message_bus::{Follow, Up};
+
 #[zbus::proxy(
     interface = "org.freedesktop.login1.Session",
     default_service = "org.freedesktop.login1",
@@ -43,45 +45,63 @@ fn set_locked(locked: bool) {
     crate::backend::machine_lock_changed(locked);
 }
 
-/// Follow the session's lock state until the app exits.
+/// Follow the session's lock state until the app exits, over a lost
+/// connection to the system's bus too: "Turn off my camera and mic when my
+/// screen locks" depends on it.
 pub async fn run() {
-    if let Err(e) = watch().await {
-        tracing::warn!("lock state unavailable: {e:#}");
+    let lock = ScreenLock(set_locked);
+    crate::message_bus::keep(crate::message_bus::system(), lock).await;
+}
+
+/// The session's lock on logind; what it is goes to the function.
+pub(crate) struct ScreenLock<F>(pub(crate) F);
+
+impl<F: Fn(bool) + Send + Sync> Follow for ScreenLock<F> {
+    fn what(&self) -> &'static str {
+        "the screen lock"
+    }
+
+    async fn follow(&mut self, bus: &zbus::Connection, up: &mut Up<'_>) -> zbus::Result<()> {
+        let manager = ManagerProxy::new(bus).await?;
+        // Signals come from the session's own object, not the `auto` alias
+        // (which resolves to the user's display session even for processes
+        // the compositor started outside it).
+        let id = SessionProxy::new(bus).await?.id().await?;
+        let path = manager.get_session(&id).await?;
+        let session = SessionProxy::builder(bus).path(path).build().await?;
+        // Subscribed before the state is read, so no lock falls in between.
+        let mut hint = session.receive_locked_hint_changed().await;
+        let mut locks = session.receive_lock().await?;
+        let mut unlocks = session.receive_unlock().await?;
+        let mut sleeps = manager.receive_prepare_for_sleep().await?;
+        (self.0)(locked_now(&session).await?);
+        up.following();
+        loop {
+            tokio::select! {
+                Some(c) = hint.next() => {
+                    if let Ok(v) = c.get().await {
+                        (self.0)(v);
+                    }
+                }
+                Some(_) = locks.next() => (self.0)(true),
+                Some(_) = unlocks.next() => (self.0)(false),
+                Some(s) = sleeps.next() => {
+                    // Suspending counts as locked; on resume, logind's hint decides.
+                    if let Ok(args) = s.args() {
+                        (self.0)(*args.start() || locked_now(&session).await?);
+                    }
+                }
+                else => return Ok(()),
+            }
+        }
     }
 }
 
-async fn watch() -> zbus::Result<()> {
-    let bus = zbus::Connection::system().await?;
-    let manager = ManagerProxy::new(&bus).await?;
-    // Signals come from the session's own object, not the `auto` alias
-    // (which resolves to the user's display session even for processes
-    // the compositor started outside it).
-    let id = SessionProxy::new(&bus).await?.id().await?;
-    let path = manager.get_session(&id).await?;
-    let session = SessionProxy::builder(&bus).path(path).build().await?;
-    set_locked(session.locked_hint().await.unwrap_or(false));
-    let mut hint = session.receive_locked_hint_changed().await;
-    let mut locks = session.receive_lock().await?;
-    let mut unlocks = session.receive_unlock().await?;
-    let mut sleeps = manager.receive_prepare_for_sleep().await?;
-    loop {
-        tokio::select! {
-            Some(c) = hint.next() => {
-                if let Ok(v) = c.get().await {
-                    set_locked(v);
-                }
-            }
-            Some(_) = locks.next() => set_locked(true),
-            Some(_) = unlocks.next() => set_locked(false),
-            Some(s) = sleeps.next() => {
-                // Suspending counts as locked; on resume, logind's hint decides.
-                if let Ok(args) = s.args() {
-                    let locked = if *args.start() { true } else { session.locked_hint().await.unwrap_or(false) };
-                    set_locked(locked);
-                }
-            }
-            else => break,
-        }
+/// The session's lock by logind's hint: a logind that has none to give
+/// counts as unlocked, a connection that ended says nothing about it.
+async fn locked_now(session: &SessionProxy<'_>) -> zbus::Result<bool> {
+    match session.locked_hint().await {
+        Err(zbus::Error::FDO(_) | zbus::Error::MethodError(..)) => Ok(false),
+        hint => hint,
     }
-    Ok(())
 }

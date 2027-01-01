@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import "key_press.mjs" as KeyPress
 
 // Room mode: what a Teams Rooms device shows between meetings, in place of
 // the app. Teams Rooms' front-of-room home (meeting-room-front-of-room-home
@@ -56,6 +57,38 @@ Rectangle {
                 && Date.parse(ev.start_utc) < end)
             .sort((a, b) => Date.parse(a.start_utc) - Date.parse(b.start_utc))
     }
+    // The calendar's cards: `today` (a new list every second, with the
+    // clock), taken when a meeting of it changed. All the cards are made
+    // anew then, and the keyboard is put back.
+    property var cards: []
+    onTodayChanged: takeCards()
+    Component.onCompleted: takeCards()
+    function takeCards() {
+        if (JSON.stringify(root.today) === JSON.stringify(root.cards)) return
+        const had = root.cards[meetings.currentIndex]
+        const keys = meetings.activeFocus
+        root.cards = root.today
+        // The keyboard stays on the same meeting's Join. When that meeting
+        // goes it goes to the cast icon, not on to another meeting's Join,
+        // which the next Enter would join.
+        const same = had ? meetings.joins.find(i => root.cards[i].join_url === had.join_url && root.cards[i].start_utc === had.start_utc) : undefined
+        const next = meetings.joins.find(i => i >= meetings.lastIndex)
+        meetings.go(same !== undefined ? same : next !== undefined ? next : meetings.joins.length ? meetings.joins[meetings.joins.length - 1] : -1)
+        if (keys && same === undefined) castIcon.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px), round what has the
+    // focus: only the keyboard gives it to a button here.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        /// What it is drawn on (Theme.focusRing): its item, or the page
+        /// round it.
+        property var over: out > 0 ? null : parent
+        visible: parent.activeFocus
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
     function time(iso) { return new Date(Date.parse(iso)).toLocaleTimeString(Qt.locale(), "h:mm AP") }
 
     Column {
@@ -90,8 +123,15 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter; name: "cast-20"; size: 20; color: root.th.text
                 HoverHandler { id: castHover }
                 TapHandler { onTapped: castTip.shown = !castTip.shown }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) castTip.shown = !castTip.shown }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) castTip.shown = !castTip.shown }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) castTip.shown = !castTip.shown }
+                Keys.onEscapePressed: e => { e.accepted = castTip.shown; castTip.shown = false }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Cast to this room with:") + " " + qsTr("Teams Cast")
+                Accessible.onPressAction: castTip.shown = !castTip.shown
+                Ring { out: 2 }
             }
             Text {
                 textFormat: Text.PlainText
@@ -159,11 +199,35 @@ Rectangle {
             font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold
             color: root.th.text
         }
+        // By keyboard one Tab stop, on a meeting's Join: Up / Down through
+        // the meetings that have one, Home / End, Enter or Space joins
+        // (TASK-0857; how a Teams room's console does it isn't measured).
         ListView {
+            id: meetings
+            objectName: "roomMeetings"
             anchors.fill: parent
             spacing: 12
             clip: true
-            model: root.today
+            model: root.cards
+            /// The cards with a Join, by index.
+            readonly property var joins: root.cards.map((c, i) => c.join_url ? i : -1).filter(i => i >= 0)
+            /// (currentIndex's place, for when the cards are made anew.)
+            property int lastIndex: 0
+            activeFocusOnTab: joins.length > 0 || activeFocus
+            keyNavigationEnabled: false
+            highlightFollowsCurrentItem: false
+            function go(i) { currentIndex = i; if (i >= 0) lastIndex = i; if (i >= 0 && activeFocus) positionViewAtIndex(i, ListView.Contain) }
+            onActiveFocusChanged: if (activeFocus && currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+            Keys.onPressed: e => {
+                if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                const at = joins.indexOf(currentIndex)
+                const to = e.key === Qt.Key_Down ? at + 1 : e.key === Qt.Key_Up ? at - 1 : e.key === Qt.Key_Home ? 0 : e.key === Qt.Key_End ? joins.length - 1 : -2
+                if (to !== -2) { e.accepted = true; if (to >= 0 && to < joins.length) go(joins[to]); return }
+                if (e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space || at < 0) return
+                e.accepted = true
+                const c = root.cards[currentIndex]
+                if (KeyPress.acts(e)) root.join(c.join_url, c.subject || "")
+            }
             delegate: Rectangle {
                 id: cardItem
                 required property var modelData
@@ -179,6 +243,7 @@ Rectangle {
                     x: 16; y: 16; width: parent.width - 32 - (joinBtn.visible ? joinBtn.width + 16 : 0)
                     spacing: 4
                     Text {
+                        id: cardTitle
                         objectName: "calendar-meeting-card-details-title"
                         width: parent.width
                         elide: Text.ElideRight
@@ -212,6 +277,7 @@ Rectangle {
                     anchors.right: parent.right; anchors.rightMargin: 16
                     anchors.verticalCenter: parent.verticalCenter
                     width: 96; height: 36; radius: 4
+                    focus: cardItem.ListView.isCurrentItem
                     color: joinHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text {
                         anchors.centerIn: parent
@@ -223,7 +289,10 @@ Rectangle {
                     TapHandler { onTapped: root.join(cardItem.modelData.join_url, cardItem.modelData.subject || "") }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Join")
+                    // (Which meeting: each card has a Join.)
+                    Accessible.description: cardTitle.text
                     Accessible.onPressAction: root.join(cardItem.modelData.join_url, cardItem.modelData.subject || "")
+                    Ring {}
                 }
             }
         }
@@ -234,6 +303,14 @@ Rectangle {
         id: card
         visible: root.ringing
         objectName: "meeting-room-ring-indicator"
+        /// What had the focus as it began to ring: it gets it back if the
+        /// invitation goes while the keyboard is on one of its buttons.
+        property Item before: null
+        onVisibleChanged: {
+            if (visible) { before = Window.activeFocusItem; return }
+            if (!declineButton.activeFocus && !acceptButton.activeFocus) return
+            (before && before.visible ? before : castIcon).forceActiveFocus(Qt.OtherFocusReason)
+        }
         anchors.centerIn: parent
         width: 360; height: col.height + 48
         radius: 8
@@ -279,12 +356,17 @@ Rectangle {
                     }
                     HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: rb.clicked() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) rb.clicked() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) rb.clicked() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) rb.clicked() }
                     Accessible.role: Accessible.Button
                     Accessible.name: rb.label
                     Accessible.onPressAction: rb.clicked()
+                    Ring {}
                 }
-                RingButton { label: qsTr("Decline"); onClicked: root.decline() }
-                RingButton { label: qsTr("Accept"); primary: true; onClicked: root.accept() }
+                RingButton { id: declineButton; label: qsTr("Decline"); onClicked: root.decline() }
+                RingButton { id: acceptButton; label: qsTr("Accept"); primary: true; onClicked: root.accept() }
             }
         }
     }

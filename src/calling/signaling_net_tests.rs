@@ -1220,12 +1220,13 @@ async fn rejoining_a_conversation_without_a_call() {
     let leave = format!("{CONV}/leave");
     // Joined at the conversation's own URL: that is the controller.
     server.json("POST", CONV, 200, json!({ "links": { "leave": leave } }));
-    let (controller, got_leave) =
+    let (controller, got_leave, answer) =
         join_conversation_without_call(&http(), CONV, &params(), "0", Some(("o", "t")))
             .await
             .unwrap();
     assert_eq!(controller, CONV);
     assert_eq!(got_leave.as_deref(), Some(leave.as_str()));
+    assert_eq!(answer["links"]["leave"], leave.as_str());
     let req = &server.requests_to(CONV)[0];
     assert_conversation_headers(req);
     // A fresh message id each time.
@@ -1247,7 +1248,7 @@ async fn rejoining_a_conversation_without_a_call() {
         200,
         json!({ "links": { "leave": "https://evil.example/leave" } }),
     );
-    let (_, got_leave) = join_conversation_without_call(&http(), CONV, &params(), "0", None)
+    let (_, got_leave, _) = join_conversation_without_call(&http(), CONV, &params(), "0", None)
         .await
         .unwrap();
     assert_eq!(got_leave, None);
@@ -1267,7 +1268,7 @@ async fn rejoining_a_conversation_without_a_call() {
     server.on("POST", CONV, |_| {
         Reply::json(200, json!({})).header("location", "https://cc.skype.com/conv/l")
     });
-    let (controller, _) = join_conversation_without_call(&http(), CONV, &params(), "0", None)
+    let (controller, _, _) = join_conversation_without_call(&http(), CONV, &params(), "0", None)
         .await
         .unwrap();
     assert_eq!(controller, "https://cc.skype.com/conv/l");

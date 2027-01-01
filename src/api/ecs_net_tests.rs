@@ -21,9 +21,18 @@ fn license() -> serde_json::Value {
            "meetingRoomLicenseCategories": ["Pro"], "isCopilot": true, "isFreemium": false})
 }
 
+/// What the flag was each time settings were put in place (on_install).
+static INSTALLS: std::sync::Mutex<Vec<Option<serde_json::Value>>> =
+    std::sync::Mutex::new(Vec::new());
+
 /// One test, as the settings are shared.
 #[tokio::test]
 async fn settings_load_from_the_cache_then_ecs_with_its_etag() {
+    let installs = || INSTALLS.lock().unwrap().clone();
+    on_install(|| {
+        let flag = setting("ostTestOnly", "flag");
+        INSTALLS.lock().unwrap().push(flag);
+    });
     let server = MockServer::start();
     let mut c = signed_in_config();
     c.set_license_details(license());
@@ -41,6 +50,8 @@ async fn settings_load_from_the_cache_then_ecs_with_its_etag() {
     );
     load(&client, &dir).await.unwrap();
     assert!(loaded());
+    // (Told once they can be read.)
+    assert_eq!(installs(), [Some(json!(7))]);
     assert!(wait_loaded(std::time::Duration::from_millis(1)).await);
     assert_eq!(setting("ostTestOnly", "flag"), Some(json!(7)));
     assert_eq!(segment("OstTestSegment").as_deref(), Some("seg-a"));
@@ -83,6 +94,8 @@ async fn settings_load_from_the_cache_then_ecs_with_its_etag() {
     server.json("GET", ENDPOINT, 503, json!({}));
     assert!(load(&client, &dir).await.is_err());
     assert_eq!(setting("ostTestOnly", "flag"), Some(json!(7)));
+    // (The kept reply was put in place each time, told without ECS' own.)
+    assert_eq!(installs().len(), 3);
 
     // A personal account asks as Teams free, kept in its own file.
     let mut p = signed_in_config();
@@ -110,6 +123,7 @@ async fn settings_load_from_the_cache_then_ecs_with_its_etag() {
     assert_eq!(last.query("teamsLicenseCategory"), None);
     assert_eq!(last.header("if-none-match"), None);
     assert_eq!(setting("ostTestOnly", "flag"), Some(json!(8)));
+    assert_eq!(installs().last(), Some(&Some(json!(8))));
     assert!(
         dir.join(cache_name(crate::config::profile().as_deref(), true))
             .exists()

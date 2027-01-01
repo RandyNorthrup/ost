@@ -10,7 +10,8 @@
 //!       its own certificate authority), writes <state-dir>/addr and
 //!       <state-dir>/ca.pem for OST_MOCK_SERVICES and OST_MOCK_SERVICES_CA,
 //!       and runs until <state-dir>/stop appears; then writes every request
-//!       it got to <state-dir>/requests.json.
+//!       it got to <state-dir>/requests.json, each with the time it came at
+//!       (`ms`, from the first).
 //!   ost-mock-services seed
 //!       Writes a signed-in test account to OST_PROFILE's configuration
 //!       (with OST_NO_KEYRING=1: the tokens in the file): synthetic ids and
@@ -21,7 +22,8 @@
 //! routes.json) for a JSON body kept in a file of its own, or `"batch"` for
 //! Graph's JSON batching (`$batch`): `[{"url": "<text in a request's url>",
 //! "status": 200, "json": …}]`, each request in the batch answered by the
-//! first entry whose text its `url` has (404 when none has).
+//! first entry whose text its `url` has (404 when none has). `"headers":
+//! {"retry-after": "6"}` adds headers to a route's answer.
 //!
 //! The route whose method and URL prefix match answers; of several for
 //! the same method and prefix, the latest listed whose conditions hold (so
@@ -91,7 +93,7 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
             None => None,
         };
         let header = Condition { header, phase };
-        let answer = answer(r, base)?;
+        let answer = with_headers(r, answer(r, base)?)?;
         let key = (method.to_string(), prefix.to_string());
         match groups.iter_mut().find(|(k, _)| *k == key) {
             Some((_, v)) => v.push((header, answer)),
@@ -120,11 +122,13 @@ fn serve(routes: &Path, dir: &Path) -> Result<()> {
     while !stop.exists() {
         std::thread::sleep(Duration::from_millis(200));
     }
-    let requests: Vec<Value> = server
-        .requests()
+    let requests = server.timed_requests();
+    let first = requests.first().map(|(at, _)| *at);
+    let requests: Vec<Value> = requests
         .iter()
-        .map(|r| {
+        .map(|(at, r)| {
             serde_json::json!({
+                "ms": first.map_or(0, |f| at.duration_since(f).as_millis() as u64),
                 "method": r.method,
                 "url": r.url,
                 "body": r.text(),
@@ -192,6 +196,28 @@ fn answer(r: &Value, base: &Path) -> Result<Answer> {
             }
         })
     })
+}
+
+/// `answer` with the `headers` route `r` names (a throttle's `retry-after`,
+/// say).
+fn with_headers(r: &Value, answer: Answer) -> Result<Answer> {
+    let Some(headers) = r["headers"].as_object() else {
+        return Ok(answer);
+    };
+    let headers = headers
+        .iter()
+        .map(|(k, v)| {
+            Ok((
+                k.clone(),
+                v.as_str().context("a header's value")?.to_string(),
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Box::new(move |req| {
+        headers
+            .iter()
+            .fold(answer(req), |reply, (k, v)| reply.header(k, v))
+    }))
 }
 
 /// Graph's answer to a JSON batch (`{"requests": [{"id", "url", …}]}`):

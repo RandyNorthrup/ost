@@ -26,6 +26,8 @@
 # GITHUB_ENV or GITHUB_PATH reaches the later steps), each step's timeout-minutes, and its shell:
 # bash -e when ci.yml names none, as GitHub does. GITHUB_ACTIONS stays unset: the tree's scripts
 # take it to mean a GitHub runner (apt mirrors). Steps that use an action aren't run.
+# RUNNER_TEMP goes at the end, also after a failed step; APPSTEPS_KEEP=1 keeps it to look into
+# (not a container's: that goes with it).
 #
 # Changed files: a job or step that runs only "if: needs.changes.outputs.<x> == 'true'" runs when
 # the changes job's pattern for <x> (its grep -E over the changed files) matches a file changed
@@ -56,7 +58,7 @@ if [ -n "${APPSTEPS_IN_CONTAINER:-}" ] && ! command -v python3 > /dev/null; then
     { echo "app-steps: couldn't install python3 in the container" >&2; exit 2; }
 fi
 exec python3 -I - "$@" <<'PY'
-import os, re, sys, shutil, signal, subprocess, tempfile, time
+import atexit, os, re, sys, shutil, signal, subprocess, tempfile, time
 
 DEFAULT_JOB = "build-test"
 SETUP_FIRST = "Install build dependencies"
@@ -464,6 +466,9 @@ def main(argv):
     if not os.path.isfile("Cargo.toml"):
         die("run it from the top of the tree (no Cargo.toml here)")
     temp = tempfile.mkdtemp(prefix="app-steps-")
+    keep = os.environ.get("APPSTEPS_KEEP") == "1"
+    if not keep:
+        atexit.register(shutil.rmtree, temp, ignore_errors=True)
     files = {k: os.path.join(temp, f) for k, f in (("GITHUB_STEP_SUMMARY", "step_summary.md"), ("GITHUB_OUTPUT", "output"), ("GITHUB_ENV", "env"), ("GITHUB_PATH", "path"))}
     for f in files.values():
         open(f, "w").close()
@@ -473,7 +478,7 @@ def main(argv):
         return KNOWN_EXPR.sub(lambda m: expr[m.group(1)], v)
 
     env = dict(os.environ)
-    for k in ("GITHUB_ACTIONS", "APPSTEPS_IN_CONTAINER", "APPSTEPS_SELF"):
+    for k in ("GITHUB_ACTIONS", "APPSTEPS_IN_CONTAINER", "APPSTEPS_SELF", "APPSTEPS_KEEP"):
         env.pop(k, None)
     for k, v in {**wf_env, **job["env"]}.items():
         v = fill(v)
@@ -540,7 +545,7 @@ def main(argv):
         for d in reversed([x for x in open(files["GITHUB_PATH"]).read().split("\n") if x.strip()]):
             env["PATH"] = d + os.pathsep + env["PATH"]
         open(files["GITHUB_PATH"], "w").close()
-    print(f"app-steps: {job_id}: {len(chosen) - len(skipped)} run, {len(failed)} failed{f', {len(skipped)} skipped (off for these changes)' if skipped else ''}; RUNNER_TEMP={temp}")
+    print(f"app-steps: {job_id}: {len(chosen) - len(skipped)} run, {len(failed)} failed{f', {len(skipped)} skipped (off for these changes)' if skipped else ''}; RUNNER_TEMP={temp} {'kept' if keep else 'removed (APPSTEPS_KEEP=1 keeps it)'}")
     for n, name, rc in failed:
         print(f"app-steps: FAILED [{n}] {name} (rc {rc})")
     return 1 if failed else 0

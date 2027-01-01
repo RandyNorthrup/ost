@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T16:09:00Z'
-updated_date: '2026-12-27T16:19:00Z'
+updated_date: '2026-12-27T23:57:00Z'
 labels:
   - a11y
 dependencies: []
@@ -63,4 +63,6 @@ State check 2026-12-26 (main babc5d5f7): In Progress is the true status. #1005 i
 In work 2026-12-27, the calendar's part (#3), not on main yet: Tab walks the calendar's toolbar, side pane and grid, with a test of its own (tst_calendar_tab_walk.qml, 10 cases, and tst_calendar_toolbar_names.qml, 4, both green on Qt 6.11 and 6.10). #3 stays open: Teams' own order in the calendar has no valid reading yet; the next slot for it is cal1227, 2026-12-28 12:30 UTC.
 Correction: the Teams order #1 names is not in TASK-1097, which has no Teams readings. It is in the readings of 2026-12-24 (S2 and teamsorder).
 Still to build: #1, #2 and #4, the whole window from start.
+
+Built so far (#1208): the calendar's part of the walk. Tab goes through the whole calendar page: the toolbar as one stop (Left and Right along the buttons that show, Home and End to the ends, Enter or Space presses; it starts on Today, where F6 lands), the side pane's Date selector, the months' arrows and Expand mini-month, Close in split view, the grid and its events; Shift+Tab the same way back. Tests: tst_calendar_tab_walk.qml (10 cases) and tst_calendar_toolbar_names.qml (4), green on Qt 6.10 and 6.11. #3 stays open until Teams' own order in the calendar has a valid reading: slot cal1227b, 2026-12-28 16:30 UTC. Still to build: #1, #2 and #4, the whole window from start.
 <!-- SECTION:NOTES:END -->

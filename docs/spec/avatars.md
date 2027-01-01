@@ -18,6 +18,13 @@ that person:
 OST asks the same service (`api::directory::photo`, `PhotoOwner::User`) at
 `HR196x196` so the picture stays sharp up to the 144 px call stage.
 
+The initials come from the `displayname` asked with, so a person is asked
+for only by their own name (TASK-1366). An avatar whose person and name
+change one after the other (the chat header's, as another chat opens) shows
+a kept picture at once and asks the service when both have changed. A kept
+picture's `<key>.checked` says that it was asked for so: only such a picture
+shows in an avatar that has no name yet.
+
 ## Meeting guests (no directory account)
 
 A guest (`8:teamsvisitor:…`) has no object id. Teams asks for the initials

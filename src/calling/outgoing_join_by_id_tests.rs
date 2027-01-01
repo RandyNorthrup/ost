@@ -9,8 +9,11 @@
 //! and the main meeting's conversation joined again without a call.
 
 use super::*;
+use crate::calling::open_calls::{count, count_here};
 use crate::test_support::{MockServer, Reply, signed_in_config};
 use serde_json::json;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const EPCONV: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/epconv";
 const CONV: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv/kept-1";
@@ -56,7 +59,15 @@ async fn a_meeting_id_resolves_to_its_meeting() {
             "groupChat": { "threadId": "19:meeting_Qnk=@thread.v2" }
         }),
     );
-    server.on("DELETE", &leave, |_| Reply::status(204));
+    // (Joined, it counts as a call to be ended until the probe is left:
+    // quitting waits for that, TASK-1153.)
+    let _here = count_here();
+    let (open, at_leave) = (count(), Arc::new(AtomicUsize::new(0)));
+    let (now, into) = (count(), at_leave.clone());
+    server.on("DELETE", &leave, move |_| {
+        into.store(*now.borrow(), Ordering::SeqCst);
+        Reply::status(204)
+    });
     let (link, subject) = resolve_meeting_id(" 123 456 ", "p w").await.unwrap();
     assert_eq!(subject, "Weekly sync");
     assert_eq!(link.thread_id, "19:meeting_Qnk=@thread.v2");
@@ -70,6 +81,8 @@ async fn a_meeting_id_resolves_to_its_meeting() {
     // Its callbacks go to this call's own tag under our endpoint.
     assert!(sent.to_string().contains(SURL), "{sent}");
     assert_eq!(server.requests_to(&leave).len(), 1, "the probe is left");
+    assert_eq!(at_leave.load(Ordering::SeqCst), 1);
+    assert_eq!(*open.borrow(), 0);
 }
 
 /// Joined with an ID before the push channel has connected (OST just
@@ -137,7 +150,14 @@ async fn the_main_meetings_conversation_is_kept_without_a_call() {
     let server = MockServer::start();
     connected(&server);
     let leave = format!("{CONV}/leave");
-    server.json("POST", CONV, 200, json!({ "links": { "leave": leave } }));
+    // (It counts as a call to be ended from its joining on, TASK-1153.)
+    let _here = count_here();
+    let (open, joining) = (count(), Arc::new(AtomicUsize::new(0)));
+    let (now, into, links) = (count(), joining.clone(), leave.clone());
+    server.on("POST", CONV, move |_| {
+        into.store(*now.borrow(), Ordering::SeqCst);
+        Reply::json(200, json!({ "links": { "leave": links } }))
+    });
     let link = MeetingLink {
         thread_id: "19:meeting_main@thread.v2".into(),
         message_id: "0".into(),
@@ -147,6 +167,8 @@ async fn the_main_meetings_conversation_is_kept_without_a_call() {
     };
     let join = "https://teams.microsoft.com/l/meetup-join/main";
     let kept = keep_conversation(join, &link, CONV).await.unwrap();
+    assert_eq!(joining.load(Ordering::SeqCst), 1, "while it is joined");
+    assert_eq!(*open.borrow(), 1, "and kept");
     assert_eq!(kept.join_url, join);
     assert_eq!(kept.link, link);
     assert_eq!(kept.controller, CONV);
@@ -168,4 +190,46 @@ async fn the_main_meetings_conversation_is_kept_without_a_call() {
             .contains(&format!("{SURL}x{}/", kept.call_tag())),
         "callbacks under the kept call's own tag: {body}"
     );
+}
+
+/// The kept conversation is told of a new push address too, once, and says
+/// so until it was (TASK-1041).
+#[tokio::test]
+async fn a_kept_conversation_takes_its_callbacks_at_a_new_address() {
+    let _clear = NoEndpoint;
+    let server = MockServer::start();
+    connected(&server);
+    let there = format!("{CONV}/notificationLinks");
+    let links =
+        json!({ "links": { "leave": format!("{CONV}/leave"), "notificationLinks": there } });
+    server.json("POST", CONV, 200, links);
+    let link = MeetingLink::by_code("987", "x");
+    let mut kept = keep_conversation("https://teams.microsoft.com/meet/987", &link, CONV)
+        .await
+        .unwrap();
+    assert!(!kept.links_behind_live_session());
+    let session = "https://pub-ent-usea-09-t.trouter.teams.microsoft.com/v4/f/new/";
+    crate::trouter::test_endpoint::set(Some((session.into(), "epid-9".into())));
+    assert!(kept.links_behind_live_session());
+    let update = kept.links_update_for(session, "epid-9").expect("an update");
+    assert!(!kept.links_behind_live_session());
+    assert!(kept.links_update_for(session, "epid-9").is_none());
+    update.send().await.unwrap();
+    let sent = server.requests_to(&there);
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(body["participants"]["from"], kept.me);
+    let to = format!("{session}x{}/", kept.call_tag());
+    let cb = |p: &str| signaling::trouter_callback(&to, "epid-9", p);
+    assert_eq!(
+        body["roster"]["rosterUpdate"],
+        cb("conversation/rosterUpdate/")
+    );
+    assert_eq!(
+        body["links"]["conversationEnd"],
+        cb("conversation/conversationEnd/")
+    );
+    // Left: nothing goes any more.
+    kept.leave().await.unwrap();
+    assert!(update.send().await.is_err());
 }

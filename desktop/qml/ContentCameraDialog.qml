@@ -57,6 +57,8 @@ Popup {
     /// The info view per type this session (Teams' consent map), from
     /// "Don't show again".
     property var showInfo: ({})
+    /// Per-type "Don't show again" checkbox state while the info view stays open.
+    property var dontShowAgain: ({})
     /// Teams' scanVideoEffect as last applied or polled.
     property var fx: ({})
     property bool previewRunning: false
@@ -91,12 +93,14 @@ Popup {
         const d = JSON.parse(Backends.call.videoDevices() || "{}")
         devices = d.devices || []
         device = d.current || (devices[0] ? devices[0].path : "")
-        const m = {}
+        const m = {}, ds = {}
         for (const k of ["whiteboard", "document"]) {
             const v = Backends.settings.setting("tmp.dont-show-again-" + k)
             m[k] = v === "" ? true : v === "true"
+            ds[k] = v === "false"
         }
         showInfo = m
+        dontShowAgain = ds
         fx = {}
         previewRunning = false
         hideToast()
@@ -592,7 +596,7 @@ Popup {
                     // 0 2.5 2.5).
                     Item {
                         id: dontShow
-                        property bool checked: false
+                        readonly property bool checked: !!root.dontShowAgain[root.type]
                         x: 2.5; y: parent.height - 36 - 2.5
                         width: 36 + dsText.implicitWidth + 4; height: 36
                         SettingsParts.Box { x: 10; y: 10; checked: dontShow.checked; hovered: dsHover.hovered }
@@ -606,10 +610,13 @@ Popup {
                         HoverHandler { id: dsHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
-                                dontShow.checked = !dontShow.checked
+                                const on = !dontShow.checked
+                                const ds = Object.assign({}, root.dontShowAgain)
+                                ds[root.type] = on
+                                root.dontShowAgain = ds
                                 // Teams writes it at once: whether to show.
-                                Backends.settings.setSetting("tmp.dont-show-again-" + root.type, dontShow.checked ? "false" : "true")
-                                console.warn("CCAM dont-show-again", root.type, dontShow.checked)
+                                Backends.settings.setSetting("tmp.dont-show-again-" + root.type, on ? "false" : "true")
+                                console.warn("CCAM dont-show-again", root.type, on)
                             }
                         }
                         Accessible.role: Accessible.CheckBox

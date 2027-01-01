@@ -459,8 +459,59 @@ pub fn split_forward(
     (Some(fwd), rest)
 }
 
-/// Split a Teams quote card off the start of a message's HTML.
+/// The `<blockquote ...>` and `</blockquote>` tags of `html`, in order, in
+/// one pass: (where the tag starts, whether it opens one, where it ends,
+/// after its `>`). The tags are the HTML tokenizer's that strip_html reads
+/// with ([`crate::html_safe::tag_spans`]): in any letter case, and never
+/// one written inside a comment or a tag's attribute value
+/// (`<p title="<blockquote>">`), or after a quote that never closes. The
+/// one reader of blockquotes for quote_end and the preview text
+/// (TASK-1141).
+pub(crate) fn blockquote_tags(html: &str) -> Vec<(usize, bool, usize)> {
+    crate::html_safe::tag_spans(html, "blockquote")
+}
+
+/// For each tag of [`blockquote_tags`] that opens a blockquote, the index
+/// of the tag that ends it: its own end tag, past the ones inside it, or,
+/// when those don't all close, the first end tag after it; none when no end
+/// tag follows. Linear in the number of tags.
+pub(crate) fn blockquote_ends(tags: &[(usize, bool, usize)]) -> Vec<Option<usize>> {
+    let mut ends = vec![None; tags.len()];
+    let mut open = Vec::new();
+    for (i, &(_, opens, _)) in tags.iter().enumerate() {
+        if opens {
+            open.push(i);
+        } else if let Some(o) = open.pop() {
+            ends[o] = Some(i);
+        }
+    }
+    let mut next_end = None;
+    for i in (0..tags.len()).rev() {
+        if !tags[i].1 {
+            next_end = Some(i);
+        } else if ends[i].is_none() {
+            ends[i] = next_end;
+        }
+    }
+    ends
+}
+
+/// Where the blockquote whose content starts `html` ends: its
+/// `</blockquote>` (any letter case), from where the tag starts to past
+/// its `>`, as [`blockquote_ends`] finds it.
+pub(crate) fn quote_end(html: &str) -> Option<(usize, usize)> {
+    let mut tags = vec![(0, true, 0)];
+    tags.extend(blockquote_tags(html));
+    let end = blockquote_ends(&tags)[0]?;
+    Some((tags[end].0, tags[end].2))
+}
+
+/// Split a Teams quote card off the start of a message's HTML: the sent
+/// form's blockquote, or a draft's card ([`draft_quote`](super::draft_quote)).
 pub fn split_quote(content: &str) -> (Option<Quote>, String) {
+    if let Some((quote, rest)) = super::draft_quote::split(content) {
+        return (Some(quote), rest);
+    }
     let Some(start) = content.find("<blockquote") else {
         return (None, content.to_string());
     };
@@ -471,9 +522,8 @@ pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     if !open.contains("schema.skype.com/Reply") {
         return (None, content.to_string());
     }
-    let Some(close) = content[open_end..]
-        .find("</blockquote>")
-        .map(|i| open_end + i)
+    let Some((close, close_end)) =
+        quote_end(&content[open_end..]).map(|(i, j)| (open_end + i, open_end + j))
     else {
         return (None, content.to_string());
     };
@@ -515,7 +565,7 @@ pub fn split_quote(content: &str) -> (Option<Quote>, String) {
     let rest = format!(
         "{}{}",
         &content[..start],
-        content[close + "</blockquote>".len()..].trim_start_matches('\n')
+        content[close_end..].trim_start_matches('\n')
     );
     (
         Some(Quote {
@@ -2367,6 +2417,35 @@ pub async fn read_message(
     chat_id: &str,
     message_id: &str,
 ) -> Result<MessageView> {
+    shown_message(client, chat_id, message_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("not a message Teams shows"))
+}
+
+/// [`read_message`], but `None` when the service's answer is that you have
+/// no such message: its sender deleted it (it's there, and Teams doesn't show
+/// it), it's gone (404), or you're no longer in the chat (403; a refused token
+/// is a 401). An error is a message that couldn't be read (TASK-1262).
+pub async fn read_message_if_shown(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+) -> Result<Option<MessageView>> {
+    let read = shown_message(client, chat_id, message_id).await;
+    let gone = read.as_ref().is_err_and(|e| {
+        e.chain()
+            .filter_map(|c| c.downcast_ref::<super::client::HttpError>())
+            .any(|h| matches!(h.status, 403 | 404))
+    });
+    if gone { Ok(None) } else { read }
+}
+
+/// The message as the service has it, `None` when Teams doesn't show it.
+async fn shown_message(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+) -> Result<Option<MessageView>> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
@@ -2376,7 +2455,7 @@ pub async fn read_message(
     let m: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
     let name = client.display_name().unwrap_or_default();
-    view_of(&m, &me, &name).ok_or_else(|| anyhow::anyhow!("not a message Teams shows"))
+    Ok(view_of(&m, &me, &name))
 }
 
 /// Teams' page size for a conversation's messages (its chat service cap).
@@ -2403,7 +2482,7 @@ pub fn messages_url(
     sync_state: Option<&str>,
 ) -> String {
     let enc = |v: &str| url::form_urlencoded::byte_serialize(v.as_bytes()).collect::<String>();
-    let channel = chat_id.ends_with("@thread.tacv2") || chat_id.ends_with("@thread.skype");
+    let channel = super::chat::is_channel_thread(chat_id);
     let mut url = format!(
         "{base}/v1/users/ME/conversations/{}/messages?view=msnp24Equivalent{}&pageSize={page_size}",
         enc(chat_id),
@@ -2624,7 +2703,18 @@ pub fn apply_delta(
     for (id, view) in changed {
         match kept.iter().position(|m| m.id == id) {
             Some(i) => match view {
-                Some(v) => kept[i] = v,
+                Some(mut v) => {
+                    // An ended call's recap is folded into its row from
+                    // the same answer only (attach_recaps): the row again
+                    // without its recordings (a reaction on it, a changed
+                    // property) keeps the recap it had. (A recording or
+                    // transcript in the delta reads in full; a deleted
+                    // one comes as its own message, and reads in full.)
+                    if v.recap.is_none() {
+                        v.recap = kept[i].recap.take();
+                    }
+                    kept[i] = v;
+                }
                 None => {
                     kept.remove(i);
                 }
@@ -2639,6 +2729,9 @@ pub fn apply_delta(
         }
     }
     sort_by_arrival(kept);
+    // A retried send's two copies can be one kept and one in the delta
+    // (as on two pages: merge_pages).
+    drop_resends(kept);
 }
 
 /// How long Teams offers Undo after a delete (its `KE`: a day from the
@@ -2661,9 +2754,7 @@ pub fn undoable(m: &MessageView, deleted_for: Option<std::time::Duration>) -> bo
 /// tombstones: a channel (its thread) and a post's reply chain
 /// (`<channel>;messageid=<post>`), not a chat.
 pub fn keeps_tombstones(chat_id: &str) -> bool {
-    chat_id.contains(";messageid=")
-        || chat_id.ends_with("@thread.tacv2")
-        || chat_id.ends_with("@thread.skype")
+    chat_id.contains(";messageid=") || super::chat::is_channel_thread(chat_id)
 }
 
 /// Someone else's deleted message as its tombstone: the view its sender
@@ -3788,13 +3879,7 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         .and_then(|p| p.get("edittime"))
         .is_some_and(|e| !e.is_null() && e != "");
     // When (ms): Teams' "Edited" tooltip, "Edited {{editTime}}" (436560).
-    let edit_time = props
-        .and_then(|p| p.get("edittime"))
-        .and_then(|e| {
-            e.as_i64()
-                .or_else(|| e.as_str().and_then(|s| s.trim().parse().ok()))
-        })
-        .unwrap_or(0);
+    let edit_time = edit_time_of(props);
     // Card messages: the SWIFT payload's cards, with its text as the body.
     let (cards, carousel, content) = if kind == "RichText/Media_Card" {
         match swift_payload(&s("/content")) {
@@ -3904,7 +3989,8 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         (sized_lines(&m), p)
     };
     // Pictures stay where they were written (Teams keeps the order).
-    let (head, flow) = split_flow(&unknown_pic_marks_dropped(&marked), &pic_tags, |tag| {
+    let shown = unknown_pic_marks_dropped(&marked);
+    let (head, flow) = split_flow(&shown, &pic_tags, |tag| {
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
         }
@@ -3926,21 +4012,49 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
             })
             .map(FlowRef::Pic)
     });
+    // Text with only pictures after it (the flow has nothing else): Teams
+    // shows nothing for the empty line it sends before a GIF, sticker or
+    // AMS picture (not a pasted one, which has none).
+    let gap_before_pictures = flow.is_empty()
+        && first_marked_pic(&shown[head.len()..], &pic_tags)
+            .is_some_and(|tag| !tag.contains("data-inline-image"));
+    let gap_dropped = |t: String| match blank_line_before(&t) {
+        Some(p) if gap_before_pictures => t[..p].trim_end().to_string(),
+        _ => t,
+    };
     let head = if flow.is_empty() && !images.is_empty() {
         // Text with its pictures after it: Teams draws no line for the
         // break that ends its last paragraph.
-        let t = trailing_breaks_dropped(&without_empty_paragraphs(&head));
-        t.trim_end()
-            .strip_suffix("<p>")
-            .map(|s| s.trim_end().to_string())
-            .unwrap_or(t)
+        let t = trailing_breaks_dropped(&empty_lines_kept(&head));
+        gap_dropped(
+            t.trim_end()
+                .strip_suffix("<p>")
+                .map(|s| s.trim_end().to_string())
+                .unwrap_or(t),
+        )
     } else if flow.is_empty() {
-        without_empty_paragraphs(&head)
+        gap_dropped(empty_lines_kept(&head))
     } else {
         flow_text(&head)
     };
+    // (Shown: empty lines as Qt draws them like Teams.)
+    let head = empty_lines_shown(&head);
+    let flow: Vec<FlowPart> = flow
+        .into_iter()
+        .map(|mut p| {
+            p.html = empty_lines_shown(&p.html);
+            p.quote = p.quote.map(|q| empty_lines_shown(&q));
+            p
+        })
+        .collect();
     let (edit_html, edit_media) = if mine && !deleted {
-        edit_form(&marked, &pic_tags, &mention_list(&mentions))
+        let (html, mut media) = edit_form(&marked, &pic_tags, &mention_list(&mentions));
+        // (A kept picture goes back only into the message it came from.)
+        let id = s("/id");
+        for k in media.iter_mut().filter(|k| k.kind == "kept") {
+            k.id.clone_from(&id);
+        }
+        (html, media)
     } else {
         (String::new(), Vec::new())
     };
@@ -4244,10 +4358,11 @@ fn reactions_counted(
 /// Reduce Teams message HTML to the subset Qt's rich text renders safely:
 /// paragraphs, line breaks, emphasis, lists, code, quotes and links. Emoji
 /// images become their alt text, other tags and all attributes except a
-/// link's href are dropped. A web address that isn't in a link stays text,
-/// as Teams draws it: its message renderer only links `<a>` elements (its
-/// TextDeserializer, 721466, passes text through), and links come from the
-/// compose box's AutoLink when the message is written.
+/// link's href and a numbered list's start are dropped. A web address that
+/// isn't in a link stays text, as Teams draws it: its message renderer only
+/// links `<a>` elements (its TextDeserializer, 721466, passes text through),
+/// and links come from the compose box's AutoLink when the message is
+/// written.
 pub fn sanitize_html(html: &str) -> String {
     sanitize_html_marking(html, &[])
 }
@@ -4352,48 +4467,29 @@ pub fn sanitize_note_html(html: &str) -> String {
     sanitize_core(html, &[], false, true).0
 }
 
+/// The most a list's first number may be. Qt draws the number left of the
+/// item's text: four digits reach 6 px past the text's edge, inside the
+/// bubble's padding (12 or 16); six reach 22, out of the bubble.
+const LIST_START_MAX: u32 = 9_999;
+
+/// The number a numbered list starts at, from its opening tag, when that
+/// isn't 1 (TASK-1171). Only the number is read: it is written anew, and
+/// nothing else of the tag is kept. Teams 26334's editor writes 0 too, and
+/// makes no other list attribute (its CKEditor's `list.properties`:
+/// startIndex on, `reversed` and styles off).
+pub(crate) fn list_start(tag: &str) -> Option<u32> {
+    let n: u32 = attr(tag, "start")?.trim().parse().ok()?;
+    (n != 1 && n <= LIST_START_MAX).then_some(n)
+}
+
 /// Where the sanitised HTML had a picture (an AMS image, GIF or sticker):
 /// `<img src="ost-pic:N">`, N counting from 0 in document order.
 const PIC_SRC: &str = "ost-pic:";
 
-/// The edit box's stand-in for a picture of your message it can't take
-/// (no AMS id, or not a Teams picture): an edit is refused while it is
-/// there, never saved without the picture unsaid.
-pub const KEPT_PIC_SRC: &str = "ost-kept:";
-
-/// sanitize_core's mark (edit form only) where a picture is shown as its
-/// alt text.
+/// Where the sanitised HTML had a picture it shows only as its alt text
+/// (`<!--ost-unknown-pic:N-->` before that text, N numbered with the
+/// pictures): for edit_form, which keeps the picture.
 const UNKNOWN_PIC: &str = "ost-unknown-pic:";
-
-/// `marked` without its [`UNKNOWN_PIC`] marks: what the message shows.
-fn unknown_pic_marks_dropped(marked: &str) -> String {
-    marked.replace(&format!("<!--{UNKNOWN_PIC}-->"), "")
-}
-
-/// `marked` with a stand-in ([`KEPT_PIC_SRC`]) before each picture shown
-/// only as its alt text.
-fn unknown_pics_kept(marked: &str) -> String {
-    let mark = format!("<!--{UNKNOWN_PIC}-->");
-    let mut out = String::with_capacity(marked.len());
-    for (n, part) in marked.split(&mark).enumerate() {
-        if n > 0 {
-            out.push_str(&kept_stand_in(1000 + n, 0, 0));
-        }
-        out.push_str(part);
-    }
-    out
-}
-
-/// A [`KEPT_PIC_SRC`] stand-in `n`, `w` x `h` fitted into 240 x 180, or
-/// 120 x 90 without a size (never a dot nobody sees).
-fn kept_stand_in(n: usize, w: u32, h: u32) -> String {
-    let (w, h) = if w == 0 || h == 0 {
-        (120, 90)
-    } else {
-        fit(w, h, 240, 180)
-    };
-    format!("<img src=\"{KEPT_PIC_SRC}{n}\" width=\"{w}\" height=\"{h}\">")
-}
 
 fn pic_marker(n: usize) -> String {
     format!("<img src=\"{PIC_SRC}{n}\">")
@@ -4455,9 +4551,11 @@ fn sanitize_core(
     // was just seen: the <pre> right after it gets Teams' code block header
     // (CodeBlockEditorDeserializer, TASK-0711); a bare <pre> doesn't.
     let mut code_header = false;
+    let mut ends = super::TagEnds::default();
     while let Some(start) = rest.find('<') {
         out.push_str(&linkify(&rest[..start], !link_bare || in_link > 0));
-        let Some(end) = rest[start..].find('>') else {
+        // (A `>` in a quoted value doesn't end the tag: Codex on #978.)
+        let Some(end) = ends.end(&rest[start..]) else {
             out.push_str(&escape(&rest[start..]));
             return (out, pics);
         };
@@ -4579,10 +4677,12 @@ fn sanitize_core(
                 continue;
             }
             // Any other picture shows as its alt text. For the edit form it
-            // is marked as well (an HTML comment, which nothing shows), so
-            // an edit can't save the message without it unsaid.
+            // is marked as well (an HTML comment, which nothing shows):
+            // edit_form keeps the picture itself, so an edit sends it back
+            // as it came instead of its text (TASK-1398).
             if mark_pics {
-                out.push_str(&format!("<!--{UNKNOWN_PIC}-->"));
+                out.push_str(&format!("<!--{UNKNOWN_PIC}{}-->", pics.len()));
+                pics.push(tag.to_string());
             }
             if let Some(alt) = attr(tag, "alt") {
                 out.push_str(&escape(&alt));
@@ -4770,6 +4870,11 @@ fn sanitize_core(
         out.push_str(&name);
         if name == "br" {
             out.push_str(" /");
+        } else if name == "ol"
+            && !closing
+            && let Some(n) = list_start(tag)
+        {
+            out.push_str(&format!(" start=\"{n}\""));
         }
         out.push('>');
     }
@@ -4990,10 +5095,20 @@ fn split_flow(
     let mut rest = &marked[first..];
     while let Some(j) = next(rest) {
         let text = flow_text(&rest[..j]);
+        let at_block = |p: &FlowPart| p.quote.is_some() || p.code.is_some();
         if !text.is_empty() {
             flow.push(text_part(text));
         } else if j > 0 && blank_before(&rest[..j], &rest[j..]) {
             flow.push(text_part("<p>&nbsp;</p>".to_string()));
+        } else if flow.last().is_some_and(at_block)
+            && (rest[j..].starts_with("<blockquote>") || rest[j..].starts_with("<pre"))
+            && blank_lines_in(&rest[..j]) > 0
+        {
+            // Empty lines between two quotes or code blocks: Teams draws
+            // each (TASK-1239).
+            flow.push(text_part(
+                "<p>&nbsp;</p>".repeat(blank_lines_in(&rest[..j])),
+            ));
         }
         let at = &rest[j..];
         if at.starts_with("<blockquote>") {
@@ -5005,7 +5120,7 @@ fn split_flow(
             let inner = body.strip_suffix("</blockquote>").unwrap_or(body);
             let inner = without_pic_markers(inner);
             flow.push(FlowPart {
-                quote: Some(without_empty_paragraphs(&inner)),
+                quote: Some(empty_lines_kept(&inner)),
                 ..Default::default()
             });
             rest = &at[end..];
@@ -5066,6 +5181,35 @@ fn split_flow(
     (marked[..first].to_string(), flow)
 }
 
+/// How many empty lines (`<p>&nbsp;</p>`) `html` holds.
+fn blank_lines_in(html: &str) -> usize {
+    let mut n = 0;
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        rest = &rest[i..];
+        match blank_line_at(rest) {
+            Some(len) => {
+                n += 1;
+                rest = &rest[len..];
+            }
+            None => rest = &rest["<p>".len()..],
+        }
+    }
+    n
+}
+
+/// The picture whose marker (`sanitize_core`'s) `rest` starts with: its
+/// tag in `pics`.
+fn first_marked_pic<'a>(rest: &str, pics: &'a [String]) -> Option<&'a String> {
+    let n = rest
+        .strip_prefix(&format!("<img src=\"{PIC_SRC}"))?
+        .split('"')
+        .next()?
+        .parse::<usize>()
+        .ok()?;
+    pics.get(n)
+}
+
 /// What a picture marker stands for: a picture (its index in `images` +
 /// `media`) or a video clip (its index in `videos`).
 enum FlowRef {
@@ -5124,6 +5268,104 @@ fn without_pic_markers(html: &str) -> String {
 /// off by the organization's policy), numbered as the message's pictures.
 pub const BLOCKED_GIF_SRC: &str = "ost-blocked-gif:";
 
+/// `marked` without its [`UNKNOWN_PIC`] comments: what the message shows.
+fn unknown_pic_marks_dropped(marked: &str) -> String {
+    let lead = format!("<!--{UNKNOWN_PIC}");
+    if !marked.contains(&lead) {
+        return marked.to_string();
+    }
+    let mut out = String::with_capacity(marked.len());
+    let mut rest = marked;
+    while let Some(i) = rest.find(&lead) {
+        out.push_str(&rest[..i]);
+        rest = rest[i..].find("-->").map_or("", |e| &rest[i + e + 3..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `marked` with each picture shown only as its alt text (its
+/// [`UNKNOWN_PIC`] comment, then that text) back as the picture's marker,
+/// with a "kept" form: edit_form then keeps it as it came.
+fn unknown_pics_kept(marked: &str, pics: &[String]) -> String {
+    let lead = format!("<!--{UNKNOWN_PIC}");
+    let mut out = String::with_capacity(marked.len());
+    let mut rest = marked;
+    while let Some(i) = rest.find(&lead) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + lead.len()..];
+        let Some(close) = after.find("-->") else {
+            rest = "";
+            break;
+        };
+        rest = &after[close + 3..];
+        let Some(n) = after[..close].parse::<usize>().ok() else {
+            continue;
+        };
+        // (Its alt text, as the sanitiser wrote it, goes: the picture is
+        // back in its place.)
+        let alt = pics
+            .get(n)
+            .and_then(|p| attr(p, "alt"))
+            .map(|a| escape(&a))
+            .unwrap_or_default();
+        if !alt.is_empty() && rest.starts_with(&alt) {
+            rest = &rest[alt.len()..];
+        }
+        out.push_str(&format!("<img src=\"{KEPT_PIC_SRC}{n}\">"));
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A kept picture's stand-in when the picture has no size of its own.
+const KEPT_W: u32 = 120;
+const KEPT_H: u32 = 90;
+
+/// A picture of your own message the edit box can't take as its own
+/// (`pic`: its tag as it came; None when the message has no picture `n`):
+/// its stand-in for the box and its "kept" item, which sends the tag back
+/// unchanged ([`KEPT_PIC_SRC`]). Without a tag the item can't be sent, so
+/// Done refuses the edit (lost_pictures) instead of taking it out unsaid.
+fn kept_pic(n: usize, pic: Option<&String>) -> (String, ComposeMedia) {
+    let num = |k: &str| {
+        pic.and_then(|p| attr(p, k))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0u32)
+    };
+    let shown = format!("{KEPT_PIC_SRC}{n}");
+    // (A picture without a size is a frame big enough to see, 120 x 90; with
+    // one side, the other in that ratio: never a dot nobody notices.)
+    let (w, h) = match (num("width"), num("height")) {
+        (0, 0) => (KEPT_W, KEPT_H),
+        (w, 0) => (
+            w,
+            (u64::from(w) * u64::from(KEPT_H) / u64::from(KEPT_W)).max(1) as u32,
+        ),
+        (0, h) => (
+            (u64::from(h) * u64::from(KEPT_W) / u64::from(KEPT_H)).max(1) as u32,
+            h,
+        ),
+        wh => wh,
+    };
+    let (w, h) = fit(w, h, 240, 180);
+    let title = pic.and_then(|p| attr(p, "alt")).unwrap_or_default();
+    (
+        format!(
+            "<img src=\"{shown}\" width=\"{w}\" height=\"{h}\" alt=\"{}\">",
+            escape(&title)
+        ),
+        ComposeMedia {
+            src: shown,
+            kind: "kept".into(),
+            title,
+            // (The sanitiser keeps a tag's inside: the tag is it in brackets.)
+            url: pic.map(|p| format!("<{}>", p.trim())).unwrap_or_default(),
+            ..Default::default()
+        },
+    )
+}
+
 /// A received message as the edit box takes it (Teams keeps every
 /// emoticon, custom emoji, GIF, sticker and picture when you edit): the
 /// marked HTML with each one as an `<img>` the box shows, and what each is,
@@ -5135,7 +5377,7 @@ pub fn edit_form(
     pics: &[String],
     mentions: &[(String, String)],
 ) -> (String, Vec<ComposeMedia>) {
-    let tokens = unknown_pics_kept(&mentions_as_tokens(marked, mentions));
+    let tokens = unknown_pics_kept(&mentions_as_tokens(marked, mentions), pics);
     let marked = tokens.as_str();
     let mut media: Vec<ComposeMedia> = Vec::new();
     let mut add = |m: ComposeMedia| {
@@ -5144,6 +5386,9 @@ pub fn edit_form(
         }
     };
     let mut out = String::new();
+    // The GIFs, stickers and AMS pictures, sent each between two empty
+    // lines (their tags' places in `out`).
+    let mut gapped: Vec<(usize, usize)> = Vec::new();
     let mut rest = marked;
     while let Some(i) = rest.find("<img src=\"ost-") {
         out.push_str(&rest[..i]);
@@ -5156,7 +5401,25 @@ pub fn edit_form(
             .strip_prefix(PIC_SRC)
             .and_then(|n| n.parse::<usize>().ok())
         {
-            let Some(pic) = pics.get(n) else { continue };
+            // (A picture the message doesn't have can't be sent: its
+            // stand-in has no tag, so the edit is refused (lost_pictures)
+            // rather than going without it.)
+            let Some(pic) = pics.get(n) else {
+                let (shown, m) = kept_pic(n, None);
+                out.push_str(&shown);
+                add(m);
+                continue;
+            };
+            // A recorded clip isn't the box's: editClip keeps or removes
+            // it, and the edit's own body puts it back (apply_edit_extras).
+            // Never a stand-in, which would refuse the edit (TASK-1362).
+            if pic
+                .trim_start()
+                .get(..5)
+                .is_some_and(|n| n.eq_ignore_ascii_case("video"))
+            {
+                continue;
+            }
             // A Loop link unfurled in the message: back to its link.
             if is_loop_link(pic) {
                 if let Some(href) = attr(pic, "href") {
@@ -5188,7 +5451,9 @@ pub fn edit_form(
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
                 {
-                    out.push_str(&kept_stand_in(n, num("width"), num("height")));
+                    let (shown, m) = kept_pic(n, Some(pic));
+                    out.push_str(&shown);
+                    add(m);
                     continue;
                 }
                 format!("{IMAGE_SRC}{id}")
@@ -5201,10 +5466,12 @@ pub fn edit_form(
             } else {
                 url.clone()
             };
+            let at = out.len();
             out.push_str(&format!(
                 "<img src=\"{}\" width=\"{w}\" height=\"{h}\">",
                 escape(&shown)
             ));
+            gapped.push((at, out.len()));
             add(ComposeMedia {
                 src: shown,
                 kind: kind.to_string(),
@@ -5218,11 +5485,15 @@ pub fn edit_form(
                 height: num("height"),
                 ..Default::default()
             });
-        } else if src.starts_with(KEPT_PIC_SRC) {
-            // A picture the edit box can't take (unknown_pics_kept): its
-            // stand-in, with nothing to send it as, so Done refuses the edit
-            // (lost_pictures) until it is deleted.
-            out.push_str(tag);
+        } else if let Some(n) = src
+            .strip_prefix(KEPT_PIC_SRC)
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            // A picture shown only as its alt text (unknown_pics_kept):
+            // kept as it came.
+            let (shown, m) = kept_pic(n, pics.get(n));
+            out.push_str(&shown);
+            add(m);
         } else if let Some(doc) = src.strip_prefix(CUSTOM_EMOJI_SRC) {
             out.push_str(tag);
             add(ComposeMedia {
@@ -5249,7 +5520,10 @@ pub fn edit_form(
         }
     }
     out.push_str(rest);
-    (between_tags_trimmed(&without_empty_paragraphs(&out)), media)
+    (
+        between_tags_trimmed(&empty_lines_kept(&picture_gaps_dropped(&out, &gapped))),
+        media,
+    )
 }
 
 /// The message's mentions in order (`itemid`), as (mri, mentionType).
@@ -5476,6 +5750,20 @@ const SHARE_CONTACT_IDCARD_PNG: &str = include_str!("share_contact_idcard.b64");
 /// cached file there.
 pub const IMAGE_SRC: &str = "ost-image:";
 
+/// A picture of your own message the edit box can't take as one of its
+/// own (no AMS object id, or an id with other characters, as a picture
+/// another app posted might have): shown as this stand-in, numbered as the
+/// message's pictures, and sent back exactly as it came (a "kept" item's
+/// `url` is its tag), so an edit never takes it out unsaid (TASK-1398).
+pub const KEPT_PIC_SRC: &str = "ost-kept:";
+
+/// A "kept" item's tag ([`KEPT_PIC_SRC`]) when it is one `<img>` and no
+/// more; None for anything else, which then can't be sent.
+fn kept_pic_tag(m: &ComposeMedia) -> Option<&str> {
+    let t = m.url.trim();
+    (m.kind == "kept" && crate::html_safe::is_one_img_tag(t)).then_some(t)
+}
+
 /// Where a custom emoji's picture goes in message HTML until the client
 /// puts its cached file there.
 pub const CUSTOM_EMOJI_SRC: &str = "ost-custom-emoji:";
@@ -5570,14 +5858,130 @@ pub fn big_emoticons(html: &str) -> bool {
         .is_empty()
 }
 
-/// The message HTML without the empty paragraphs Teams puts around GIFs,
-/// stickers and pictures (`<p>&nbsp;</p>`), which show as nothing there.
-fn without_empty_paragraphs(html: &str) -> String {
-    let mut out = html.to_string();
-    for empty in ["<p>&nbsp;</p>", "<p>\u{a0}</p>", "<p> </p>", "<p></p>"] {
-        out = out.replace(empty, "");
+/// ASCII white space (not the no-break space an empty line holds).
+fn ascii_ws(c: char) -> bool {
+    c.is_ascii_whitespace()
+}
+
+/// The length of the empty line `html` starts with: a paragraph holding
+/// only a no-break space (`<p>&nbsp;</p>`), as Teams and the box send one.
+fn blank_line_at(html: &str) -> Option<usize> {
+    let t = html.strip_prefix("<p>")?.trim_start_matches(ascii_ws);
+    let t = t
+        .strip_prefix("&nbsp;")
+        .or_else(|| t.strip_prefix('\u{a0}'))?
+        .trim_start_matches(ascii_ws);
+    Some(html.len() - t.strip_prefix("</p>")?.len())
+}
+
+/// The length of the paragraph with nothing in it but white space that
+/// `html` starts with (`<p></p>`, `<p> </p>`): it has no height in Teams.
+fn hollow_paragraph_at(html: &str) -> Option<usize> {
+    let t = html.strip_prefix("<p>")?.trim_start_matches(ascii_ws);
+    Some(html.len() - t.strip_prefix("</p>")?.len())
+}
+
+/// Where the empty line that `html` ends with (white space after it
+/// allowed) starts.
+fn blank_line_before(html: &str) -> Option<usize> {
+    let t = html.trim_end_matches(ascii_ws);
+    let p = t.rfind("<p>")?;
+    (blank_line_at(&t[p..]) == Some(t.len() - p)).then_some(p)
+}
+
+/// A message's empty lines as Teams shows them (TASK-1239): each
+/// `<p>&nbsp;</p>` is a line of its own and stays, as many as there are in
+/// a row, while a paragraph with nothing in it has no height and goes.
+/// HTML of nothing but empty lines shows nothing at all.
+fn empty_lines_kept(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        out.push_str(&rest[..i]);
+        let at = &rest[i..];
+        if let Some(n) = hollow_paragraph_at(at) {
+            rest = &at[n..];
+        } else if let Some(n) = blank_line_at(at) {
+            out.push_str("<p>&nbsp;</p>");
+            rest = &at[n..];
+        } else {
+            out.push_str("<p>");
+            rest = &at["<p>".len()..];
+        }
+    }
+    out.push_str(rest);
+    if out.replace("<p>&nbsp;</p>", "").trim().is_empty() {
+        return String::new();
     }
     out.trim().to_string()
+}
+
+/// `html` without the one empty line Teams sends on each side of a GIF,
+/// sticker or AMS picture ([`compose_media_html`]: they show as nothing in
+/// Teams, and a message saved again gets them anew), `pictures` being the
+/// byte ranges of those pictures' tags in order. An empty line between two
+/// pictures goes once.
+fn picture_gaps_dropped(html: &str, pictures: &[(usize, usize)]) -> String {
+    let mut cut: Vec<(usize, usize)> = Vec::new();
+    for &(start, end) in pictures {
+        if let Some(p) = blank_line_before(&html[..start])
+            && !cut.iter().any(|&(a, _)| a == p)
+        {
+            cut.push((p, p + blank_line_at(&html[p..]).unwrap_or(0)));
+        }
+        let after = &html[end..];
+        let at = end + (after.len() - after.trim_start_matches(ascii_ws).len());
+        if let Some(n) = blank_line_at(&html[at..]) {
+            cut.push((at, at + n));
+        }
+    }
+    cut.sort_unstable();
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    for (a, b) in cut {
+        if a >= from {
+            out.push_str(&html[from..a]);
+            from = b;
+        }
+    }
+    out.push_str(&html[from..]);
+    out
+}
+
+/// Qt's own empty paragraph: one line tall, as Teams draws `<p>&nbsp;</p>`,
+/// with no character in it, so an empty line copied from a message stays
+/// empty (the no-break space was copied as a space).
+const EMPTY_LINE: &str = "<p style=\"-qt-paragraph-type:empty\"></p>";
+
+/// Shown HTML with its empty lines as [`EMPTY_LINE`], but for the first
+/// thing shown and an empty line right before a table: there Qt draws its
+/// own empty paragraph as two lines and as none, so they keep their
+/// no-break space.
+fn empty_lines_shown(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        out.push_str(&rest[..i]);
+        let at = &rest[i..];
+        match blank_line_at(at) {
+            Some(n) => {
+                let first = out.trim_matches(ascii_ws).is_empty();
+                let table = at[n..].trim_start_matches(ascii_ws).starts_with("<table");
+                out.push_str(if first || table {
+                    "<p>&nbsp;</p>"
+                } else {
+                    EMPTY_LINE
+                });
+                rest = &at[n..];
+            }
+            None => {
+                out.push_str("<p>");
+                rest = &at["<p>".len()..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Whether an `<img>` tag is a GIF or sticker from the fun picker, which,
@@ -5606,8 +6010,9 @@ pub fn gif_picture_url(src: &str) -> Option<String> {
 fn message_media(html: &str) -> Vec<MessageMedia> {
     let mut out = Vec::new();
     let mut rest = html;
+    let mut ends = super::TagEnds::default();
     while let Some(i) = rest.find("<img") {
-        let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
+        let end = ends.end(&rest[i..]).map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
         let Some((kind, src)) = media_kind(tag) else {
@@ -5645,8 +6050,9 @@ pub(crate) fn inline_images_of(html: &str) -> Vec<InlineImage> {
 fn inline_images(html: &str) -> Vec<InlineImage> {
     let mut out = Vec::new();
     let mut rest = html;
+    let mut ends = super::TagEnds::default();
     while let Some(i) = rest.find("<img") {
-        let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
+        let end = ends.end(&rest[i..]).map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
         out.extend(inline_image(tag));
@@ -5698,8 +6104,9 @@ fn picture_as_text(tag: &str) -> String {
 fn inline_videos(html: &str) -> Vec<VideoClip> {
     let mut out = Vec::new();
     let mut rest = html;
+    let mut ends = super::TagEnds::default();
     while let Some(i) = rest.find("<video") {
-        let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
+        let end = ends.end(&rest[i..]).map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
         if !attr(tag, "itemtype").is_some_and(|t| t.ends_with("schema.skype.com/AMSVideo")) {
@@ -6076,6 +6483,20 @@ pub fn edit_body(
     body
 }
 
+/// What an edit makes of a message.
+pub enum EditTo<'a> {
+    /// Plain text; the message keeps its quote and people.
+    Plain(&'a str),
+    /// Teams HTML (the editor's, formatting kept), the quote it keeps, its
+    /// mentions (None: the message's), and what else the edit box changed.
+    Rich {
+        content: &'a str,
+        quote: Option<&'a Quote>,
+        mentions: Option<&'a [OutMention]>,
+        extras: Option<&'a EditExtras>,
+    },
+}
+
 /// Edit one of our messages as Teams does: `content` is Teams HTML (the
 /// editor's, formatting kept) and `quote` the quote it keeps, if any.
 pub async fn edit_message_html(
@@ -6086,6 +6507,39 @@ pub async fn edit_message_html(
     quote: Option<&Quote>,
     mentions: Option<&[OutMention]>,
 ) -> Result<()> {
+    let edit = EditTo::Rich {
+        content,
+        quote,
+        mentions,
+        extras: None,
+    };
+    save_edit(client, chat_id, message_id, edit, None).await?;
+    Ok(())
+}
+
+/// Edit one of our messages only if it's as it was when it was looked at:
+/// last edited at `as_of` ([`MessageView::edit_time`]) and not deleted. False:
+/// it isn't, in the read the request is built from, and nothing was written.
+/// A change between that read and the write can't be told: no condition is
+/// known that the service takes on this request.
+pub async fn edit_message_as_of(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+    edit: EditTo<'_>,
+    as_of: i64,
+) -> Result<bool> {
+    save_edit(client, chat_id, message_id, edit, Some(as_of)).await
+}
+
+/// Read the message, build Teams' edit from it and send it.
+async fn save_edit(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+    edit: EditTo<'_>,
+    as_of: Option<i64>,
+) -> Result<bool> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
@@ -6093,21 +6547,58 @@ pub async fn edit_message_html(
         super::path_segment(message_id)
     );
     let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    let props = original.get("properties");
+    let deleted = props.and_then(|p| p.get("deletetime")).is_some();
+    if as_of.is_some_and(|t| deleted || edit_time_of(props) != t) {
+        return Ok(false);
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or_default();
-    let mut body = edit_body(&original, content, quote, now);
-    // The edited text's own mentions (an edit can add or remove them).
-    if let Some(m) = mentions {
-        body["properties"]["mentions"] = serde_json::to_string(m)
-            .unwrap_or_else(|_| "[]".into())
-            .into();
+    let (mut body, extras) = match edit {
+        EditTo::Plain(text) => {
+            let (quote, _) = split_quote(original["content"].as_str().unwrap_or_default());
+            let content = plain_content(text);
+            (edit_body(&original, &content, quote.as_ref(), now), None)
+        }
+        EditTo::Rich {
+            content,
+            quote,
+            mentions,
+            extras,
+        } => {
+            let mut body = edit_body(&original, content, quote, now);
+            // The edited text's own mentions (an edit can add or remove them).
+            if let Some(m) = mentions {
+                body["properties"]["mentions"] = serde_json::to_string(m)
+                    .unwrap_or_else(|_| "[]".into())
+                    .into();
+            }
+            (body, extras)
+        }
+    };
+    if let Some(x) = extras {
+        apply_edit_extras(&mut body, &original, x);
+        save_post_edit(client, &url, chat_id, message_id, &original, body, x).await?;
+    } else {
+        client
+            .chat_request(reqwest::Method::PUT, &url, &body)
+            .await?;
     }
-    client
-        .chat_request(reqwest::Method::PUT, &url, &body)
-        .await?;
-    Ok(())
+    Ok(true)
+}
+
+/// When a message was last edited (its `properties.edittime`, ms; a number
+/// or a string), 0 when it wasn't.
+fn edit_time_of(props: Option<&serde_json::Value>) -> i64 {
+    props
+        .and_then(|p| p.get("edittime"))
+        .and_then(|e| {
+            e.as_i64()
+                .or_else(|| e.as_str().and_then(|s| s.trim().parse().ok()))
+        })
+        .unwrap_or(0)
 }
 
 /// What an edit changes besides its text: Teams' edit box keeps Attach
@@ -6215,52 +6706,111 @@ pub async fn cross_post_channels(client: &TeamsClient, cross_post_id: &str) -> R
         .unwrap_or_default())
 }
 
-/// One CSA cross-post request; its reply's JSON.
+/// One CSA cross-post request; its reply's JSON. A refusal's error has its
+/// status ([`super::client::HttpError`]): it says whether the post may have
+/// gone all the same (a message with files asks), and how long the service
+/// asked to wait (an edit held by a 429 goes again after it, TASK-1179).
 async fn cross_post_request(
     client: &TeamsClient,
     method: reqwest::Method,
     path: &str,
-    body: &serde_json::Value,
+    body: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value> {
     let (base, token) = super::teams::csa(client).await?;
-    let resp = client
-        .http()
-        .request(method, format!("{base}/v1/teams/{path}"))
-        .bearer_auth(token)
-        .json(body)
-        .send()
-        .await?;
+    let url = format!("{base}/v1/teams/{path}");
+    let mut request = client.http().request(method, &url).bearer_auth(token);
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let resp = request.send().await?;
     let status = resp.status();
+    let retry_after = super::client::retry_after(resp.headers());
     let text = resp.text().await.unwrap_or_default();
-    anyhow::ensure!(
-        status.is_success(),
-        "Cross-post: {status} {}",
-        text.chars().take(200).collect::<String>()
-    );
+    if !status.is_success() {
+        let start: String = text.chars().take(200).collect();
+        return Err(anyhow::Error::from(super::client::HttpError {
+            status: status.as_u16(),
+            url,
+            body: text,
+            retry_after,
+        })
+        .context(format!("Cross-post: {status} {start}")));
+    }
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
 }
 
 /// Post a new post in its channel and others (Teams' Post in other
 /// channels: `POST {csa}/v1/teams/users/me/crossposts` {message,
 /// parentChannelId, channelIds (the others), amsStorageLocations}).
-/// Returns the post's id in its channel.
+/// Returns the post's id in its channel; the channels it didn't reach are
+/// kept for the post to say ([`super::cross_post`]).
 pub async fn new_cross_post(
     client: &TeamsClient,
     message: &serde_json::Value,
     channel: &str,
     others: &[String],
 ) -> Result<String> {
+    let account = super::cross_post::account();
     let v = cross_post_request(
         client,
         reqwest::Method::POST,
         "users/me/crossposts",
-        &serde_json::json!({ "message": message, "parentChannelId": channel, "channelIds": others, "amsStorageLocations": {} }),
+        Some(&serde_json::json!({ "message": message, "parentChannelId": channel, "channelIds": others, "amsStorageLocations": {} })),
     )
     .await?;
-    Ok(v.get("parentMessageId")
-        .and_then(|p| p.as_str())
-        .unwrap_or_default()
-        .to_string())
+    let s = |k: &str| v.get(k).and_then(|p| p.as_str()).unwrap_or_default();
+    let post = s("parentMessageId");
+    super::cross_post::answered(account, s("crossPostId"), (channel, post), None, &v);
+    Ok(post.to_string())
+}
+
+/// Ask again for a cross-post that missed some of its channels (Teams'
+/// Retry: `POST {csa}/v1/teams/users/me/crossposts/{id}`, no body): its
+/// answer, as [`new_cross_post`]'s.
+pub(super) async fn retry_cross_post(
+    client: &TeamsClient,
+    cross_post_id: &str,
+) -> Result<serde_json::Value> {
+    cross_post_request(
+        client,
+        reqwest::Method::POST,
+        &format!("users/me/crossposts/{}", super::path_segment(cross_post_id)),
+        None,
+    )
+    .await
+}
+
+/// Save a post again as it is now, in all of its channels and as the edit
+/// that `missed` some of them wanted those (Teams' Retry).
+pub(super) async fn save_post_again(
+    client: &TeamsClient,
+    cross_post_id: &str,
+    missed: &super::cross_post::Missed,
+) -> Result<()> {
+    let (chat_id, message_id) = (missed.channel.as_str(), missed.post.as_str());
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages/{}",
+        client.chat_service_url(),
+        super::path_segment(chat_id),
+        super::path_segment(message_id)
+    );
+    let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
+    let content = original
+        .get("content")
+        .and_then(|c| c.as_str())
+        .context("The post couldn't be read")?;
+    let mut channels = cross_post_channels(client, cross_post_id).await?;
+    channels.extend(missed.channels.iter().cloned());
+    let mut seen = std::collections::HashSet::new();
+    channels.retain(|c| !missed.taken_out.contains(c) && seen.insert(c.clone()));
+    let x = EditExtras {
+        cross_channels: Some(channels),
+        ..Default::default()
+    };
+    // (The whole post, its clips too: nothing an editor left out goes back.)
+    let mut body = edit_body(&original, content, None, crate::clock::now_ms());
+    body["postType"] = post_type(&original).into();
+    save_post_edit(client, &url, chat_id, message_id, &original, body, &x).await
 }
 
 /// Edit a post (as Teams' post composer saves it): a cross-posted post
@@ -6277,6 +6827,7 @@ async fn save_post_edit(
     body: serde_json::Value,
     x: &EditExtras,
 ) -> Result<()> {
+    let account = super::cross_post::account();
     let cross_id = original
         .pointer("/properties/crossPostId")
         .and_then(|c| c.as_str())
@@ -6292,14 +6843,21 @@ async fn save_post_edit(
         };
         let mut channels: Vec<String> = others.into_iter().filter(|c| c != chat_id).collect();
         channels.push(chat_id.to_string());
-        cross_post_request(
+        let v = cross_post_request(
             client,
             reqwest::Method::PUT,
             &format!("users/me/crossposts/{}", super::path_segment(cross_id)),
-            &serde_json::json!({ "message": cross_post_message(&body, original), "originatingChannelId": chat_id, "channelIds": channels,
-                                 "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false }),
+            Some(&serde_json::json!({ "message": cross_post_message(&body, original), "originatingChannelId": chat_id, "channelIds": channels,
+                                      "messageId": message_id, "amsStorageLocations": {}, "isAmsResourcesUpdated": false })),
         )
         .await?;
+        super::cross_post::answered(
+            account,
+            cross_id,
+            (chat_id, message_id),
+            Some(&channels),
+            &v,
+        );
         return Ok(());
     }
     let others: Vec<String> = x
@@ -6311,13 +6869,19 @@ async fn save_post_edit(
         .collect();
     if !others.is_empty() && !x.team_id.is_empty() {
         let m = cross_post_message(&body, original);
-        cross_post_request(
+        let v = cross_post_request(
             client,
             reqwest::Method::POST,
             &format!("{}/channels/{}/posts/{}/crosspost", super::path_segment(&x.team_id), super::path_segment(chat_id), super::path_segment(message_id)),
-            &serde_json::json!({ "message": m, "parentChannelId": chat_id, "channelIds": others, "messageId": message_id, "amsStorageLocations": {} }),
+            Some(&serde_json::json!({ "message": m, "parentChannelId": chat_id, "channelIds": others, "messageId": message_id, "amsStorageLocations": {} })),
         )
         .await?;
+        // (To new channels: a post there, not an edit, as Teams counts it.)
+        let id = v
+            .get("crossPostId")
+            .and_then(|c| c.as_str())
+            .unwrap_or_default();
+        super::cross_post::answered(account, id, (chat_id, message_id), None, &v);
         return Ok(());
     }
     client
@@ -6355,6 +6919,23 @@ pub fn ams_video_elements(html: &str) -> Vec<(String, String)> {
         out.push((html[i..end].to_string(), id));
     }
     out
+}
+
+/// The type a post's edit carries: an announcement has its banner's card.
+fn post_type(original: &serde_json::Value) -> &'static str {
+    let cards: Vec<serde_json::Value> = match original.pointer("/properties/cards") {
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).unwrap_or_default(),
+        Some(serde_json::Value::Array(a)) => a.clone(),
+        _ => Vec::new(),
+    };
+    if cards
+        .iter()
+        .any(|c| c["contentType"] == ANNOUNCEMENT_BANNER)
+    {
+        "Announcement"
+    } else {
+        "Standard"
+    }
 }
 
 /// Apply `x` to an edit's body (from [`edit_body`]), as Teams' PUT carries
@@ -6501,15 +7082,7 @@ pub fn apply_edit_extras(
         body["properties"]["replyPermission"] = r.clone().into();
     }
     if x.post {
-        let announcement = list("cards")
-            .iter()
-            .any(|c| c["contentType"] == ANNOUNCEMENT_BANNER);
-        body["postType"] = if announcement {
-            "Announcement"
-        } else {
-            "Standard"
-        }
-        .into();
+        body["postType"] = post_type(original).into();
     }
 }
 
@@ -6524,25 +7097,14 @@ pub async fn edit_message_with(
     mentions: Option<&[OutMention]>,
     extras: &EditExtras,
 ) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}/messages/{}",
-        client.chat_service_url(),
-        super::path_segment(chat_id),
-        super::path_segment(message_id)
-    );
-    let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or_default();
-    let mut body = edit_body(&original, content, quote, now);
-    if let Some(m) = mentions {
-        body["properties"]["mentions"] = serde_json::to_string(m)
-            .unwrap_or_else(|_| "[]".into())
-            .into();
-    }
-    apply_edit_extras(&mut body, &original, extras);
-    save_post_edit(client, &url, chat_id, message_id, &original, body, extras).await
+    let edit = EditTo::Rich {
+        content,
+        quote,
+        mentions,
+        extras: Some(extras),
+    };
+    save_edit(client, chat_id, message_id, edit, None).await?;
+    Ok(())
 }
 
 /// Edit one of our messages to plain text, keeping its quote.
@@ -6552,23 +7114,7 @@ pub async fn edit_message(
     message_id: &str,
     text: &str,
 ) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/conversations/{}/messages/{}",
-        client.chat_service_url(),
-        super::path_segment(chat_id),
-        super::path_segment(message_id)
-    );
-    let original: serde_json::Value = client.chat_get(&url).await?.json().await?;
-    let (quote, _) = split_quote(original["content"].as_str().unwrap_or_default());
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or_default();
-    let content = format!("<p>{}</p>", html_escape(text));
-    let body = edit_body(&original, &content, quote.as_ref(), now);
-    client
-        .chat_request(reqwest::Method::PUT, &url, &body)
-        .await?;
+    save_edit(client, chat_id, message_id, EditTo::Plain(text), None).await?;
     Ok(())
 }
 
@@ -6606,6 +7152,96 @@ pub async fn undelete_message(client: &TeamsClient, chat_id: &str, message_id: &
     Ok(())
 }
 
+/// A plain edit's content as [`edit_message`] sends it: the text, escaped,
+/// as one paragraph.
+pub fn plain_content(text: &str) -> String {
+    format!("<p>{}</p>", html_escape(text))
+}
+
+/// The print (SHA-256) of all the view shows of a message that an edit
+/// can change: its text with its formatting, pictures, GIFs and clips
+/// where they're written, the people it mentions, its quote, its files,
+/// its delivery option, and a post's subject and who may reply. Two reads
+/// with one print look the same (TASK-1179).
+pub fn shown_print(m: &MessageView) -> String {
+    use sha2::{Digest, Sha256};
+    let files: Vec<&str> = m.files.iter().map(|f| f.object_url.as_str()).collect();
+    let all = serde_json::json!({
+        "html": m.html,
+        "flow": m.flow,
+        "box": m.edit_html,
+        "box_media": m.edit_media,
+        "images": m.images,
+        "media": m.media,
+        "videos": m.videos,
+        "people": m.mentioned_people,
+        "quote": m.quote,
+        "files": files,
+        "importance": m.importance,
+        "subject": m.subject,
+        "reply_permission": m.reply_permission,
+    });
+    Sha256::digest(all.to_string())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The [`shown_print`] your message `before` has once an edit of it is
+/// saved, by the view's own path, as [`read_message`] will read it back
+/// signed in as `me`: an edit left waiting is judged by it (TASK-1179).
+/// The edit is as [`edit_message_with`] sends it; with no `mentions` it's
+/// [`edit_message`]'s, which keeps the message's quote and people. None
+/// when what it leaves can't be told before it's sent: files added or
+/// taken out, a Loop component, a clip, a post's other channels.
+pub fn edited_print(
+    before: &MessageView,
+    content: &str,
+    quote: Option<&Quote>,
+    mentions: Option<&[OutMention]>,
+    extras: &EditExtras,
+    me: &str,
+) -> Option<String> {
+    let known = EditExtras {
+        importance: extras.importance.clone(),
+        subject: extras.subject.clone(),
+        reply_permission: extras.reply_permission.clone(),
+        post: extras.post,
+        team_id: extras.team_id.clone(),
+        ..Default::default()
+    };
+    if *extras != known {
+        return None;
+    }
+    let quote = match mentions {
+        Some(_) => quote,
+        None => before.quote.as_ref(),
+    };
+    let m = serde_json::json!({
+        // (A picture kept as it came is stamped with its message.)
+        "id": before.id,
+        "messagetype": "RichText/Html",
+        "from": format!("/contacts/{me}"),
+        "content": format!("{}{content}", quote.map(quote_html).unwrap_or_default()),
+        "properties": { "mentions": mentions.unwrap_or_default() },
+    });
+    let mut after = view_of(&m, me, "")?;
+    if mentions.is_none() {
+        after.mentioned_people = before.mentioned_people.clone();
+    }
+    after.files = before.files.clone();
+    after.importance = known
+        .importance
+        .unwrap_or_else(|| before.importance.clone());
+    after.subject = known.subject.unwrap_or_else(|| before.subject.clone());
+    // (An empty one isn't sent: the message keeps its own.)
+    after.reply_permission = known
+        .reply_permission
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| before.reply_permission.clone());
+    Some(shown_print(&after))
+}
+
 /// Escape plain text for a message body (line breaks become <br>).
 fn html_escape(t: &str) -> String {
     t.replace('&', "&amp;")
@@ -6632,12 +7268,13 @@ pub async fn mark_read(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or_default();
-    let body = serde_json::json!({
-        "consumptionhorizon": format!("{last_message_id};{now};{last_client_message_id}")
-    });
+    let horizon = format!("{last_message_id};{now};{last_client_message_id}");
+    let writing = super::read_marks::writing(chat_id, &horizon);
+    let body = serde_json::json!({ "consumptionhorizon": horizon });
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
+    super::read_marks::wrote(chat_id, writing);
     if let Ok(id) = last_message_id.parse::<u64>() {
         remember_read_position(chat_id, id);
     }
@@ -6664,7 +7301,10 @@ pub fn not_read_whatever_the_members(chat_id: &str, receipts_on: bool) -> Option
     if chat_id.contains("preview-") {
         return Some("a preview thread");
     }
-    if chat_id.ends_with("@thread.tacv2") {
+    // (A legacy channel's id ends as a group chat's: the teams list tells.)
+    if chat_id.ends_with("@thread.tacv2")
+        || (chat_id.ends_with("@thread.skype") && super::teams::listed_channel(chat_id).is_some())
+    {
         return Some("a channel");
     }
     None
@@ -6696,7 +7336,7 @@ pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> b
 /// request): your messaging policy first, "None" off and "Everyone" on
 /// whatever your own switch says (TASK-1177); else, or while the policy
 /// isn't known, your own switch ([`own_receipts_on`]).
-pub(super) fn receipts_on_as_known(client: &TeamsClient) -> bool {
+pub fn receipts_on_as_known(client: &TeamsClient) -> bool {
     receipts_policy_of(client).on(own_receipts_on(client))
 }
 
@@ -7261,8 +7901,24 @@ pub async fn conversation_state(
 /// own horizon until it opens a chat, so another device reading the chat
 /// meanwhile doesn't take its "Last read" line away (Teams desktop 26334,
 /// 278429 `y` / 982756 `_`; TASK-0770).
-static KNOWN_READ: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+/// (Each with whose it is: a test's server's, user_props' `scope`.)
+static KNOWN_READ: std::sync::Mutex<Option<std::collections::HashMap<String, (u64, String)>>> =
     std::sync::Mutex::new(None);
+
+/// The signed-in account's read positions go (a sign-out, a new sign-in
+/// stored): the next one's "Last read" lines are where its own chat list
+/// and reads say.
+pub(crate) fn forget_read_positions() {
+    if let Some(known) = KNOWN_READ
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        // (In tests, this test's server's alone.)
+        let mine = super::user_props::scope();
+        known.retain(|_, (_, whose)| *whose != mine);
+    }
+}
 
 /// Note a read position for `chat_id` (kept only if it's later than the
 /// one known).
@@ -7271,8 +7927,8 @@ pub fn remember_read_position(chat_id: &str, position: u64) {
     let entry = known
         .get_or_insert_with(Default::default)
         .entry(chat_id.to_string())
-        .or_insert(position);
-    *entry = (*entry).max(position);
+        .or_insert_with(|| (position, super::user_props::scope()));
+    entry.0 = entry.0.max(position);
 }
 
 /// Note your own Mark as unread (its bookmark): the read position known
@@ -7283,7 +7939,7 @@ pub fn bookmark_read_position(chat_id: &str, position: u64) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get_or_insert_with(Default::default)
-        .insert(chat_id.to_string(), position);
+        .insert(chat_id.to_string(), (position, super::user_props::scope()));
 }
 
 /// The read position this run knew for `chat_id`, if any.
@@ -7292,7 +7948,7 @@ pub fn known_read_position(chat_id: &str) -> Option<u64> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .and_then(|m| m.get(chat_id).copied())
+        .and_then(|m| m.get(chat_id).map(|(position, _)| *position))
 }
 
 /// The read position a chat opens with (its "Last read" line goes after
@@ -7407,7 +8063,8 @@ pub async fn mark_chat_read_to_latest(client: &TeamsClient, chat_id: &str) -> Re
 pub async fn mark_chat_unread_from_latest(client: &TeamsClient, chat_id: &str) -> Result<()> {
     let (id, client_id) = latest_message(client, chat_id).await?;
     let arrival = id.parse::<i64>().context("Message id is not a time")?;
-    super::msgactions::mark_unread(client, chat_id, arrival, &client_id).await
+    let now = crate::clock::now_ms();
+    super::msgactions::mark_unread(client, chat_id, arrival, &client_id, now).await
 }
 
 /// Whether read receipts are on (the `readReceiptsEnabled` user property;
@@ -7421,23 +8078,8 @@ pub async fn read_receipts_enabled(client: &TeamsClient) -> Result<bool> {
 
 /// Turn read receipts on or off, as Teams' Settings toggle does.
 pub async fn set_read_receipts_enabled(client: &TeamsClient, on: bool) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=readReceiptsEnabled",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "readReceiptsEnabled": if on { "true" } else { "false" } }),
-        )
-        .await?;
-    super::user_props::note_saved(
-        client,
-        "readReceiptsEnabled",
-        if on { "true" } else { "false" },
-    );
-    Ok(())
+    let body = serde_json::json!({ "readReceiptsEnabled": if on { "true" } else { "false" } });
+    super::user_props::write(client, "readReceiptsEnabled", &body).await
 }
 
 /// Turn the rich text Qt's editor produces (`getFormattedText`: a full HTML
@@ -7555,9 +8197,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         ),
         "gif" => {
             // Teams fits a GIF into 444 x 250 (480 x 270 went out as 444 x 250).
-            let (w, h) = fit(m.width, m.height, 444, 250);
+            let size = sized(m, 444, 250);
             format!(
-                "</p><p>&nbsp;</p>\n<img src=\"{}\" width=\"{w}\" height=\"{h}\" alt=\"{} (GIF Image)\" style=\"height:auto; margin-top:4px; max-width:100%\">\n<p>&nbsp;</p><p>",
+                "</p><p>&nbsp;</p>\n<img src=\"{}\"{size} alt=\"{} (GIF Image)\" style=\"height:auto; margin-top:4px; max-width:100%\">\n<p>&nbsp;</p><p>",
                 attr_escaped(&m.url),
                 attr_escaped(&m.title)
             )
@@ -7566,9 +8208,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // object's imgo view and `id` its object id, as Teams sends it (the
         // service prefixes the element id with "x_" itself).
         "image" => {
-            let (w, h) = fit(m.width, m.height, 240, 180);
+            let size = sized(m, 240, 180);
             format!(
-                "</p><p>&nbsp;</p>\n<img src=\"{u}\" width=\"{w}\" height=\"{h}\" itemscope=\"image/png\" itemtype=\"http://schema.skype.com/AMSImage\" alt=\"{t}\" id=\"{id}\" itemid=\"{id}\">\n<p>&nbsp;</p><p>",
+                "</p><p>&nbsp;</p>\n<img src=\"{u}\"{size} itemscope=\"image/png\" itemtype=\"http://schema.skype.com/AMSImage\" alt=\"{t}\" id=\"{id}\" itemid=\"{id}\">\n<p>&nbsp;</p><p>",
                 u = attr_escaped(&m.url),
                 t = attr_escaped(&m.title),
                 id = attr_escaped(&m.id),
@@ -7579,12 +8221,11 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // uploaded to AMS (`id` the object, `url` its imgo view), with
         // Teams' inline-image attributes and the file's size.
         "pasted" => format!(
-            "</p><p><img src=\"{u}\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" data-loading-state=\"success\" data-inline-image=\"true\" data-file-size=\"{size}\" width=\"{w}\" height=\"{h}\" alt=\"image\" aria-description=\"has context menu\" id=\"{id}\" itemid=\"{id}\" href=\"{u}\" target-src=\"{u}\"></p><p>",
+            "</p><p><img src=\"{u}\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" data-loading-state=\"success\" data-inline-image=\"true\" data-file-size=\"{size}\"{sides} alt=\"image\" aria-description=\"has context menu\" id=\"{id}\" itemid=\"{id}\" href=\"{u}\" target-src=\"{u}\"></p><p>",
             u = attr_escaped(&m.url),
             id = attr_escaped(&m.id),
             size = m.file_size,
-            w = m.width,
-            h = m.height,
+            sides = sized(m, u32::MAX, u32::MAX),
         ),
         // A custom emoji (CustomEmojiSerializer): `id` "{name};{documentId}",
         // `url` its imgt2_anim view, `title` its name.
@@ -7594,6 +8235,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
             id = attr_escaped(&m.id),
             u = attr_escaped(&m.url),
         ),
+        // A picture of the message the edit box couldn't take as its own:
+        // its tag as it came ([`KEPT_PIC_SRC`]).
+        "kept" => kept_pic_tag(m).map(str::to_string).unwrap_or_default(),
         "sticker" => format!(
             "</p><p>&nbsp;</p>\n<img src=\"{}\" height=\"180\" alt=\"{}\" width=\"180\" itemtype=\"http://schema.skype.com/Sticker\">\n<p>&nbsp;</p><p>",
             attr_escaped(&m.url),
@@ -7635,6 +8279,17 @@ fn teams_text_style(style: &str) -> Option<String> {
         ));
     }
     (!out.is_empty()).then(|| out.join("; "))
+}
+
+/// A picked or pasted picture's ` width="…" height="…"`, fitted into
+/// `max_w` x `max_h`, or nothing when it has no size:
+/// Teams then shows it at its own size, never at 0 x 0 or 1 x 1.
+fn sized(m: &ComposeMedia, max_w: u32, max_h: u32) -> String {
+    if m.width == 0 || m.height == 0 {
+        return String::new();
+    }
+    let (w, h) = fit(m.width, m.height, max_w, max_h);
+    format!(" width=\"{w}\" height=\"{h}\"")
 }
 
 /// `w` x `h` scaled down to fit `max_w` x `max_h`, rounded.
@@ -7824,7 +8479,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
                 if name == "ol"
                     && let Some(n) = editor_attr(tag, "start")
                         .and_then(|v| v.trim().parse::<u32>().ok())
-                        .filter(|n| *n > 1)
+                        .filter(|n| *n != 1)
                 {
                     out.push_str(&format!(" start=\"{n}\""));
                 }
@@ -8228,7 +8883,8 @@ pub fn lost_pictures(qt: &str, media: &[ComposeMedia]) -> usize {
         let end = lower[i..].find('>').map_or(qt.len(), |e| i + e);
         let tag = &qt[i + 1..end];
         let kept = editor_attr(tag, "src").is_some_and(|src| {
-            named_media(&src, media).is_some() || ost_own_icon(&attr_unescaped(&src))
+            named_media(&src, media).is_some_and(|m| m.kind != "kept" || kept_pic_tag(m).is_some())
+                || ost_own_icon(&attr_unescaped(&src))
         });
         if !kept {
             lost += 1;
@@ -8260,6 +8916,15 @@ pub fn editor_has_formatting(qt: &str) -> bool {
 pub async fn favorites(client: &TeamsClient) -> Result<Vec<String>> {
     let v = super::user_props::user_properties(client).await?;
     Ok(favorites_from_value(&v))
+}
+
+/// [`favorites`] as last read, however long ago, with no request (none
+/// before the first read).
+pub fn favorites_known(client: &TeamsClient) -> Vec<String> {
+    let Some(kept) = super::user_props::known(client, "favorites") else {
+        return Vec::new();
+    };
+    favorites_from_value(&serde_json::json!({ "favorites": kept }))
 }
 
 /// The favourites list from a `/users/ME/properties` reply; its
@@ -9254,7 +9919,9 @@ mod quote_tests {
         );
         assert_eq!(
             v.flow[1].html,
-            "<p><span style=\"background-color:#fdd472; color:#b6424c\">red text</span></p>\r\n<p style=\"line-height:34px\"><span style=\"font-size:24px\">large text</span></p>\r\n<p>&nbsp;</p>"
+            format!(
+                "<p><span style=\"background-color:#fdd472; color:#b6424c\">red text</span></p>\r\n<p style=\"line-height:34px\"><span style=\"font-size:24px\">large text</span></p>\r\n{EMPTY_LINE}"
+            )
         );
         // As Teams sent "OST TEST 68": text, then a code block.
         let code = "<p>OST TEST 68 code block:</p>\r\n<p></p>\r\n<p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"x_codeBlockEditor-1b8c\">\r\n&nbsp;</p>\r\n<pre class=\"language-plaintext\" itemid=\"codeBlockEditor-1b8c\"><code>let x = 1;\nlet y = x &lt; 2;</code></pre>";
@@ -9578,6 +10245,154 @@ mod quote_tests {
         let b = edit_body(&original, "<p>new</p>", None, 42);
         assert!(b["properties"].get("qtdMsgs").is_none());
         assert_eq!(b["content"], "<p>new</p>");
+    }
+
+    /// An edit's print tells it from any other with the same words: its
+    /// formatting, who it mentions, where a link goes, its quote, its
+    /// delivery option, a post's subject or who may reply; and there is none
+    /// where what the edit leaves can't be told before it's sent (TASK-1179;
+    /// Codex on #1155).
+    #[test]
+    fn an_edits_print_is_of_more_than_its_words() {
+        let before = MessageView {
+            importance: "high".into(),
+            files: super::super::files::parse_files(
+                &serde_json::json!([{ "objectUrl": "https://x/a.txt", "fileName": "a.txt" }]),
+            ),
+            ..Default::default()
+        };
+        assert_eq!(before.files.len(), 1);
+        let none = EditExtras::default();
+        let quote = Quote {
+            message_id: "1794032815852".into(),
+            sender_mri: "8:orgid:r".into(),
+            sender_name: "R".into(),
+            preview: "hi".into(),
+        };
+        let of = |content: &str, q: Option<&Quote>, m: Option<&[OutMention]>, x: &EditExtras| {
+            edited_print(&before, content, q, m, x, "8:orgid:me")
+        };
+        let ann = |mri: &str| {
+            teams_html_with_media(
+                &format!("<p>hi <a href=\"mention:{mri}#p1\">Ann</a></p>"),
+                &[],
+            )
+        };
+        let (to_a, a) = ann("8:orgid:a");
+        let (to_b, b) = ann("8:orgid:b");
+        let plain = of("<p>hi Ann</p>", None, Some(&[]), &none);
+        let with = |x: EditExtras| of("<p>hi Ann</p>", None, Some(&[]), &x);
+        let prints = [
+            plain.clone(),
+            of("<p>hi <b>Ann</b></p>", None, Some(&[]), &none),
+            of("<p>hi <i>Ann</i></p>", None, Some(&[]), &none),
+            of(&to_a, None, Some(&a), &none),
+            of(&to_b, None, Some(&b), &none),
+            of(
+                "<p>hi <a href=\"https://x.example/1\">Ann</a></p>",
+                None,
+                Some(&[]),
+                &none,
+            ),
+            of(
+                "<p>hi <a href=\"https://x.example/2\">Ann</a></p>",
+                None,
+                Some(&[]),
+                &none,
+            ),
+            of("<p>hi Ann</p>", Some(&quote), Some(&[]), &none),
+            with(EditExtras {
+                importance: Some(String::new()),
+                ..Default::default()
+            }),
+            with(EditExtras {
+                subject: Some("Plans".into()),
+                ..Default::default()
+            }),
+            with(EditExtras {
+                reply_permission: Some("AuthorAndOwners".into()),
+                ..Default::default()
+            }),
+        ];
+        for (i, p) in prints.iter().enumerate() {
+            assert!(p.is_some(), "{i}");
+            assert!(!prints[..i].contains(p), "{i} has another's print");
+        }
+        // As the message is, said again: the same.
+        assert_eq!(
+            with(EditExtras {
+                importance: Some("high".into()),
+                reply_permission: Some(String::new()),
+                ..Default::default()
+            }),
+            plain
+        );
+        // A plain edit keeps the message's own quote and people.
+        let quoting = MessageView {
+            quote: Some(quote.clone()),
+            ..before.clone()
+        };
+        let of_quoting = |q, m| edited_print(&quoting, "<p>hi Ann</p>", q, m, &none, "8:orgid:me");
+        assert_eq!(of_quoting(None, None), of_quoting(Some(&quote), Some(&[])));
+        assert_ne!(of_quoting(None, None), of_quoting(None, Some(&[])));
+        // Can't be told before it's sent.
+        let one = || vec!["x".to_string()];
+        for (what, x) in [
+            (
+                "a file added",
+                EditExtras {
+                    added_files: vec![serde_json::json!("/tmp/b.txt")],
+                    ..Default::default()
+                },
+            ),
+            (
+                "a file taken out",
+                EditExtras {
+                    removed_files: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a Loop component",
+                EditExtras {
+                    loop_component: Some(super::super::outbox::LoopEmbed {
+                        component_url: "https://x/:fl:/p/l".into(),
+                        card_client_id: "54be7bb7".into(),
+                    }),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a Loop component taken out",
+                EditExtras {
+                    removed_loops: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a clip",
+                EditExtras {
+                    ams_references: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a clip taken out",
+                EditExtras {
+                    removed_clips: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a post's other channels",
+                EditExtras {
+                    cross_channels: Some(one()),
+                    ..Default::default()
+                },
+            ),
+        ] {
+            assert_eq!(with(x), None, "{what}");
+        }
     }
 
     #[test]
@@ -10569,6 +11384,23 @@ mod tests {
         assert!(is_unread(&conv("8:orgid:them", "200", None), "8:orgid:me"));
     }
 
+    /// A last message of only a picture the client can't show still makes
+    /// its chat unread: the content has no say (TASK-1139).
+    #[test]
+    fn a_picture_the_client_cant_show_still_makes_its_chat_unread() {
+        for (tag, _) in super::unshown_pic_tests::rejected() {
+            let conv = |from: &str| {
+                serde_json::json!({"id": "19:x@thread.v2",
+                    "properties": {"consumptionhorizon": "100;1;100"},
+                    "lastMessage": {"id": "200", "messagetype": "RichText/Html",
+                        "content": format!("<p>{tag}</p>"),
+                        "from": format!("https://x/contacts/{from}")}})
+            };
+            assert!(is_unread(&conv("8:orgid:them"), "8:orgid:me"), "{tag}");
+            assert!(!is_unread(&conv("8:orgid:me"), "8:orgid:me"), "{tag}");
+        }
+    }
+
     #[test]
     fn unread_counts_any_message_by_someone_else_as_teams_does() {
         // OST TEST 348 invite (ost-test1, 2026-11-29): Randy added ost-test1,
@@ -10636,7 +11468,7 @@ mod tests {
         let v = view_of(&m(c, "8:orgid:me"), "8:orgid:me", "Me").expect("shows");
         // Teams draws the blank paragraphs around the GIF as empty lines.
         assert!(
-            v.html.contains("Look") && v.html.ends_with("<p>&nbsp;</p>"),
+            v.html.contains("Look") && v.html.ends_with(EMPTY_LINE),
             "{}",
             v.html
         );
@@ -10763,7 +11595,10 @@ mod tests {
             parts,
             [
                 (Some(0), ""),
-                (None, "<p>&nbsp;</p><p>wow</p><p>&nbsp;</p>"),
+                (
+                    None,
+                    format!("<p>&nbsp;</p><p>wow</p>{EMPTY_LINE}").as_str()
+                ),
                 (Some(1), "")
             ]
         );
@@ -11889,7 +12724,7 @@ mod review_m9_tests {
 
 #[cfg(test)]
 #[path = "messages_unshown_pic_tests.rs"]
-mod unshown_pic_tests;
+pub(crate) mod unshown_pic_tests;
 
 #[cfg(test)]
 #[path = "messages_net_tests.rs"]
@@ -11898,6 +12733,10 @@ mod net_tests;
 #[cfg(test)]
 #[path = "messages_event_text_tests.rs"]
 mod event_text_tests;
+
+#[cfg(test)]
+#[path = "messages_event_branch_tests.rs"]
+mod event_branch_tests;
 
 #[cfg(test)]
 #[path = "messages_names_net_tests.rs"]
@@ -11918,6 +12757,14 @@ mod edit_form_tests;
 #[cfg(test)]
 #[path = "messages_sanitize_tests.rs"]
 mod sanitize_tests;
+
+#[cfg(test)]
+#[path = "messages_sanitize_branch_tests.rs"]
+mod sanitize_branch_tests;
+
+#[cfg(test)]
+#[path = "messages_compose_branch_tests.rs"]
+mod compose_branch_tests;
 
 #[cfg(test)]
 #[path = "messages_reactors_net_tests.rs"]
@@ -12032,6 +12879,63 @@ mod delta_tests {
         assert_eq!(kept[0].text, "edited");
     }
 
+    /// TASK-0917: a retried send's second copy in the delta, its first
+    /// kept: shown once, the later copy (as merge_pages does across pages).
+    #[test]
+    fn a_delta_drops_a_resend_whose_first_copy_is_kept() {
+        let sent = |id: &str, cmid: &str| MessageView {
+            kind: "message".into(),
+            sender_mri: "8:orgid:aaaa".into(),
+            client_message_id: cmid.into(),
+            ..view(id)
+        };
+        let mut kept = vec![sent("100", "a"), sent("200", "b")];
+        apply_delta(
+            &mut kept,
+            vec![("300".into(), Some(sent("300", "b")))],
+            None,
+        );
+        let ids: Vec<&str> = kept.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["100", "300"]);
+    }
+
+    /// TASK-0917: an ended call's row again in the delta without its
+    /// recordings (only a reaction on it) keeps the recap card it had: the
+    /// recap is folded in from the same answer only. One that brings a
+    /// recap of its own takes that.
+    #[test]
+    fn a_delta_keeps_an_ended_calls_recap() {
+        let call = |id: &str| MessageView {
+            kind: "call".into(),
+            call_state: "ended".into(),
+            call_id: "c1".into(),
+            ..view(id)
+        };
+        let recap = Recap {
+            subject: "Weekly sync".into(),
+            ..Default::default()
+        };
+        let mut kept = vec![MessageView {
+            recap: Some(recap.clone()),
+            ..call("100")
+        }];
+        let mut reacted = call("100");
+        reacted.text = "reacted".into();
+        apply_delta(&mut kept, vec![("100".into(), Some(reacted))], None);
+        assert_eq!(kept[0].text, "reacted");
+        assert_eq!(kept[0].recap.as_ref(), Some(&recap));
+        let newer = Recap {
+            subject: "Weekly sync, renamed".into(),
+            ..Default::default()
+        };
+        let with_own = MessageView {
+            recap: Some(newer.clone()),
+            ..call("100")
+        };
+        apply_delta(&mut kept, vec![("100".into(), Some(with_own))], None);
+        assert_eq!(kept[0].recap.as_ref(), Some(&newer));
+    }
+
     /// TASK-0917 (Codex on #824): the writes that change what a
     /// conversation's timeline or thread shows are counted; your read
     /// position and reads aren't.
@@ -12093,3 +12997,7 @@ mod delta_tests {
 #[cfg(test)]
 #[path = "messages_edit_keeps_tests.rs"]
 mod edit_keeps_tests;
+
+#[cfg(test)]
+#[path = "messages_blank_lines_tests.rs"]
+mod blank_lines_tests;

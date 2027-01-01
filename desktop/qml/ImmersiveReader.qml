@@ -24,7 +24,7 @@ Popup {
     width: parent ? parent.width : 0; height: parent ? parent.height : 0
     padding: 0; modal: true; focus: true
     closePolicy: Popup.CloseOnEscape
-    background: Rectangle { color: "white" }
+    background: Rectangle { color: "white"; PopupStart {} }
     property var chunks: []
     property string state_: ""
     readonly property string requestId: "ir" + Math.floor(Math.random() * 1e9).toString(36)

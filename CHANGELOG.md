@@ -10,6 +10,353 @@ until a release assembles them here
 
 ## [Unreleased]
 
+## [0.6.14] - 2026-12-31
+
+A bug-fix release with privacy fixes for calls. When you ended a meeting for
+everyone, hung up while you were being transferred, or joined a meeting that
+was being recorded, your microphone could be on when it shouldn't have been.
+If you use OST for calls, please update.
+
+- **End meeting turns your microphone, camera and share off at once,**
+  without waiting for Teams' answer. They stay off if Teams refuses to end
+  the meeting. A call you had on hold behind the meeting comes back, still
+  on hold.
+- **Joining a meeting that is being recorded keeps you muted until you have
+  agreed,** also when you join with your microphone on. This holds for a
+  recording or transcript that asks for your agreement.
+- **Hanging up while you are being transferred stops the new call too.**
+  Before, the new call went on by itself once it was answered, with your
+  microphone on and no window. A transfer is also taken only for the call
+  you are in.
+- **A caller somebody transfers to you is answered by itself only in place
+  of the call you are in.** If you have already hung up, it rings. The late
+  end of the call it replaced no longer stops the new one.
+- **Calls: letting go of push-to-talk also mutes you when the meeting had
+  muted everyone and you let go before it answered.** Locking the screen
+  during a call, a room remote's mute and a USB headset's mute button do the
+  same while an unmute is still on its way.
+- **Hold also ends a screen share that is still starting,** and so does the
+  end of the call. Before, the share started in the held call and Resume sent
+  your screen by itself. After the call was over, your screen went on being
+  captured, with nothing sent, until the next share (TASK-1220, TASK-1369).
+- When you come back from a breakout room, a recording that began to ask for
+  your agreement in the meantime is asked about before the meeting goes on
+  with your microphone. A call whose invitation carried no call id no longer
+  takes another call's question.
+- **Manage team and Manage channel: Delete, Leave, Archive, Edit and the
+  other questions act on the team or channel they were opened for,** also
+  when another one's page opens meanwhile.
+- OneDrive: picked files go into the folder they were picked for.
+- A Teams emoji or sticker copied from the box where you write a message and
+  pasted into a meeting's details, an event's description, your status
+  message, Share this file or the teleprompter shows its picture again. Since
+  0.6.12 there was a gap in its place (TASK-1391).
+- **An avatar you turn on in a one-to-one call stays your video while the
+  call answers.** Your video starts there only once the call has answered. If
+  you opened Camera's menu again before that, your real camera became the
+  camera again and could start in your avatar's place. Now what you turned on
+  starts, and the menu doesn't change the camera while your video is starting.
+- **A restart of OST no longer leaves the web page of the run before it in
+  memory.** When OST restarted itself, for example with Save and restart, the
+  process behind its open page went on running, with 70 to 80 MB on the
+  sign-in page, and a second restart left another one. Files OST had open
+  stayed open as well.
+- Settings > Calls: changing one of a delegate's permissions leaves the
+  delegate's other permissions as they are in Teams.
+- Marking a channel's posts as read no longer runs into a fault in Qt before
+  6.12 that can crash OST (TASK-1372).
+- Security: another program on the same computer could cut OST off from the
+  desktop's message bus, or make it use up memory, with one message
+  (RUSTSEC-2026-0740, zbus 6.10.0).
+- With your avatar or one of Teams' video filters turned off, OST no longer
+  keeps a processor core busy, and a filter's page that was closed no longer
+  blocks the next one (TASK-0657).
+- OST asks Teams for your personal settings less often: the parts that need
+  them share one answer for up to a minute. A favorite or a team order you
+  change in Teams can therefore show in OST up to a minute later
+  (TASK-0883).
+
+## [0.6.13] - 2026-12-28
+
+A bug-fix release with a privacy fix: if an avatar stood in for your camera
+in a call, "Turn off Avatars" could turn your real camera on while OST showed
+it as off. If you use avatars in calls, please update. In the calendar, a
+dialog left open or a file still uploading could land on a meeting opened
+afterwards; that's fixed too.
+
+- **"Turn off Avatars" could turn your real camera on.** In a call with an
+  avatar as your video, the button turned your video off and made your real
+  camera the call's camera again. That second step could start the camera
+  while OST showed it as off. This could happen since 0.2.0. Now the button
+  only turns your video off, and your camera starts when you turn it on
+  yourself. Picking another camera during a call also starts it only if your
+  video is really on, and while an avatar is your video, the avatar stays
+  (TASK-1367).
+- **When a recording asks for your agreement, your camera and screen share
+  stop together with the question.** Before, they were stopped right after
+  it, and only if OST's window already showed them as on. In a call you had
+  just started or answered with your camera on, the camera could therefore
+  stay on although you hadn't agreed. This could happen since 0.5.0, and
+  since 0.6.9 in calls you answered; before that, an answered call didn't
+  ask at all (TASK-1200).
+- **A dialog in the calendar acts only on the meeting it was opened for.**
+  Cancel meeting, Forward, an answer with a note, Edit series, Meeting
+  options, Discard or a file dialog could stay open while the form went on
+  to another meeting, and then acted on that one: it was cancelled,
+  forwarded, changed or closed. They close now when another meeting opens
+  in the form. A file still being uploaded, or a save that ends late,
+  counts only for the meeting it was started in (TASK-1358).
+- Calendar: a meeting being written is no longer lost to the keyboard. With
+  an event or a new meeting open, Enter or another key no longer reaches the
+  calendar behind it, which could put a new event in its place. Opening
+  another meeting over one with changes, for example from a chat or with
+  Alt+N, asks "Discard event" first (TASK-1347).
+- **A cloud file picked in a chat's Shared tab is sent.** The first one you
+  picked never was. A file that can't be read is said now (TASK-1351).
+- **Your own message with a recorded video clip can be edited again.** Since
+  0.6.7 the edit box showed an empty frame for the clip, and the edit
+  couldn't be saved until you deleted that frame. The clip stays in the
+  message, where it was (TASK-1362).
+
+## [0.6.12] - 2026-12-27
+
+A bug-fix release. In a chat opened in its own window, adding or removing
+people, leaving, and renaming the group changed the chat that was open in
+the main window instead. Everyone on 0.6.11 or earlier should upgrade.
+
+- **In a chat's own window, Add people, Remove, Leave, Name group chat and
+  Copy link now act on that chat.** In every release up to now they acted
+  on the chat open in the main window; people you added there could also
+  have received its history, if you chose to include it. If you added or
+  removed people, left or renamed a group from a chat's own window, look at
+  the people and the name of the chat that was open in the main window at
+  that time (TASK-1344).
+- **A file you pick goes to the chat it was picked for.** A file picked in a
+  chat's Shared tab, or in Teams free's Files tab while another upload was
+  running, went to another chat if you opened that one before answering the
+  file dialog. The Shared tab did this since 0.6.0, Teams free's Files tab
+  since 0.4.0. In the same way, a channel's upload went into the folder
+  open by then, and files for a message box into the other chat's box,
+  where you still saw them before sending (TASK-1344).
+- A dialog, picker or menu of a chat closes when another chat opens in its
+  place. Before, it stayed open, and its answer could go to the other chat
+  (TASK-1344).
+- **A Yes to a recording, and a click to unmute, count only for the call you
+  gave them in.** When another call took that call's place at the same
+  moment, they could go to the new one. Its recording could get a Yes you
+  hadn't given there, and the microphone, camera or screen share you had
+  asked for could then start in it. A click to unmute could open its
+  microphone. The click could do this in every release up to now, the Yes
+  since 0.5.0 (TASK-1200).
+- **Leaving a call you answered stops your microphone, camera and sharing
+  at once.** When your sign-in had to be renewed at that moment, they went
+  on until the renewal had come back (TASK-1328).
+- **A chat's drafts and scheduled messages stay with the account they
+  belong to.** When you signed out and another account signed in while OST
+  was still reading them, the first account's drafts could show in the
+  other one and be kept in its file of drafts (TASK-1327).
+- **A channel's notification no longer opens a window that loses what you
+  write.** With "Opening content" set to a new window, the window it opened
+  took your text and files, sent nothing and emptied its box. The
+  notification now opens the channel, and a box that can't send keeps what
+  you wrote and says why.
+- **After the desktop's message bus or its keyring was restarted, your
+  sign-in is saved again, and signing out removes it.** Before, both failed
+  until OST was started again, with a line in the log only (TASK-1331).
+- **After the system's message bus was restarted, OST follows your screen
+  lock and the network again.** Before, "Turn off my camera and mic when my
+  screen locks" did nothing until OST was started again (TASK-1306).
+- Flatpak: screen sharing, remote control, the camera and the global call
+  keys get the desktop's portal again after OST has read its sign-in. The
+  connection they share was lost with the one the sign-in was read on
+  (TASK-1325).
+- Meetings: after you changed your microphone in the lobby, the others
+  could miss your next change once you were let in. They saw you muted while
+  your microphone was on, or not muted while it was off. Now they see it as
+  it is (TASK-1320).
+- The icons on cards and the pictures in a message box are fetched by OST's
+  own checked download now; Qt opens no network connection for them. With
+  that, CVE-2026-120664 in the OpenSSL that the AppImage and tarball carry
+  no longer affects OST (0.6.10's known issue).
+- High contrast: OST's own notifications can be read: the sender, the text
+  and the buttons are white on a black card with a white edge, as in Teams.
+  They were white on white (TASK-1309).
+- High contrast: "Give control" and "Take control" can be read when someone
+  asks for control of your screen or has it; they were white on light blue
+  (TASK-1309).
+- A notification's quick reactions say which one each is to a screen reader
+  ("Like emoji"), not "React with undefined" (TASK-1310).
+
+## [0.6.11] - 2026-12-27
+
+A bug-fix release. In some calls OST didn't notice that a recording had
+begun to ask for your consent, so your microphone, camera or sharing could
+be on in it without your agreement. Everyone on 0.6.10 or earlier should
+upgrade.
+
+- **A recording that starts asking for your consent is no longer missed.**
+  In 0.5.0 to 0.6.10, OST lost that question when it came while you were in
+  a breakout room or waited in the meeting's lobby to come back, while a
+  call you placed was still ringing, or while a call was being transferred.
+  Nobody asked you then, and your microphone could be on in the recording;
+  a video call you placed also started its camera. OST now takes the
+  question for the call it belongs to, shuts your microphone and camera
+  there, and asks you before they can come on again (TASK-1321).
+- **A second call you start to ask someone first asks for your consent
+  too.** In 0.5.0 to 0.6.10, OST lost the question of a recording that began
+  asking in that second call. Your microphone could be on in that recording
+  from then on, and once the calls were merged or the first one ended, your
+  camera and sharing worked in it too, without your agreement. Its
+  microphone now stays off, and the first call's with it, and OST asks you
+  before your microphone, camera or sharing can come on in it (TASK-1324).
+- **A consent question left over from the last call closes with it.** "Do
+  you agree to the use of your audio and video?" stayed open in the next
+  call, where Yes would have agreed to a recording there that nobody had
+  asked about (TASK-1257).
+- **Changing one of your channel meetings no longer removes the people
+  invited to it.** Changing the title or dragging the meeting right after
+  opening it, before its people had loaded, took them all off when the
+  update was sent. With a personal account, an event opened with Edit on
+  its card now shows its invitees, and adding someone who is invited
+  already no longer removes the others (TASK-1256).
+- **Changing an event right after opening it no longer empties its text.**
+  When you had opened another event before, an update sent before the
+  event's details had loaded took its agenda and the join details in its
+  text away for everybody. What you type before they have loaded stays,
+  above the event's own text (TASK-1276).
+- **Editing a message keeps its quoted lines as a quote.** Until now,
+  editing a message that held a quote sent the quoted lines back as plain
+  text, although nobody had touched them (TASK-1255).
+- **A team you create from scratch on the Create a team page asks before
+  it discards what you typed.** The dialog has its Close button there too,
+  as Teams has. Before, Cancel threw everything away at once, and could
+  open the template under it as well.
+- **Removing an email reminder while you edit another one no longer loses
+  a reminder.** With a reminder above the one you were editing removed,
+  Save wrote your changes over the reminder after it (TASK-0857).
+- In the lists of people for "/call", for adding someone to a call and for
+  voicemail and forwarding in Settings, Enter takes the person you marked,
+  even if the list has changed since. Before, it took whoever had moved into
+  that row, and rang or saved them at once (TASK-1272).
+
+## [0.6.10] - 2026-12-27
+
+A security and bug-fix release. A call you put on hold no longer goes on
+sending your camera or your screen, and the other side of a call can no
+longer make OST use a lot of processor time or memory. Everyone on 0.6.9
+or earlier should upgrade.
+
+Known issue: the AppImage and tarball carry Ubuntu 26.04's OpenSSL 3.5.5
+for systems without OpenSSL 3 of their own. CVE-2026-120664 no longer
+affects OST's calls (see below), but it still affects the check of a
+server's certificate when OST loads a few pictures from Microsoft's
+servers: someone who controls the network in between can make OST use
+processor time, and the connection is then refused. Ubuntu has no fixed
+package for CVE-2026-95690 (low severity) either; a call's other side can
+now use it for much less memory than before. On systems with their own
+OpenSSL 3, OST uses that one.
+
+- **A call on hold sends nothing of your camera or screen.** In 0.6.9 and
+  earlier, Hold silenced your microphone only: your camera (or avatar) and
+  a screen you shared went on being sent to the other side. Hold now stops
+  both the moment you press it, as Teams does: your share ends, and your
+  camera comes back with Resume if it was on. If the hold is refused,
+  everything goes on as before. The same goes for a call held because you
+  took another one or asked someone first, and for a meeting you left for
+  its breakout room; there, the camera stays off until you turn it on
+  again (TASK-1220).
+- **The other side of a call can no longer slow OST down or fill its
+  memory.** Live text, live transcript lines and the call's data channel
+  now have limits: 2,000 characters a line and 100 lines of live text,
+  4,000 characters a transcript line, 200 lines of them in a call between
+  two people, and 16 streams. The window takes in new text once a frame
+  instead of with every letter (TASK-1086).
+- **In calls, OST no longer checks a certificate chain it never used**
+  (CVE-2026-120664): a call is secured by the fingerprint its setup
+  carries, but OpenSSL also built and checked the chain the other side
+  sent, which could be made to take up to a minute of processor time. The
+  other side's certificates may take 32 KB at most (TASK-1086).
+- Security: on some systems, another program on the same computer could
+  cut OST off from the desktop's message bus with one message
+  (RUSTSEC-2026-0724, zbus 6.9.0).
+- OST no longer stays stuck at start without a window when the system's
+  sound devices don't answer in the first seconds, for example while
+  the sound service is still starting or devices change: it waits up to
+  8 seconds, then starts once more by itself, and tells you if sound
+  still isn't ready. Links and windows you open from another app in
+  that moment are opened after the restart, and a restart into another
+  account stays one (TASK-1202).
+- Drafts: a draft still on its way to your other devices when another
+  account signs in is no longer sent, changed or deleted with the new
+  account's sign-in, and a drafts list read for the account before isn't
+  taken in for the new one (TASK-1153).
+
+## [0.6.9] - 2026-12-26
+
+A bug-fix release. A meeting that called you in, or a call OST answered
+in Teams Rooms mode, now asks for your consent to a recording, as Teams
+does. Everyone on 0.6.8 or earlier should upgrade.
+
+- **A meeting that called you in asks for your consent to a recording.**
+  In 0.5.0 to 0.6.8, a meeting that called you in (for example when
+  someone added you to a running meeting), or a call OST answered in
+  Teams Rooms mode, didn't ask for your consent to a recording: your
+  microphone, camera and sharing stayed on while the recording needed
+  everyone's agreement, and the notice said that attending meant agreeing.
+  OST now asks, as Teams does, and holds them until you agree (TASK-1200).
+
+## [0.6.8] - 2026-12-25
+
+A bug-fix release. Editing a scheduled message no longer takes off its
+files, link previews, cards or a channel post's subject, and an edit
+Teams refused, throttled or that was made offline comes back to you
+instead of being lost. Files with a scheduled time keep their time when
+you switch chats. When another account signs in in the same window,
+notifications for the one before no longer appear there. Everyone on
+0.6.7 or earlier should upgrade.
+
+Known limit: if the connection's address changes in the same moment you
+enter or leave a breakout room, the notice 'OST isn't getting updates
+about this meeting' can stay on although updates arrive; the fix comes
+with the next feature release.
+
+Known limit: when an organization refuses an account, or its sign-in
+runs out, chats you opened in their own windows can stay on screen, with
+what they showed, until you close them or OST restarts. Close them
+before someone else uses the computer. The next feature release closes
+them for you.
+
+Known issue: the AppImage and tarball carry Ubuntu 26.04's OpenSSL 3.5.5
+for systems without OpenSSL 3 of their own. It's affected by
+CVE-2026-95690 (low severity); Ubuntu has no fixed package yet. On systems
+with their own OpenSSL 3, OST uses that one.
+
+- **Files (or a poll) with a scheduled time and no text keep their time
+  when you switch to another chat and back**, so Send still refuses
+  files with a schedule instead of sending them at once; a quote or
+  delivery option set there comes back too (TASK-0978).
+- **An edit of a scheduled message that Teams refused, that was
+  throttled, or that was made offline is no longer lost**: Edit on the
+  message brings back the words, pictures, quote and time, and if the
+  message goes out or is deleted elsewhere first, the edit goes back
+  into the chat's message box as a draft and you are told (TASK-1001).
+- **Editing a scheduled message no longer takes off what it carries.** In
+  0.6.0 to 0.6.7, saving an edit of a scheduled message removed its files,
+  its link previews, its cards (a poll, an app's card, an announcement's
+  banner) and a channel post's subject and title, and nothing said so; the
+  edit box also offered to attach files that then didn't go. An edit now
+  keeps all of these, and the box no longer offers to attach files. If the
+  message has gone out in the meantime, the edit isn't written onto it: it
+  comes back into the message box (TASK-1165).
+- **Notifications for the account before no longer appear after another one
+  signs in.** In 0.6.7 and earlier, when an account's sign-in was refused by
+  its organization or ran out, and someone then signed in with another
+  account in the same window, notifications for the first account could
+  still appear there for up to an hour, with sender and preview. OST now
+  restarts itself when another account signs in; a call still running is
+  ended first. Without a keyring it asks for the sign-in once more and says
+  why (TASK-1153).
+
 ## [0.6.7] - 2026-12-25
 
 A bug-fix release. Editing a message no longer silently loses its

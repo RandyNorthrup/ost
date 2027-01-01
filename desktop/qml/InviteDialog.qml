@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls
@@ -39,6 +40,9 @@ Popup {
     property bool copied: false
     Timer { id: copiedTimer; interval: 2000; onTriggered: root.copied = false }
     onClosed: { copied = false; dimmed = false }
+    // Another call took the window without this one ending first (a held
+    // one brought back): the link is that call's now (TASK-1426).
+    onLinkChanged: close()
     /// Open as Teams does when you land in your Meet now alone.
     function openOnLanding() { dimmed = true; open() }
 
@@ -95,19 +99,19 @@ Popup {
     component InviteButton: Item {
         id: ib
         /// The window's theme, typed: read it as ib.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         property string icon
         property string label
         signal clicked()
         x: 24; width: 352; height: 48
-        FluentSurface { anchors.fill: parent; depth: 4; radius: 4; color: ibHover.hovered ? ib.th.menuHover : ib.th.surface; borderColor: ib.th.stroke }
-        FluentIcon { x: 17.7; anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 16; color: ib.th.text }
+        FluentSurface { id: buttonFill; anchors.fill: parent; depth: 4; radius: 4; color: ibHover.hovered ? ib.th.menuHover : ib.th.surface; borderColor: ib.th.stroke }
+        FluentIcon { x: 17.7; anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 16; color: ib.th.onFill(buttonFill, ib.th.text) }
         Text {
             x: 46.7; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: ib.label
             font.family: ib.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: ib.th.text
+            color: ib.th.onFill(buttonFill, ib.th.text)
         }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }

@@ -205,6 +205,16 @@ impl OpQueue {
     }
 }
 
+/// The same call's queue ([`OpQueue::same`]): what tells calls apart where
+/// one may have no id.
+impl PartialEq for OpQueue {
+    fn eq(&self, other: &Self) -> bool {
+        self.same(other)
+    }
+}
+
+impl Eq for OpQueue {}
+
 impl std::fmt::Debug for OpQueue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("OpQueue")

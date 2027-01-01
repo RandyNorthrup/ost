@@ -42,6 +42,18 @@ pub fn roaming_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// What tells a draft's text apart (`content`: its HTML; its quote and
+/// whitespace aside, as the service writes both its own way), without
+/// holding the text: a digest of it, in hex.
+pub fn text_mark(content: &str) -> String {
+    use sha2::Digest;
+    let (_, text) = super::messages::split_quote(content);
+    let text = text.replace("&nbsp;", " ");
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let hash = sha2::Sha256::digest(words.as_bytes());
+    hash[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// A draft as it roams: what the chat service keeps for it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Roamed {
@@ -220,29 +232,33 @@ pub fn roamed_from(page: &serde_json::Value) -> Vec<Roamed> {
 }
 
 /// The drafts list (scheduled messages and roamed drafts):
-/// `GET v1/users/ME/drafts`.
+/// `GET v1/users/ME/drafts`; for a chat's open (`drafts_kept::for_open`)
+/// the one kept in this run, while nothing changed it.
 pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
     use super::missing::{What, asked, found_missing, known_missing};
-    // (An account with no drafts has no list: its 404 is kept until a
-    // draft is written or a push names 48:drafts; TASK-0916.)
-    if known_missing(client, What::Drafts) {
-        return Ok(serde_json::json!({ "drafts": [], "missing": true }));
-    }
-    let at = asked(What::Drafts);
-    let url = format!(
-        "{}/v1/users/ME/drafts?pageSize=200",
-        client.chat_service_url()
-    );
-    let resp = match client.chat_get(&url).await {
-        Ok(r) => r,
-        Err(e) if e.to_string().contains("HTTP 404") => {
-            found_missing(client, What::Drafts, at);
-            // ("missing": no list to judge a draft gone by: TASK-1001.)
+    super::drafts_kept::page(client, || async move {
+        // (An account with no drafts has no list: its 404 is kept until a
+        // draft is written or a push names 48:drafts; TASK-0916.)
+        if known_missing(client, What::Drafts) {
             return Ok(serde_json::json!({ "drafts": [], "missing": true }));
         }
-        Err(e) => return Err(e),
-    };
-    resp.json().await.context("Drafts reply")
+        let at = asked(What::Drafts);
+        let url = format!(
+            "{}/v1/users/ME/drafts?pageSize=200",
+            client.chat_service_url()
+        );
+        let resp = match client.chat_get(&url).await {
+            Ok(r) => r,
+            Err(e) if e.to_string().contains("HTTP 404") => {
+                found_missing(client, What::Drafts, at);
+                // ("missing": no list to judge a draft gone by: TASK-1001.)
+                return Ok(serde_json::json!({ "drafts": [], "missing": true }));
+            }
+            Err(e) => return Err(e),
+        };
+        resp.json().await.context("Drafts reply")
+    })
+    .await
 }
 
 /// Roam a new draft; the service's id for it.
@@ -293,6 +309,28 @@ pub async fn delete(client: &TeamsClient, id: &str) -> Result<()> {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A draft's text is told apart by its words: whitespace and the quote
+    /// before it, which Teams writes its own way, aside; and the mark says
+    /// nothing of them.
+    #[test]
+    fn a_drafts_mark_is_its_words() {
+        let mark = text_mark("<p>on my way</p>");
+        assert_eq!(mark.len(), 32);
+        assert!(mark.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_eq!(text_mark("<p>on&nbsp;my\n  way</p>"), mark);
+        let quote = super::super::messages::Quote {
+            message_id: "1797953783192".into(),
+            sender_mri: "8:orgid:aaaa".into(),
+            sender_name: "OST Test 1".into(),
+            preview: "the question".into(),
+        };
+        let card = super::super::draft_quote::html(&quote);
+        assert_eq!(text_mark(&(card + "<p>on my way</p>")), mark);
+        for other in ["<p>on my way home</p>", "<p><b>on</b> my way</p>", ""] {
+            assert_ne!(text_mark(other), mark, "{other}");
+        }
+    }
 
     const CHAT: &str = "19:4287e791-1b98-4963-8b94-281c50472683_9edcc62f-2f4b-4f55-bbf9-02c7cbaadbb5@unq.gbl.spaces";
 

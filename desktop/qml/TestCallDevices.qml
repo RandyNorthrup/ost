@@ -36,6 +36,12 @@ Rectangle {
         try { const v = JSON.parse(Backends.call.videoDevices()); cameras = v.devices || []; camera = v.current || "" } catch (e) { cameras = [] }
     }
     onVisibleChanged: if (visible) reload()
+    Connections { target: Backends.call; enabled: pane.visible; function onAudioDevicesRevChanged() { pane.audio = JSON.parse(Backends.call.audioDevices()) } }
+    /// The devices a picker lists; until they are known, the saved one.
+    function listed(names, setting) {
+        const saved = Backends.settings.setting(setting)
+        return audio.known === false && saved && saved !== "default" ? [saved] : names
+    }
 
     component Label: Text {
         x: 22.7; height: 17.1
@@ -84,7 +90,7 @@ Rectangle {
     Label { y: 122; text: qsTr("Speaker") }
     OutlineDropdown {
         x: 22.7; y: 144.1; width: 308.1; height: 30
-        readonly property var values: ["default"].concat(pane.audio.outputs)
+        readonly property var values: ["default"].concat(pane.listed(pane.audio.outputs, "speakerDevice"))
         options: values.map(v => ({ label: v === "default" ? (pane.audio.defaultOutput || qsTr("Default")) : v }))
         current: Math.max(0, values.indexOf(Backends.settings.setting("speakerDevice") || "default"))
         accessibleName: qsTr("Speaker")
@@ -93,7 +99,7 @@ Rectangle {
     Label { y: 190.1; text: qsTr("Microphone") }
     OutlineDropdown {
         x: 22.7; y: 212.3; width: 308.1; height: 30
-        readonly property var values: ["default"].concat(pane.audio.inputs)
+        readonly property var values: ["default"].concat(pane.listed(pane.audio.inputs, "micDevice"))
         options: values.map(v => ({ label: v === "default" ? (pane.audio.defaultInput || qsTr("Default")) : v }))
         current: Math.max(0, values.indexOf(Backends.settings.setting("micDevice") || "default"))
         accessibleName: qsTr("Microphone")

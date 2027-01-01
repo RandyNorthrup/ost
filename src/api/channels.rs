@@ -1754,18 +1754,8 @@ pub async fn new_posts_at_bottom(client: &TeamsClient) -> Result<bool> {
 /// See new posts at top / at bottom: Teams' user property
 /// `enableChannelsV2` ("false": newest at the top).
 pub async fn set_new_posts_at_bottom(client: &TeamsClient, bottom: bool) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=enableChannelsV2",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "enableChannelsV2": if bottom { "true" } else { "false" } }),
-        )
-        .await?;
-    Ok(())
+    let body = serde_json::json!({ "enableChannelsV2": if bottom { "true" } else { "false" } });
+    super::user_props::write(client, "enableChannelsV2", &body).await
 }
 
 /// The team's admin settings (its `spaceAdminSettings` thread property, a

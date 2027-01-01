@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // A channel meeting's calendar card in its post (Teams' pre-state schedule
 // meeting banner, `pre-state-schedule-meeting-banner-renderer`; TASK-0265,
@@ -30,6 +31,8 @@ import QtQuick.Controls.Basic
 //   the text column ends 10 before More options (190.7 wide there); the
 //   title wraps to two lines and the start wraps too (no clamp), and the
 //   banner grows (105.3 tall) with the icon and buttons centred.
+// - By keyboard (TASK-0857): the banner, More options and Join are a Tab stop
+//   each, pressed by Enter or Space; once cancelled, none is.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -40,6 +43,18 @@ Rectangle {
     property bool organizer: false
     signal join()
     signal openDetails()
+    // (The buttons go once cancelled, but keep the focus hidden: on to the
+    // banner, which stays a stop while the keyboard is on it.)
+    onCancelledChanged: if (cancelled && (moreButton.activeFocus || joinButton.activeFocus)) root.forceActiveFocus(Qt.OtherFocusReason)
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
     readonly property bool cancelled: !!meeting && meeting.cancelled === true
     readonly property string title: !meeting ? "" : meeting.title || qsTr("No title")
     readonly property string when: {
@@ -122,6 +137,13 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(moreButton, moreMenu.opened ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: moreMenu.open() }
+            function openByKeys() { moreMenu.open(); moreMenu.focusRing = true }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) moreButton.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) moreButton.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) moreButton.openByKeys() }
+            FocusOutline {}
+            Accessible.onPressAction: moreButton.openByKeys()
             ToolTip.visible: moreHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
             Accessible.role: Accessible.Button; Accessible.name: qsTr("More options")
             MenuPopup {
@@ -140,10 +162,22 @@ Rectangle {
             Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(joinButton, root.th.textStrong) }
             HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.join() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.join() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.join() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.join() }
+            FocusOutline {}
+            Accessible.onPressAction: root.join()
             ToolTip.visible: joinHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Join meeting")
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Join meeting")
         }
     }
-    Accessible.role: Accessible.Grouping
+    activeFocusOnTab: !root.cancelled || activeFocus
+    Keys.onReturnPressed: e => { if (KeyPress.acts(e, !root.cancelled)) root.openDetails() }
+    Keys.onEnterPressed: e => { if (KeyPress.acts(e, !root.cancelled)) root.openDetails() }
+    Keys.onSpacePressed: e => { if (KeyPress.acts(e, !root.cancelled)) root.openDetails() }
+    FocusOutline {}
+    Accessible.onPressAction: if (!root.cancelled) root.openDetails()
+    Accessible.role: root.cancelled ? Accessible.Grouping : Accessible.Button
     Accessible.name: (root.cancelled ? qsTr("Cancelled.") + " " : "") + root.title + ". " + root.when
 }

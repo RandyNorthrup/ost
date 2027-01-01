@@ -1147,13 +1147,10 @@ async fn owa_upload(action: &str, request: &Value, bytes: Vec<u8>) -> Result<Val
         None,
     )
     .await?;
-    let tenant = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.tenant_id())
-        .unwrap_or_default();
-    let anchor = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     // encodeURI: everything but A-Z a-z 0-9 ;,/?:@&=+$-_.!~*'()# is escaped.
@@ -1276,13 +1273,10 @@ pub async fn find_meeting_times(req: &Value) -> Result<Value> {
         None,
     )
     .await?;
-    let tenant = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.tenant_id())
-        .unwrap_or_default();
-    let anchor = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     let mut http = crate::auth::token_hosts::http_client()

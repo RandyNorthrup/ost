@@ -37,6 +37,7 @@ fn main() {
         "qml/MessagesLoadError.qml",
         "qml/Avatar.qml",
         "qml/StatusBanner.qml",
+        "qml/CallRinger.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",
@@ -58,6 +59,7 @@ fn main() {
         "qml/CallInOneOnOne.qml",
         "qml/NewTeamJump.qml",
         "qml/NewChatFirstMessages.qml",
+        "qml/HeldMessages.qml",
         "qml/QuickMessageSender.qml",
         "qml/MeetNowTitle.qml",
         "qml/ComposeSend.qml",
@@ -69,6 +71,7 @@ fn main() {
         "qml/MeetingForm.qml",
         "qml/InviteNotes.qml",
         "qml/PopupCloseButton.qml",
+        "qml/PopupStart.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
         "qml/OutlookAcceptableTimes.qml",
@@ -93,6 +96,7 @@ fn main() {
         "qml/ChatSharedTab.qml",
         "qml/StoreView.qml",
         "qml/StoreButton.qml",
+        "qml/CardGrid.qml",
         "qml/QuantityBox.qml",
         "qml/DeviceDetailsDialog.qml",
         "qml/DeviceCartDialog.qml",
@@ -101,6 +105,7 @@ fn main() {
         "qml/WebAppWeb.qml",
         "qml/WebAppPrinter.qml",
         "qml/AppDetailsDialog.qml",
+        "qml/AppScreenshots.qml",
         "qml/ContextlessDialog.qml",
         "qml/AgentStore.qml",
         "qml/AboutBotDialog.qml",
@@ -118,6 +123,10 @@ fn main() {
         "qml/MenuPopup.qml",
         "qml/RovingRow.qml",
         "qml/RovingColumn.qml",
+        "qml/RovingGrid.qml",
+        "qml/FocusFollow.qml",
+        "qml/TextLinks.qml",
+        "qml/SuggestMark.qml",
         "qml/FluentSurface.qml",
         "qml/Emoticon.qml",
         "qml/QuoteCard.qml",
@@ -130,6 +139,7 @@ fn main() {
         "qml/PeopleTagPicker.qml",
         "qml/AddPeopleDialog.qml",
         "qml/EmojiPanel.qml",
+        "qml/EmojiCategoryIcon.qml",
         "qml/FunAnimation.qml",
         "qml/FunPicker.qml",
         "qml/CustomEmojiAdd.qml",
@@ -194,6 +204,8 @@ fn main() {
         "qml/TransferDialog.qml",
         "qml/PersonalRefusedDialog.qml",
         "qml/SignOutDialog.qml",
+        "qml/NavHistory.qml",
+        "qml/JoinTeamDialog.qml",
         "qml/MeetingFileShareDialog.qml",
         "qml/LiveMeetingsDialog.qml",
         "qml/AudioFlyout.qml",
@@ -251,12 +263,21 @@ fn main() {
         "qml/AppIcon.qml",
         "qml/TabAboutDialog.qml",
         "qml/MeetingTabDialog.qml",
+        "qml/FocusRing.qml",
+        "qml/KeyStop.qml",
+        "qml/FieldLine.qml",
+        "qml/FieldLines.qml",
+        "qml/FieldUnderline.qml",
         "qml/TabConfigDialog.qml",
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",
         "qml/ImmersiveReader.qml",
         "qml/ImmersiveReaderWeb.qml",
         "qml/EventsView.qml",
+        "qml/EventButton.qml",
+        "qml/EventFormWindow.qml",
+        "qml/EventFormWindows.qml",
+        "qml/UnsavedChangesDialog.qml",
         "qml/EventPeoplePicker.qml",
         "qml/EventStagePreview.qml",
         "qml/MeetingRecapsView.qml",
@@ -369,6 +390,8 @@ fn main() {
         "qml/SearchView.qml",
         "qml/SearchCarousel.qml",
         "qml/OneDriveShare.qml",
+        "qml/SharedLinkPage.qml",
+        "qml/LinkScopeBadge.qml",
         "qml/SharePeoplePicker.qml",
         "qml/SharePointPicture.qml",
         "qml/OdspCopilotPane.qml",
@@ -411,6 +434,9 @@ fn main() {
         "qml/SeeMoreRules.qml",
         "qml/SeeMoreLink.qml",
         "qml/UndoDeleteButton.qml",
+        "qml/DeleteFailedNotice.qml",
+        "qml/MissedChannels.qml",
+        "qml/MissedChannelsButtons.qml",
         "qml/JumpButton.qml",
         "qml/ChannelCard.qml",
         "qml/ChatNotifyFlyout.qml",
@@ -502,7 +528,12 @@ fn main() {
         .collect();
     harness_modes.sort();
     harness_modes.push("qml/HarnessModes.qml".to_string());
-    let singletons = ["qml/IconCache.qml", "qml/Mri.qml", "qml/Presence.qml"];
+    let singletons = [
+        "qml/EmojiNames.qml",
+        "qml/IconCache.qml",
+        "qml/Mri.qml",
+        "qml/Presence.qml",
+    ];
     // A .qml or .js file is built in only when it is listed here. One in
     // qml/ that no list has stops the build (src/qml_list.rs, TASK-0938):
     // it would build fine and be missing at run time.
@@ -711,6 +742,7 @@ fn main() {
         .file("src/rich_text.rs")
         .file("src/clip_frames.rs")
         .file("src/clip_mask.rs")
+        .file("src/pdf_pages.rs")
         .file("src/camera_feed.rs")
         .file("src/web_sso.rs")
         .qt_module("Quick")
@@ -736,7 +768,9 @@ fn main() {
                 cc.define("OST_TEST_HARNESS", None);
             }
             cc.file("src/webengine.cpp");
+            cc.file("src/web_gpu_probe.cpp");
             cc.file("src/native.cpp");
+            cc.file("src/pdfpages.cpp");
             cc.file("src/a11ypress.cpp");
             cc.file("src/netguard.cpp");
             cc.file("src/i18n.cpp");
@@ -754,7 +788,9 @@ fn main() {
         })
     };
     println!("cargo::rerun-if-changed=src/webengine.cpp");
+    println!("cargo::rerun-if-changed=src/web_gpu_probe.cpp");
     println!("cargo::rerun-if-changed=src/native.cpp");
+    println!("cargo::rerun-if-changed=src/pdfpages.cpp");
     println!("cargo::rerun-if-changed=src/a11ypress.cpp");
     println!("cargo::rerun-if-changed=src/netguard.cpp");
     println!("cargo::rerun-if-changed=src/i18n.cpp");
@@ -1165,8 +1201,14 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
     ]);
     cmd.args(["-fvisibility-inlines-hidden", "-DQT_NO_DEBUG"]);
     // Qt's headers as system headers, the base folder and each module's.
+    // Not /usr/include itself, where Flatpak's KDE runtime has Qt's base
+    // folder: the compiler searches it anyway, and -isystem would move it
+    // ahead of libstdc++'s own, whose <cstdlib> then finds no <stdlib.h>
+    // after it.
     let mut include = |d: &std::path::Path| {
-        cmd.arg("-isystem").arg(d);
+        if d != std::path::Path::new("/usr/include") {
+            cmd.arg("-isystem").arg(d);
+        }
     };
     for dir in header_dirs.iter().filter(|d| d.join("QtCore").is_dir()) {
         include(dir.as_path());

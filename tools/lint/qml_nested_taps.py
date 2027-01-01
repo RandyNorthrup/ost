@@ -29,6 +29,13 @@ conditions that plainly exclude each other take one out. This is not a QML
 engine, so a pair that can't really be hit may be reported; the exemption
 below is for those.
 
+The other way round, a Text (or Label) with one of these policies on its own
+TapHandler is a finding too: a Text takes the left press itself and gives it
+back, so a Flickable or MouseArea under it gets the press, the handler's grab
+is cancelled and the click is lost. The handler belongs on an Item over the
+words: `Item { anchors.fill: parent; TapHandler { … } }`. This one has neither
+a baseline nor an exemption.
+
 There are no blanket or per-file exemptions. A single accepted inner site may
 carry a comment on its line, the comment line immediately above it, or inside
 its own body:
@@ -485,7 +492,7 @@ def subst_bools(expr, rid, known_bools):
 
 def site_exemption(src, o):
     """Single-site `// nested-tap: <why>` on `o`'s own line, the comment-only
-    line immediately above it, or inside `o['raw']`. Returns None if absent,
+    line immediately above it, or among the comments of its own body. Returns None if absent,
     '' if missing a reason, or the reason text."""
     line_start = src.rfind("\n", 0, o["start"]) + 1
     line_end = src.find("\n", o["start"])
@@ -494,7 +501,7 @@ def site_exemption(src, o):
     prev = src[prev_start : max(prev_start, line_start - 1)]
     if prev.strip().startswith("//"):
         near = prev + "\n" + near
-    m = EXEMPT.search(near) or EXEMPT.search(o["raw"])
+    m = EXEMPT.search(near) or EXEMPT.search(o["comments"])
     if not m:
         return None
     reason = m.group(1).strip()
@@ -1004,6 +1011,25 @@ def findings(tree):
     return Analyzer(tree).run()
 
 
+def lost_taps(tree):
+    """[(path, line, detail)]: the acting left-click TapHandlers with an
+    exclusive policy that sit on a Text itself."""
+    out = []
+    for path, (src, objs) in tree.files.items():
+        for o in objs:
+            if o["parent"] is None:
+                continue
+            base, text = tree.base(path, o)
+            if base != "TapHandler" or is_default_policy(text) or not is_acting_tap(text):
+                continue
+            if not buttons_overlap(parse_buttons(text), frozenset({"LeftButton"})):
+                continue
+            on = objs[o["parent"]]
+            if tree.base(path, on)[0].rsplit(".", 1)[-1] in ("Text", "Label"):
+                out.append((path, qk.line_of(src, o["start"]), f"{on['type']}'s own {o['type']} loses its click"))
+    return sorted(out)
+
+
 def compare(current, baseline):
     """(failures, notices): a line per file above its baseline count (those
     fail), and one per file below it (the baseline can drop; those pass)."""
@@ -1022,12 +1048,15 @@ def main(argv=None, tree=None):
     ap.add_argument("--report", action="store_true", help="list every finding and the count by file")
     ap.add_argument("--update", action="store_true", help="write the baseline from the tree")
     args = ap.parse_args(argv)
-    found = findings(qk.load_tree() if tree is None else tree)
+    tree = qk.load_tree() if tree is None else tree
+    found, lost = findings(tree), lost_taps(tree)
     bad_exempt = [f for f in found if f[2] == "exemption"]
     nested = [f for f in found if f[2] != "exemption"]
     current = qk.counts(nested)
     if args.report:
         for path, line, _kind, detail in found:
+            print(f"{path}:{line}: {detail}")
+        for path, line, detail in lost:
             print(f"{path}:{line}: {detail}")
         for path, n in sorted(current.items(), key=lambda x: -x[1]):
             print(f"{n:5d} {path}")
@@ -1062,7 +1091,14 @@ def main(argv=None, tree=None):
             "gesturePolicy: TapHandler.ReleaseWithinBounds on the inner handler, "
             "or mark an intentional place `// nested-tap: <why>` (TASK-1217)"
         )
-    if over or bad_exempt:
+    for path, line, detail in lost:
+        print(f"{path}:{line}: {detail}")
+    if lost:
+        print(
+            "qml_nested_taps: over a list or a MouseArea these never fire; put the "
+            "TapHandler on an Item over the words: Item { anchors.fill: parent; TapHandler { … } }"
+        )
+    if over or bad_exempt or lost:
         return 1
     print(f"qml_nested_taps: {len(nested)} nested TapHandlers, none above the baseline")
     return 0

@@ -124,7 +124,7 @@ fn a_reply_with_files_whose_pictures_cant_upload_comes_back() {
     let b = body_of("send_thread_files_html_as");
     assert!(b.contains("upload_compose_pictures_or("), "{b}");
     assert!(
-        b.contains("pictures_failed_files_draft(&paths, &text, &importance)"),
+        b.contains("pictures_failed_files_draft(&paths, &text, &with.importance)"),
         "{b}"
     );
     assert!(b.contains("chat: thread,"), "{b}");
@@ -238,7 +238,7 @@ fn files_with_the_boxs_html_upload_its_pictures_first() {
         assert!(b.contains("self.send_chat_files_html_as("), "{caller}");
         assert!(b.contains("media,"), "{caller}: its pictures");
         assert!(b.contains("quote"), "{caller}: its quote");
-        assert!(b.contains("importance"), "{caller}");
+        assert!(b.contains("            with,\n"), "{caller}: its options");
     }
     let f = body("send_chat_files_html_as");
     let up = f.find("upload_compose_pictures_or(").unwrap();
@@ -254,7 +254,7 @@ fn files_with_the_boxs_html_upload_its_pictures_first() {
         "{}",
         &f[gate..send]
     );
-    assert!(f.contains("pictures_failed_files_draft(&paths, &text, &importance)"));
+    assert!(f.contains("pictures_failed_files_draft(&paths, &text, &with.importance)"));
     assert!(f.contains("give_back_to(RichBack {"));
     // (The files message carries its pictures in its HTML.)
     assert!(f.contains("Some(text),"));
@@ -269,10 +269,10 @@ fn files_whose_pictures_cant_upload_come_back_whole() {
         quote: Some(quote()),
     };
     let d =
-        super::pictures_failed_files_draft("/tmp/a.txt\n cloud:{\"id\":\"x\"}\n\n", &text, "high");
+        super::pictures_failed_files_draft("/tmp/a.txt \ncloud:{\"id\":\"x\"}\n\n", &text, "high");
     assert_eq!(
         d["files"],
-        serde_json::json!(["/tmp/a.txt", "cloud:{\"id\":\"x\"}"])
+        serde_json::json!(["/tmp/a.txt ", "cloud:{\"id\":\"x\"}"])
     );
     assert_eq!(d["html"], BOX_HTML);
     assert_eq!(d["media"][0]["kind"], "pasted");
@@ -660,7 +660,7 @@ fn every_send_way_checks_for_a_lost_picture() {
         ("backend.rs", "draft_teams_form"),
         // The share dialog's note: a text box with no pictures.
         ("backend_files.rs", "share_action"),
-        // A test of the box's export (TASK-1171): HTML compared, nothing sent.
+        // Tests of the box's export (TASK-1171): HTML compared, nothing sent.
         (
             "rich_text.rs",
             "nested_lists_keep_their_structure_every_way_out",
@@ -669,6 +669,20 @@ fn every_send_way_checks_for_a_lost_picture() {
             "rich_text.rs",
             "a_table_gains_no_empty_line_however_often_it_is_edited",
         ),
+        (
+            "rich_text.rs",
+            "a_quote_stays_a_quote_however_often_it_is_edited",
+        ),
+        (
+            "rich_text.rs",
+            "a_mention_in_a_quote_stays_a_mention_of_the_same_person",
+        ),
+        (
+            "rich_text.rs",
+            "an_edited_reply_keeps_its_reply_quote_as_sent",
+        ),
+        ("rich_text.rs", "blank_lines_come_back_from_every_edit"),
+        ("rich_text.rs", "sent"),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut seen = 0;
@@ -853,6 +867,30 @@ fn a_clips_send_clears_only_the_draft_it_had_at_send() {
     assert!(rich.contains("draft_still_at_send("), "{rich}");
 }
 
+/// A message that isn't its chat's draft (New chat's first one) leaves the
+/// draft on the other ways out of the box too: plain text and a clip's
+/// message say so to the send, and opening another chat forgets it
+/// (TASK-1071; the rich way: a_rich_send_that_isnt_the_chats_draft_leaves_it).
+#[test]
+fn plain_text_and_a_clip_that_arent_the_draft_leave_it() {
+    let plain = body_of("send_message");
+    let clip = body_of("send_with_clip");
+    for (body, takes) in [
+        (
+            &plain,
+            "            compose,\n            done,\n            None,\n",
+        ),
+        (&clip, "media_json, compose, done)"),
+    ] {
+        let at = body.find("let done = !compose.keeps_draft;").unwrap();
+        assert!(at > body.find("take_compose()").unwrap(), "{body}");
+        assert!(body[at..].contains(takes), "{body}");
+    }
+    let src = include_str!("backend_chat.rs");
+    let reset = src.find(".next_schedule_ms = None;").unwrap();
+    assert!(src[reset..reset + 120].contains(".next_keeps_draft = false;"));
+}
+
 /// A message with a card picked from an app (no link: the box can't make
 /// it again from its text) that comes back to its box says so: rich and
 /// window messages (rich_back), clip messages (clip_back) and channel
@@ -928,4 +966,95 @@ fn a_message_back_without_its_apps_card_says_so() {
     assert!(b.contains("core_folder_toast("), "{b}");
     assert!(b.contains("\"error\""), "{b}");
     assert!(!b.contains("core_status"), "{b}");
+}
+
+/// A link's app card goes to the box of the chat it was asked from: every
+/// answer names the link, that chat and the card, in the signal's order (all
+/// three are strings; ComposeBox.onAppLinkCardFetched, TASK-1068).
+#[test]
+fn a_links_card_is_answered_with_the_chat_it_was_asked_from() {
+    let src = include_str!("backend_chat.rs");
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let src = flat(src);
+    assert_eq!(
+        src.matches(".app_link_card_fetched(").count(),
+        src.matches(
+            ".app_link_card_fetched( QString::from(url.as_str()), \
+             QString::from(chat.as_str()), QString::from(json.as_str()), )"
+        )
+        .count(),
+    );
+    assert_eq!(src.matches(".app_link_card_fetched(").count(), 2);
+    assert!(src.contains(
+        "fn app_link_card_fetched( self: Pin<&mut ChatBackend>, \
+         url: QString, chat_id: QString, json: QString, );"
+    ));
+}
+
+/// A picture an edit kept as it came (TASK-1398) goes only into an edit of
+/// its own message: a new message, a reply or another message's edit drop
+/// it, so its picture is unnamed there and the send is refused; one entry
+/// that can't be read never takes the others with it.
+#[test]
+fn a_kept_picture_goes_only_into_its_own_messages_edit() {
+    use crate::compose_pictures::{read, read_for_edit, read_items};
+    let kept = serde_json::json!({"src": "ost-kept:0", "kind": "kept", "id": "1797900000050", "url": "<img src=\"../hostedContents/1/$value\" alt=\"chart\">"});
+    let emoji = serde_json::json!({"src": "ost-emoticon:smile", "kind": "emoji", "id": "smile"});
+    let json = serde_json::json!([kept, {"src": 3}, emoji]).to_string();
+    let kinds = |m: &[api::messages::ComposeMedia]| -> Vec<String> {
+        m.iter().map(|m| m.kind.clone()).collect()
+    };
+    assert_eq!(kinds(&read(&json)), ["emoji"]);
+    assert_eq!(
+        kinds(&read_for_edit(&json, "1797900000050")),
+        ["kept", "emoji"]
+    );
+    assert_eq!(kinds(&read_for_edit(&json, "1797900000051")), ["emoji"]);
+    assert_eq!(kinds(&read_for_edit(&json, "")), ["emoji"]);
+    let items: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+    assert_eq!(kinds(&read_items(&items)), ["emoji"]);
+    // Elsewhere its picture is lost: the send is refused, not sent without
+    // it, and not sent with another message's HTML.
+    let html = "<p>see <img src=\"ost-kept:0\"> <img src=\"ost-emoticon:smile\"></p>";
+    assert_eq!(
+        super::compose_loss(html, false, &read(&json), ""),
+        Some(super::picture_lost_text())
+    );
+    assert_eq!(
+        super::compose_loss(html, false, &read_for_edit(&json, "1797900000050"), ""),
+        None
+    );
+}
+
+/// A scheduled message's own kept picture goes with its edit: QML names
+/// its row "scheduled:<draft id>" and asks its check with that, the view
+/// stamped the draft id, and edit_scheduled saves with the draft id; all
+/// are the one message (TASK-1398).
+#[test]
+fn a_scheduled_messages_kept_picture_goes_with_its_edit() {
+    use crate::compose_pictures::read_for_edit;
+    // (scheduled.rs' captured drafts stream, "OST TEST 91", with a picture
+    // as Graph posts one put in its content: not a form of its own.)
+    let page = serde_json::json!({"drafts": [
+        {"sequenceId": 2, "conversationid": "48:drafts", "draftType": "ScheduledDraft",
+         "innerThreadId": "19:c@thread.v2", "draftDetails": {"sendAt": "1794326400000", "shouldCloneAmsReferences": true},
+         "id": "1794321304556", "clientmessageid": "1327593053201991005", "messagetype": "RichText/Html",
+         "content": "<p>OST TEST 90 scheduled <img src=\"../hostedContents/1/$value\" alt=\"chart\"></p>", "from": "https://x/contacts/8:orgid:me", "imdisplayname": "OST Test 1",
+         "composetime": "2026-11-10T14:50:52.3010000Z", "originalarrivaltime": "2026-11-10T14:50:52.3010000Z",
+         "properties": {"mentions": "[]", "cards": "[]", "draftId": "1327593053201991005"}}
+    ]});
+    let s = api::scheduled::scheduled_from(&page, "8:orgid:me", "OST Test 1");
+    let v = &s[0].message;
+    assert_eq!(v.edit_media.len(), 1, "{} | {}", v.edit_html, v.html);
+    assert_eq!(v.edit_media[0].kind, "kept");
+    let json = serde_json::to_string(&v.edit_media).unwrap();
+    // The check, asked as QML asks it (`"edit:" + editDraftOf`, the row's
+    // id "scheduled:" + s.id).
+    let kind = format!("edit:scheduled:{}", s[0].id);
+    let asked = super::edit_check_of(&kind).expect("an edit");
+    let media = read_for_edit(&json, asked);
+    assert_eq!(super::compose_loss(&v.edit_html, false, &media, ""), None);
+    // edit_scheduled, with the draft id: the same picture goes.
+    assert_eq!(read_for_edit(&json, &s[0].id), media);
+    assert_eq!(super::edit_check_of("reply"), None);
 }

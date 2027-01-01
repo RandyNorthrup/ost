@@ -95,8 +95,8 @@ Popup {
         property string tip
         signal clicked()
         width: 32; height: 32
-        Rectangle { anchors.fill: parent; radius: 4; color: ibHover.hovered ? root.th.hover : "transparent" }
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: root.ink2 }
+        Rectangle { id: iconFill; anchors.fill: parent; radius: 4; color: ibHover.hovered ? root.th.hover : "transparent" }
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: root.th.onFill(iconFill, root.ink2) }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
         ToolTip.visible: ibHover.hovered; ToolTip.delay: 500; ToolTip.text: ib.tip

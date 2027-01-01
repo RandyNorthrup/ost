@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_onward.mjs" as FocusOnward
+import "key_press.mjs" as KeyPress
 
 // Teams' cross-device banner (TASK-0399; Teams 26304 on winpc, 2026-11-29,
 // while OST was in a meeting as the same account): "You're in <title> on
@@ -24,6 +26,8 @@ import QtQuick.Controls.Basic
 // chat's people>", a 1:1 call "a call with <them>" ("a call" when
 // unknown). Join call opens the meeting's pre-join (a chat's call: joins
 // it), and like Close, dismisses the banner for the session.
+// By keyboard (TASK-0857) Join call and Close are a Tab stop each, pressed by
+// Enter or Space; when the banner goes, the keyboard goes on after it.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -61,6 +65,15 @@ Rectangle {
         return who ? want.arg(qsTr("a call with %1").arg(who)) : qsTr("You're in a call on another device. Want to join on this one?")
     }
     signal joinCall(var call)
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
     function join() {
         const c = call
         if (!c) return
@@ -74,6 +87,8 @@ Rectangle {
     function dismiss() { if (call) Backends.call.dismissOtherDeviceCall(call.id) }
 
     visible: shown
+    onVisibleChanged: if (!visible) Qt.callLater(root.leave)
+    function leave() { if (!root.visible) FocusOnward.leave(root, root.Window.activeFocusItem) }
     height: shown ? 36 : 0
     color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
     Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
@@ -113,6 +128,11 @@ Rectangle {
         TapHandler { onTapped: root.join() }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Join call")
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.join() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.join() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.join() }
+        FocusOutline {}
         Accessible.onPressAction: root.join()
     }
     Rectangle {
@@ -130,6 +150,11 @@ Rectangle {
         ToolTip.visible: closeHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Close")
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.dismiss() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.dismiss() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.dismiss() }
+        FocusOutline {}
         Accessible.onPressAction: root.dismiss()
     }
 }

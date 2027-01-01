@@ -81,6 +81,52 @@ Item {
     signal quoteRequested(var message)
     signal reactRequested(string messageId, string key, bool on)
     signal deleteRequested(string messageId)
+    /// Messages whose delete was refused (Teams' deleteFailed), by id: a
+    /// chat's message says "Delete failed" (TASK-0616), a channel's post or
+    /// reply shows a DeleteFailedNotice (TASK-1166).
+    property var deleteFailedIds: ({})
+    /// Edits and deletes kept over a quit and then dropped: {message id:
+    /// "edit" | "delete"} (TASK-1204). A new attempt takes one out.
+    readonly property var keptFailed: JSON.parse(Backends.chat.failedActionsJson || "{}")
+    function deleteFailed(m) { return !!m && (root.deleteFailedIds[m.id] === true || root.keptFailed[m.id] === "delete") && !m.deleted }
+    /// The message says "Edit failed", a post or a reply "Failed to edit."
+    function editFailed(m) { return !!m && root.keptFailed[m.id] === "edit" && !m.deleted }
+    /// A new attempt takes the mark off, as another chat does.
+    function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
+    /// Your posts for several channels that didn't reach each of them
+    /// (TASK-1335), kept until a retry reaches them or Cancel; the post
+    /// itself says so (MissedChannels, MissedChannelsButtons).
+    readonly property var missedPosts: Backends.chat.missedChannelsJson ? JSON.parse(Backends.chat.missedChannelsJson) : []
+    function missedChannels(m) { return m && !m.deleted && root.missedPosts.find(p => p.post === m.id && p.channel === root.chatId) || null }
+    /// Those channels as Teams names them, by team.
+    function missedChannelNames(missed) {
+        if (!missed) return []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
+        const names = []
+        for (const t of teams) for (const c of t.channels || [])
+            if (missed.channels.indexOf(c.id) >= 0) names.push(qsTr("%1 - %2", "channels:k8odz0ass").arg(t.name).arg(c.general ? qsTr("General") : c.name))
+        while (names.length < missed.channels.length) names.push(qsTr("Unknown Channel", "channels:k27hziv00"))
+        return names
+    }
+    /// The deletes asked for in this view: a refusal is read out once, by
+    /// the view that asked (Teams' useMessageDelete, chats and channels).
+    property var deletesAsked: Object.create(null)
+    function deleteAsked(id) { root.deletesAsked[id] = true; root.clearDeleteFailed(id) }
+    signal announce(string text)
+    onAnnounce: text => root.Accessible.announce(text)
+    onDeleteRequested: id => root.deleteAsked(id)
+    // (Deleted since from another view, whose attempt this one doesn't see:
+    // an Undo doesn't bring the mark back.)
+    onMessagesChanged: { for (const id in root.deleteFailedIds) if (root.messages.some(m => m.id === id && m.deleted)) root.clearDeleteFailed(id) }
+    Connections {
+        target: Backends.chat
+        function onDeleteFailed(id) {
+            const o = Object.assign({}, root.deleteFailedIds); o[id] = true; root.deleteFailedIds = o
+            if (!root.deletesAsked[id]) return
+            delete root.deletesAsked[id]
+            root.announce(qsTr("Message deletion failed. Please try again", "messaging:k6wgd5o3n"))
+        }
+    }
     function replyWithQuote(m) { root.quoteRequested(m) }
     /// Quick views ▸ Discover's cards: their ··· adds "Don't show …"
     /// (`discoverHide`: "POST", "AUTHOR" or "CHANNEL").
@@ -241,7 +287,7 @@ Item {
         if (!p || p.chat !== root.chatId || p.box !== (root.emojiTarget || root.defaultBox)) return
         root.insertPicked(root.gifMedia(p.gif, src || p.gif.preview))
     }
-    onChatIdChanged: { root.pendingGif = null; gifWait.stop(); root.messageApps = []; root.messageAppsFor = "" }
+    onChatIdChanged: { root.deleteFailedIds = ({}); root.pendingGif = null; gifWait.stop(); root.messageApps = []; root.messageAppsFor = "" }
     Connections {
         target: Backends.core
         enabled: root.pendingGif !== null
@@ -281,7 +327,7 @@ Item {
     // A pill's name, with its skin tones when it has them (Teams' `Fe`).
     readonly property var toneWords: ["", qsTr("light"), qsTr("medium light"), qsTr("medium"), qsTr("medium dark"), qsTr("dark")]
     function pillLabel(r) {
-        const name = Backends.core.emoticonName(r.key)
+        const name = EmojiNames.nameOf(r.key)
         const n = r.count
         const tones = (r.variants || [r.key]).map(k => { var m = /-tone(\d)$/.exec(k); return m ? Number(m[1]) : 0 })
         if (tones.length === 1 && tones[0] === 0) return qsTr("%n %1 reactions.", "", n).arg(name)
@@ -321,7 +367,7 @@ Item {
         if (root.isSelfChat) return null
         const t = presets.times(new Date())
         const set = (m.reminder_due || 0) > 0
-        return { key: "reminder", label: set ? qsTr("Edit reminder") : qsTr("Remind me"), icon: "clock-alarm-20", submenu: presets.submenu(t, set), times: t }
+        return { key: "reminder", label: set ? qsTr("Edit reminder", "messaging:kcaql7wek") : qsTr("Remind me"), icon: "clock-alarm-20", submenu: presets.submenu(t, set), times: t }
     }
     // The message ··· menu (Teams' registry order; the hover bar's own
     // actions are left out when it opens from there, kept on right-click).
@@ -330,8 +376,9 @@ Item {
         // A scheduled message (Teams: Delete, which cancels it, and
         // Translation; translating it before it's sent isn't built). Its
         // cancel on its way: nothing until it's answered (TASK-1178); sent
-        // first: Delete takes its note away.
-        if (m.scheduled_at) return m.cancel_state === "cancelling" ? [] : [{ key: "delete-scheduled", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" }]
+        // first: Delete takes its note away. One Teams hasn't yet has
+        // nothing to delete there (TASK-1002).
+        if (m.scheduled_at) return ["cancelling", "scheduling", "waiting"].indexOf(m.cancel_state) >= 0 ? [] : [{ key: "delete-scheduled", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" }]
         const own = m.mine === true
         const out = []
         const save = m.saved
@@ -353,8 +400,8 @@ Item {
             out.push({ key: "copy-link", label: qsTr("Copy post link"), icon: "link-20" })
             out.push(save)
             out.push({ key: "discover-post", label: qsTr("Don't show this post again"), icon: "eye-off-20" })
-            if (!own) out.push({ key: "discover-author", label: qsTr("Don't show posts from %1").arg(m.sender || root.authorName), icon: "discover-hide-person-20" })
-            out.push({ key: "discover-channel", label: qsTr("Don't show posts from %1").arg(root.chatName), icon: "discover-hide-channel-20" })
+            if (!own) out.push({ key: "discover-author", label: qsTr("Don't show posts from %1", "discoverSurface:k6q349s12").arg(m.sender || root.authorName), icon: "discover-hide-person-20" })
+            out.push({ key: "discover-channel", label: qsTr("Don't show posts from %1", "discoverSurface:k9k6ol0k8").arg(root.chatName), icon: "discover-hide-channel-20" })
             out.push({ separator: true })
             out.push({ key: "share-outlook", label: qsTr("Share to Outlook"), icon: "mail-20" })
             out.push(translate)
@@ -603,6 +650,9 @@ Item {
             }
         }
     }
+    /// The popups made here so far (close_popups.mjs).
+    readonly property var morePopups: [messageMenuObj, reportDialogObj, customReminderObj, forwardDialogObj, moreActionsMenuObj, immersiveReaderObj, shareToOutlookObj,
+        translationMenuObj, readersMenuObj, whoReactedObj, reactionPickerObj, customizeReactionsObj, emojiPickerObj, customEmojiAddObj]
     property var messageMenuObj: null
     function messageMenuNow() { if (!messageMenuObj) messageMenuObj = messageMenuC.createObject(root); return messageMenuObj }
     Component { id: reportDialogC; ReportDialog { id: reportDialog } }
@@ -836,7 +886,7 @@ Item {
                     HoverHandler { id: stripHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: stripBtn.activate() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: Backends.core.emoticonName(modelData)
+                    Accessible.name: EmojiNames.nameOf(modelData)
                 }
             }
             BarButton { id: stripMore; focusRingShown: activeFocus && root.messageMenuNow().focusRing; icon: "emoji-add-20"; tip: qsTr("More reactions"); onClicked: { const m = root.messageMenuNow().message; const a = root.messageMenuNow().parent; root.messageMenuNow().close(); root.openReactionPicker(m.id, a) } }
@@ -944,7 +994,7 @@ Item {
                 root.insertPicked({
                     // (A skin tone is the base emoticon's "_s{tone+1}" file.)
                     src: (m => "https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/" + (m ? m[1] : id) + "/default/20_f" + (m ? "_s" + (Number(m[2]) + 1) : "") + ".png")(/^(.+)-tone([1-5])$/.exec(id)),
-                    kind: "emoji", id: id, title: Backends.core.emoticonName(id), unicode: Backends.core.emoticonUnicode(id) })
+                    kind: "emoji", id: id, title: EmojiNames.nameOf(id), unicode: Backends.core.emoticonUnicode(id) })
             }
             onAddCustomEmoji: root.customEmojiAddNow().start()
             onPickedGif: g => root.pickGif(g)

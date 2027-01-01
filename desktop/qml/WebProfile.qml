@@ -64,7 +64,7 @@ QtObject {
             p.userScripts.insert(guard)
         }
         // qmllint enable unresolved-type
-        wp.sso.attach(p, wp.backend.userMail)
+        wp.sso.attach(p, wp.backend.userMail, wp.backend.signedIn)
         return p
     }
 }

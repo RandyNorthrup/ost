@@ -19,6 +19,7 @@ pub mod audio_test;
 pub mod breakout;
 pub mod call_account;
 pub mod call_health;
+pub mod call_links;
 pub mod call_monitor;
 pub mod call_request;
 pub mod call_test;
@@ -59,6 +60,7 @@ pub mod hfp;
 pub mod hid_telephony;
 pub mod ice;
 pub mod incoming;
+pub mod invitation_news;
 pub mod join_checks;
 pub mod live_event;
 pub mod live_roster;
@@ -75,6 +77,7 @@ pub mod mic_queue;
 pub mod much;
 pub mod muted_speech;
 pub mod network_quality;
+pub mod open_calls;
 pub mod outgoing;
 pub mod p2p_video_sub;
 #[cfg(feature = "video")]
@@ -85,6 +88,8 @@ pub mod phone_lines;
 pub mod pixfmt;
 #[cfg(feature = "audio")]
 pub mod playout;
+/// The connection to the desktop's portal.
+pub mod portal_bus;
 pub mod presenter_mode;
 #[cfg(all(feature = "audio", target_os = "linux"))]
 pub mod pw_defaults;
@@ -128,8 +133,11 @@ pub mod transcript;
 pub mod turn;
 pub mod twcc;
 pub mod ubar;
+pub mod update_order;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi;
+#[cfg(all(test, feature = "video", target_os = "linux"))]
+mod vaapi_gpu_tests;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi_h264;
 #[cfg(all(feature = "video", target_os = "linux"))]
@@ -263,6 +271,22 @@ pub struct CallNotification {
     /// a join's response has them.
     #[serde(skip)]
     pub conversation: Option<serde_json::Value>,
+    /// What the meeting asks of us before it lets us in, as that answer
+    /// says it.
+    #[serde(skip)]
+    pub join_checks: join_checks::JoinChecks,
+    /// What the meeting's updates have said since that answer, shared with
+    /// the invitation they are noted on.
+    #[serde(skip)]
+    pub news: invitation_news::InvitationNews,
+    /// The meeting it calls us into: its thread, and its post there
+    /// ([`incoming::IncomingCall::meeting_post`]).
+    #[serde(skip)]
+    pub meeting: Option<(String, String)>,
+    /// That join as it was sent: our participant and the callbacks it
+    /// registered, for UpdateConversationLinks (TASK-1041).
+    #[serde(skip)]
+    pub joined: Option<call_links::Joined>,
 }
 
 /// Simple call lifecycle state.

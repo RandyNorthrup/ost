@@ -162,9 +162,11 @@ fn a_hidden_name_goes_as_a_whole_word_and_a_longer_one_stays() {
         // Beside punctuation; at the end of a sentence.
         ("(Ida Moss)", "(Attendee)"),
         ("It was Ida Moss.", "It was Attendee."),
-        // In an address or a file name: not a word of its own.
-        ("notes_Ida Moss_old", "notes_Ida Moss_old"),
-        ("see Ida Moss.pdf", "see Ida Moss.pdf"),
+        // In a file name: a name with a space is no address's part, so it
+        // goes; the longer name shown stays whole there too.
+        ("notes_Ida Moss_old", "notes_Attendee_old"),
+        ("see Ida Moss.pdf", "see Attendee.pdf"),
+        ("see Ida Moss Berg.pdf", "see Ida Moss Berg.pdf"),
     ] {
         assert_eq!(text(&m, written), seen, "{written:?}");
         if written.is_ascii() {
@@ -203,11 +205,11 @@ fn a_name_drawn_otherwise_goes_and_one_inside_another_letter_stays() {
         ("Hi Sam &fjlig;ord", "Hi Attendee"),
         // After a full stop that begins the text, read either way.
         (".Sam Fjord", ".Attendee"),
-        // (Of two spaces drawn as one, the second is no part of the name.)
-        (".Sam  Fjord", ".Attendee "),
+        // (Two spaces drawn as one go with the name: no blank is left.)
+        (".Sam  Fjord", ".Attendee"),
         // The longer name shown stays, the hidden one after it goes.
-        ("Sam  Fjord Berg, Sam  Fjord", "Sam  Fjord Berg, Attendee "),
-        ("Sam  Fjord, Sam  Fjord Berg", "Attendee , Sam  Fjord Berg"),
+        ("Sam  Fjord Berg, Sam  Fjord", "Sam  Fjord Berg, Attendee"),
+        ("Sam  Fjord, Sam  Fjord Berg", "Attendee, Sam  Fjord Berg"),
         // The sharp s reads as two letters: no name starts inside it.
         ("\u{df}am Fjord", "\u{df}am Fjord"),
         // (A name of characters drawn as nothing takes nothing out.)
@@ -752,6 +754,12 @@ fn a_post_named_for_another_call_moves_nothing() {
 #[test]
 fn a_post_joins_a_call_without_a_roster_with_what_was_kept_under_it() {
     let _alone = alone();
+    // (Whoever lets go of the call slot notes its call's post, none in a
+    // test: held here, nobody does between the note and its reading.)
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _slot = rt.block_on(crate::backend::call_slot().lock());
     // Before the app has named what publishes the views, there is nothing
     // to ask: the masking changes all the same.
     let kept = with_post(attendee(ROOM, &[hidden(IDA, "Ida Moss")]), POST);
@@ -1244,6 +1252,22 @@ fn a_chats_shared_tab_shows_who_shared_as_the_meeting_allows() {
     assert!(set(no_masking()));
     assert!(unkeep(MEETING, None));
     assert!(set(seen_as("presenter", MEETING, &people)));
+    assert_eq!(shared_items(MEETING, items.clone()), items);
+}
+
+/// A meeting that hides names, you presenting it and nothing kept from an
+/// earlier view of it: its chat's shared tab is as it is.
+#[test]
+fn a_presenters_shared_tab_is_as_it_is_in_a_masking_meeting() {
+    let _alone = alone();
+    let items = json!([{ "name": "plan.txt", "by_mri": IDA, "by_name": "Ida Moss", "by_smtp": "x@example.test" }]);
+    assert!(set(seen_as(
+        "presenter",
+        MEETING,
+        &[hidden(IDA, "Ida Moss")]
+    )));
+    let m = for_chat(MEETING).unwrap();
+    assert!(m.active && !m.viewer_attendee, "{m:?}");
     assert_eq!(shared_items(MEETING, items.clone()), items);
 }
 

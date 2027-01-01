@@ -91,14 +91,21 @@ Item {
     // (Teams free draws a video as the file type's purple play icon.)
     function isVideo(k) { return ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(String(k || "").toLowerCase()) >= 0 }
 
+    readonly property string account: String(Backends.core.userMri)
     FileDialog {
         id: uploadDialog
+        // The chat it was opened for, and who was signed in: the system's
+        // dialog may still be open when another chat opens here.
+        property string chat: ""
+        property string by: ""
+        function start() { chat = root.chatId; by = root.account; open() }
         title: qsTr("Upload")
         fileMode: FileDialog.OpenFiles
         onAccepted: {
             const paths = selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
             if (!paths.length) return
-            root.upload(paths)
+            if (by !== root.account) { root.toastRequested({ text: qsTr("Couldn't upload the file. Please try again."), intent: "error" }); return }
+            root.upload(paths, chat)
         }
     }
     // To this tab's own chat (a chat window's tab too, not the main
@@ -111,7 +118,7 @@ Item {
     property string uploading: ""
     property string uploadChat: ""
     readonly property bool busy: uploading.length > 0 || queue.length > 0 || conflictDialog.opened
-    function upload(paths) { root.storageFull = false; root.queue = root.queue.concat(paths.map(p => ({ path: p, chat: root.chatId }))); if (!root.uploading) root.next() }
+    function upload(paths, chat) { root.storageFull = false; root.queue = root.queue.concat(paths.map(p => ({ path: p, chat: chat || root.chatId }))); if (!root.uploading) root.next() }
     function next() {
         if (!root.queue.length) { root.uploading = ""; reloadSoon.restart(); return }
         const q = root.queue[0]
@@ -154,7 +161,7 @@ Item {
     MenuPopup {
         id: uploadMenu
         items: [{ act: "cloud", label: qsTr("Attach cloud files"), icon: "cloud-20" }, { act: "device", label: qsTr("Upload from this device"), icon: "arrow-upload-20" }]
-        onPicked: i => { if (items[i].act === "cloud") cloudPicker.open(); else uploadDialog.open() }
+        onPicked: i => { if (items[i].act === "cloud") cloudPicker.open(); else uploadDialog.start() }
         function popupUnder(anchor) { const p = anchor.mapToItem(root, 0, anchor.height + 4); x = p.x; y = p.y; open() }
     }
     PersonalCloudPicker {
@@ -166,6 +173,9 @@ Item {
     // file (its glyph and name, semibold), then Upload a copy and Replace.
     Popup {
         id: conflictDialog
+        /// The file goes on to its own chat (uploadChat) when another opens;
+        /// closing would leave it out (close_popups.mjs).
+        readonly property bool keepsItsChat: true
         property string name: ""
         property string path: ""
         property bool answered: false
@@ -294,8 +304,8 @@ Item {
                 id: upRow
                 anchors.centerIn: parent
                 spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-upload-20"; color: root.th.text }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-upload-20"; color: root.th.onFill(barUpload, root.th.text) }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(barUpload, root.th.text) }
             }
             HoverHandler { id: upHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: uploadMenu.popupUnder(barUpload) }
@@ -316,9 +326,10 @@ Item {
             y: 10; height: 32
             spacing: 6
             Rectangle {
+                id: clrButton
                 width: 28; height: 28; radius: 4; anchors.verticalCenter: parent.verticalCenter
                 color: clrHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: root.th.textSecondary }
+                FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: root.th.onFill(clrButton, root.th.textSecondary) }
                 HoverHandler { id: clrHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.selected = ({}) }
                 Accessible.role: Accessible.Button
@@ -373,13 +384,13 @@ Item {
             width: list.width - 14; height: 42
             color: sel ? root.th.pick("#EBEBEB", "#3D3D3D", "#000000") : rowHover.hovered ? root.th.rowHover : "transparent"
             Check { visible: row.sel || rowHover.hovered; x: 22; anchors.verticalCenter: parent.verticalCenter; checked: row.sel; onToggled: root.toggle(row.modelData) }
-            FluentIcon { x: 94; anchors.verticalCenter: parent.verticalCenter; size: root.isVideo(row.modelData.file_type) ? 24 : 20; name: root.typeIcon(row.modelData.file_type); color: root.th.textSecondary }
+            FluentIcon { x: 94; anchors.verticalCenter: parent.verticalCenter; size: root.isVideo(row.modelData.file_type) ? 24 : 20; name: root.typeIcon(row.modelData.file_type); color: root.th.onFill(row, root.th.textSecondary) }
             Text {
                 x: 172; anchors.verticalCenter: parent.verticalCenter
                 width: root.sharedX - 172 - 44
                 textFormat: Text.PlainText
                 text: row.modelData.name; elide: Text.ElideMiddle
-                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(row, root.th.text)
             }
             Rectangle {
                 id: more
@@ -387,17 +398,17 @@ Item {
                 x: root.sharedX - 29 - 14; anchors.verticalCenter: parent.verticalCenter
                 width: 30; height: 30; radius: 4
                 color: moreHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.brand }
+                FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.onFill([row, more], root.th.brand) }
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                 // (the menu only, not the row's open too: TASK-1207)
                 TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rowMenu.file = row.modelData; const p = more.mapToItem(root, 0, more.height + 4); rowMenu.x = p.x; rowMenu.y = p.y; rowMenu.open() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
             }
-            Text { visible: root.showShared; x: root.sharedX + 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: stamp(row.modelData.time); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+            Text { visible: root.showShared; x: root.sharedX + 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: stamp(row.modelData.time); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(row, root.th.text) }
             Text { visible: root.showSent; x: root.sentX + 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8; elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: row.modelData.sender; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                text: row.modelData.sender; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(row, root.th.text) }
             Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: root.th.divider }
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.act(row.modelData, "open") }
@@ -440,7 +451,7 @@ Item {
                     width: sbl.implicitWidth + 16; height: 24; radius: 4
                     color: sbh.hovered ? root.th.menuHover : "transparent"
                     border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { id: sbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { id: sbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(sb, root.th.text) }
                     HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: Backends.core.openExternal(sb.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
@@ -464,9 +475,9 @@ Item {
             id: baRow
             anchors.centerIn: parent
             spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: ba.icon; color: root.th.text }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ba.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-            FluentIcon { visible: ba.chevron; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: root.th.text }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: ba.icon; color: root.th.onFill(ba, root.th.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ba.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(ba, root.th.text) }
+            FluentIcon { visible: ba.chevron; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: root.th.onFill(ba, root.th.text) }
         }
         HoverHandler { id: baHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ba.clicked() }

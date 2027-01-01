@@ -37,10 +37,11 @@ Popup {
     function openFor(item) {
         anchorItem = item
         inside.active = true
-        picked = []; commentRef.text = ""; attachRef.checked = false
+        picked = []; attach = false; commentRef.text = ""
         open()
     }
     property var picked: []
+    property bool attach: false
     // (Read once the form is made.)
     readonly property var categories: inside.active ? JSON.parse(Backends.core.smartReplyFeedbackCategories(JSON.stringify(kinds))) : []
     // Its comment box and attach checkbox, once the form is made.
@@ -90,7 +91,7 @@ Popup {
             color: pop.th.text
         }
         HoverHandler { id: rcHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { rc.checked = !rc.checked; rc.toggled() } }
+        TapHandler { onTapped: rc.toggled() }
         Accessible.role: Accessible.CheckBox
         Accessible.name: rc.label
         Accessible.checked: rc.checked
@@ -175,6 +176,8 @@ Popup {
                     round: false
                     fontSize: 12
                     label: qsTr("Attach my last message to help OST analyze my feedback. It will be public.")
+                    checked: pop.attach
+                    onToggled: pop.attach = !pop.attach
                 }
                 Item { width: 1; height: 16 }
                 Item {
@@ -195,7 +198,7 @@ Popup {
                         HoverHandler { id: sendHover; enabled: pop.canSend; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             enabled: pop.canSend
-                            onTapped: { pop.submitted(pop.picked, comment.text, attachBox.checked); pop.close() }
+                            onTapped: { pop.submitted(pop.picked, comment.text, pop.attach); pop.close() }
                         }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Send")

@@ -23,8 +23,9 @@
 //! which also rebuilds Teams' mentions, emoji, code blocks and pictures;
 //! it writes only its own tags in the same way.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
+use html5ever::TokenizerResult;
 use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::states::RawKind;
 use html5ever::tokenizer::{
@@ -198,6 +199,49 @@ pub fn text_with_emoticons(html: &str) -> String {
         .replace('\u{a0}', " ")
 }
 
+/// As [`text_with_emoticons`], with each `<br>` as a space (TASK-1141).
+pub fn text_on_one_line(html: &str) -> String {
+    let sink = TextSink(RefCell::new(TextState {
+        emoticons: true,
+        breaks_as_spaces: true,
+        ..TextState::default()
+    }));
+    tokenize(sink, html)
+        .0
+        .into_inner()
+        .out
+        .replace('\u{a0}', " ")
+}
+
+/// Whether a picture comes from GIPHY: its `src`'s host is giphy.com or one
+/// of its subdomains (Teams' `media1.giphy.com`...). Teams' hook looks for
+/// "giphy.com" anywhere in the src; the host alone is asked here, so a
+/// picture elsewhere whose path names giphy.com isn't taken for one.
+fn giphy(tag: &Tag) -> bool {
+    let Some(src) = tag.attrs.iter().find(|a| &*a.name.local == "src") else {
+        return false;
+    };
+    let src = src.value.trim();
+    let Some(rest) = src
+        .split_once("://")
+        .filter(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
+        .map(|(_, rest)| rest)
+        .or_else(|| src.strip_prefix("//"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = host
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    host == "giphy.com" || host.ends_with(".giphy.com")
+}
+
 /// An emoticon picture's text, for [`text_with_emoticons`].
 fn emoticon(tag: &Tag) -> Option<String> {
     let attr = |n: &str| {
@@ -297,6 +341,153 @@ pub fn link_ok(href: &str) -> bool {
     }
 }
 
+/// The tags of the `name` element in `html`, in order: where each starts
+/// (its `<`), whether it opens one, and where it ends (just past its `>`),
+/// in bytes. Read by the same tokenizer as [`text`] (the HTML standard's),
+/// so a `<name>` inside a comment, an attribute's value or a script is no
+/// tag, and a tag left open at the end of the text (an attribute's quote
+/// that never closes) is none either, as a browser reads them. `name` in
+/// lower case, and not one of [`raw_kind`]'s.
+pub(crate) fn tag_spans(html: &str, name: &str) -> Vec<(usize, bool, usize)> {
+    /// Stops the tokenizer after each tag, whatever its name: where one
+    /// starts is found from where the tag before it ends.
+    struct Stops<'a> {
+        name: &'a str,
+        /// The tag stopped at: `None` for another element's, else whether
+        /// it opens one.
+        ours: Cell<Option<bool>>,
+        /// Set before the tokenizer's end, which may not stop for one.
+        ended: Cell<bool>,
+    }
+    impl TokenSink for Stops<'_> {
+        type Handle = ();
+        fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
+            let Token::TagToken(tag) = token else {
+                return TokenSinkResult::Continue;
+            };
+            if self.ended.get() {
+                return TokenSinkResult::Continue;
+            }
+            // (A script's start can't stop here, or its content would be
+            // read as HTML. Only its own end tag can follow it.)
+            if let (TagKind::StartTag, Some(kind)) = (tag.kind, raw_kind(&tag.name)) {
+                return TokenSinkResult::RawData(kind);
+            }
+            self.ours
+                .set((*tag.name == *self.name).then_some(tag.kind == TagKind::StartTag));
+            TokenSinkResult::Script(())
+        }
+    }
+    let input = BufferQueue::default();
+    input.push_back(StrTendril::from_slice(html));
+    let tok = Tokenizer::new(
+        Stops {
+            name,
+            ours: Cell::new(None),
+            ended: Cell::new(false),
+        },
+        TokenizerOpts::default(),
+    );
+    let mut spans = Vec::new();
+    let mut before = 0;
+    while let TokenizerResult::Script(()) = tok.feed(&input) {
+        // (It stops right after the tag's `>`: what is left of the input
+        // says where that is.)
+        let mut rest = Vec::new();
+        while let Some(b) = input.pop_front() {
+            rest.push(b);
+        }
+        let end = html.len() - rest.iter().map(|b| b.len()).sum::<usize>();
+        for b in rest.into_iter().rev() {
+            input.push_front(b);
+        }
+        if let Some(opens) = tok.sink.ours.take() {
+            spans.push((next_tag(html, before), opens, end));
+        }
+        before = end;
+    }
+    tok.sink.ended.set(true);
+    tok.end();
+    spans
+}
+
+/// Where the first tag of `html` from `at` starts, `at` lying outside every
+/// tag: its `<`, past the text and the comments before it (the HTML
+/// standard's data state). The end of `html` when there is none.
+fn next_tag(html: &str, mut at: usize) -> usize {
+    while let Some(i) = html[at..].find('<') {
+        at += i;
+        let rest = &html[at..];
+        at += match rest.as_bytes()[1..] {
+            [b'a'..=b'z' | b'A'..=b'Z', ..] | [b'/', b'a'..=b'z' | b'A'..=b'Z', ..] => return at,
+            [b'!', b'-', b'-', ..] => comment_len(rest),
+            // (A doctype, or what a browser takes for a comment.)
+            [b'!' | b'?' | b'/', ..] => rest.find('>').map_or(rest.len(), |g| g + 1),
+            _ => 1,
+        };
+    }
+    html.len()
+}
+
+/// How long the comment is that `html` starts with (`<!--`): to its first
+/// `>` after `--` (the opening's own count: `<!-->`) or after `--!`.
+fn comment_len(html: &str) -> usize {
+    html.match_indices('>')
+        .map(|(g, _)| g)
+        .find(|&g| html[2..g].ends_with("--") || html[4..g].ends_with("--!"))
+        .map_or(html.len(), |g| g + 1)
+}
+
+/// Whether `html` is one `<img>` tag and nothing else, as the tokenizer
+/// reads it (a `>` inside a quoted attribute is the attribute's): no other
+/// tag, text, comment or doctype, no event handler (`on…`) and no
+/// `javascript:` address. An edit sends such a tag back exactly as the
+/// message had it (messages::KEPT_PIC_SRC, TASK-1398).
+pub fn is_one_img_tag(html: &str) -> bool {
+    #[derive(Default)]
+    struct Count {
+        imgs: usize,
+        other: bool,
+    }
+    struct OneImg(RefCell<Count>);
+    impl TokenSink for OneImg {
+        type Handle = ();
+        fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
+            let mut c = self.0.borrow_mut();
+            match token {
+                Token::TagToken(tag)
+                    if tag.kind == TagKind::StartTag
+                        && &*tag.name == "img"
+                        && tag.attrs.iter().all(|a| {
+                            let n = a.name.local.to_ascii_lowercase();
+                            !n.starts_with("on")
+                                && !a
+                                    .value
+                                    .trim_start()
+                                    .to_ascii_lowercase()
+                                    .starts_with("javascript:")
+                        }) =>
+                {
+                    c.imgs += 1
+                }
+                Token::CharacterTokens(t) if t.trim().is_empty() => {}
+                Token::EOFToken => {}
+                // (A browser reads such a tag as one picture too: a
+                // reference without its ";", an unknown one, a repeated
+                // attribute; a repeated one keeps its first value, so an
+                // `on…` one is seen by its first.)
+                Token::ParseError(_) => {}
+                _ => c.other = true,
+            }
+            TokenSinkResult::Continue
+        }
+    }
+    let c = tokenize(OneImg(RefCell::new(Count::default())), html.trim())
+        .0
+        .into_inner();
+    c.imgs == 1 && !c.other
+}
+
 fn tokenize<S: TokenSink<Handle = ()>>(sink: S, html: &str) -> S {
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(html));
@@ -365,6 +556,8 @@ struct TextState {
     skip: Option<Skip>,
     /// Emoticon pictures as their text (text_with_emoticons).
     emoticons: bool,
+    /// A `<br>` is a space (text_on_one_line); else nothing.
+    breaks_as_spaces: bool,
 }
 
 struct TextSink(RefCell<TextState>);
@@ -382,12 +575,23 @@ impl TokenSink for TextSink {
                     }
                     return TokenSinkResult::Continue;
                 }
-                if st.emoticons
+                if st.breaks_as_spaces
+                    && tag.kind == TagKind::StartTag
+                    && &*tag.name == "img"
+                    && giphy(&tag)
+                {
+                    // (Teams' preview text: a GIPHY picture is "📷 GIF",
+                    // looked at before its alt; module 754913.)
+                    st.out.push_str("📷 GIF");
+                } else if st.emoticons
                     && tag.kind == TagKind::StartTag
                     && &*tag.name == "img"
                     && let Some(e) = emoticon(&tag)
                 {
                     st.out.push_str(&e);
+                }
+                if st.breaks_as_spaces && &*tag.name == "br" {
+                    st.out.push(' ');
                 }
                 st.skip = skip_for(&tag);
                 return sink_result(&st.skip, &tag);
@@ -766,9 +970,40 @@ fn style(v: &str) -> Option<String> {
         if !chars || banned || negative || !sizes_ok(&k, &lower) {
             continue;
         }
-        out.push(format!("{k}:{val}"));
+        match k.as_str() {
+            "font" | "font-size" => out.push(format!("{k}:{}", at_least_smallest(val))),
+            _ => out.push(format!("{k}:{val}")),
+        }
     }
     (!out.is_empty()).then(|| out.join(";"))
+}
+
+/// The smallest letters a text is drawn with, in px: the same as in chat
+/// messages (`api::messages::text_style`).
+const SMALLEST: f64 = 8.0;
+
+/// A `font` or `font-size` value with a size under [`SMALLEST`] raised to
+/// it.
+fn at_least_smallest(val: &str) -> String {
+    let small = |word: &str| {
+        let word = word.to_ascii_lowercase();
+        let px = match (word.strip_suffix("px"), word.strip_suffix("pt")) {
+            (Some(n), _) => n.parse::<f64>().ok(),
+            (_, Some(n)) => n.parse::<f64>().ok().map(|pt| pt * 4.0 / 3.0),
+            _ => None,
+        };
+        px.is_some_and(|px| px < SMALLEST)
+    };
+    val.split(' ')
+        .map(|word| {
+            if small(word) {
+                format!("{SMALLEST}px")
+            } else {
+                word.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Sizes no bigger than a page: a font from 1 to 96 (px or pt), line
@@ -807,6 +1042,67 @@ fn sizes_ok(prop: &str, v: &str) -> bool {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Every tag starts where the tokenizer is outside all others and ends
+    /// where it is read whole: for every text of up to four of these
+    /// pieces, the text before a tag takes a new tag at once, and the tag
+    /// alone is that one tag.
+    #[test]
+    fn a_tags_span_is_the_whole_tag_and_nothing_else() {
+        const Q: &str = "blockquote";
+        let pieces = [
+            "<blockquote",
+            "</blockquote",
+            "<BLOCKQUOTE a='",
+            "<p a=\"",
+            "<script",
+            "<!--",
+            "--",
+            "!",
+            "<?",
+            "</",
+            "<",
+            ">",
+            "\"",
+            "'",
+            "é",
+        ];
+        let mut found = 0;
+        for n in 0..pieces.len().pow(4) {
+            let mut html = String::new();
+            let mut left = n;
+            for _ in 0..4 {
+                html.push_str(pieces[left % pieces.len()]);
+                left /= pieces.len();
+            }
+            html.push('>');
+            for (i, (start, opens, end)) in tag_spans(&html, Q).into_iter().enumerate() {
+                let tag = &html[start..end];
+                assert_eq!(tag_spans(tag, Q), [(0, opens, tag.len())], "{html}");
+                let before = tag_spans(&format!("{}<{Q}>", &html[..start]), Q);
+                assert_eq!(before.len(), i + 1, "{html}");
+                assert_eq!(before[i], (start, true, start + Q.len() + 2), "{html}");
+                found += 1;
+            }
+        }
+        // (As many as html5lib, another tokenizer, reads in the same texts.)
+        assert_eq!(found, 3202);
+        // What a browser takes for a comment, and where each ends.
+        for (html, start) in [
+            ("<!--><blockquote>", 5),
+            ("<!---><blockquote>", 6),
+            ("<!----><blockquote>", 7),
+            ("<!--!> <blockquote --!><blockquote>", 23),
+            ("<!-- <blockquote ---!> --><blockquote>", 26),
+            ("<!doctype html \"<blockquote\"><blockquote>", 29),
+            ("</ <blockquote><blockquote>", 15),
+            ("a < b <> <blockquote>", 9),
+        ] {
+            assert_eq!(tag_spans(html, Q), [(start, true, html.len())], "{html}");
+        }
+        assert!(tag_spans("<!-- <blockquote>", Q).is_empty());
+        assert!(tag_spans("<blockquote", Q).is_empty());
+    }
 
     #[test]
     fn character_references_read_as_a_browser_reads_them() {
@@ -1056,6 +1352,26 @@ mod tests {
             s("font-size:11pt;font-family:Aptos, sans-serif;white-space:nowrap"),
             "<span style=\"font-size:11pt;font-family:Aptos, sans-serif;white-space:nowrap\">x</span>"
         );
+    }
+
+    /// Letters are at least as large as in chat messages (TASK-1411).
+    #[test]
+    fn no_letters_are_smaller_than_in_chat() {
+        let s = |v: &str| clean(&format!("<span style=\"{v}\">x</span>"));
+        for (written, kept) in [
+            ("font-size:1px", "font-size:8px"),
+            ("font-size:7.5PX", "font-size:8px"),
+            ("font-size:5pt", "font-size:8px"),
+            ("font-size:1px !important", "font-size:8px !important"),
+            ("font:italic 2px Arial", "font:italic 8px Arial"),
+            ("font-size:8px", "font-size:8px"),
+            ("font-size:6pt", "font-size:6pt"),
+            ("font-size:14px", "font-size:14px"),
+            ("font-size:small", "font-size:small"),
+            ("border-width:1px", "border-width:1px"),
+        ] {
+            assert_eq!(s(written), format!("<span style=\"{kept}\">x</span>"));
+        }
     }
 
     #[test]

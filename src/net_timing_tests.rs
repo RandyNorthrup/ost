@@ -31,6 +31,7 @@ impl Captured {
 
 /// Debug logging for [`TARGET`] on this thread, written to the returned sink.
 fn capture(level: &str) -> (Captured, tracing::subscriber::DefaultGuard) {
+    crate::test_support::keep_log_lines();
     let sink = Captured::default();
     let writer = sink.clone();
     let subscriber = tracing_subscriber::fmt()

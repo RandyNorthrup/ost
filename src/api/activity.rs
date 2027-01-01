@@ -160,9 +160,15 @@ pub async fn feed_page(
             limit
         )
     };
-    let resp = if personal {
+    // (The newest page, shared with its other readers: TASK-0893.)
+    let read = if sync.is_none() {
+        feed_read::newest(client, &url).await
+    } else {
+        feed_read::read(client, &url).await
+    };
+    let text = if personal {
         // (no stream yet: nothing has happened to you)
-        match client.chat_get(&url).await {
+        match read {
             Ok(r) => r,
             Err(e)
                 if e.chain().any(|c| {
@@ -175,9 +181,8 @@ pub async fn feed_page(
             Err(e) => return Err(e),
         }
     } else {
-        client.chat_get(&url).await?
+        read?
     };
-    let text = resp.text().await.context("Activity reply")?;
     if personal && let Some(id) = stream_of(&text) {
         note_personal_stream(&id);
     }
@@ -198,6 +203,153 @@ pub async fn feed_page(
     resolve(client, &mut items).await;
     // (An empty page, or one that reached past the 30 days, is the end.)
     Ok((items, more.filter(|_| raw_count > 0 && !older)))
+}
+
+/// The feed's newest page as the service answers it, read once for everyone
+/// asking and used for a minute (TASK-0893): a start read the same page for
+/// Activity and for Settings' apps. A push that names the feed ([`changed`])
+/// or a write in it here ([`wrote`]) makes the next read ask again, also
+/// when one was on its way. A 404 (nothing has happened to you yet) is an
+/// answer too; another failure only answers the readers that waited for it.
+pub mod feed_read {
+    use super::super::client::{HttpError, TeamsClient};
+    use super::super::user_props::{keeping, scope, slot_in, whose};
+    use anyhow::{Context, Result};
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    /// How long the page is used.
+    const KEPT_FOR: Duration = Duration::from_secs(60);
+
+    #[derive(Clone)]
+    enum Answer {
+        Page(Arc<String>),
+        /// The service's refusal: status, URL, body, the wait it asked for.
+        Refused(u16, String, String, Option<Duration>),
+    }
+
+    struct Kept {
+        at: Instant,
+        changes: u64,
+        /// The sign-in it was read in.
+        session: u64,
+        answer: Answer,
+    }
+
+    /// Each account's page by its address (its lock held while a read is on
+    /// its way, so the readers asking meanwhile wait for it).
+    type Slots = HashMap<String, Arc<tokio::sync::Mutex<Option<Kept>>>>;
+    static SLOTS: Mutex<Option<Slots>> = Mutex::new(None);
+    /// How often the feed changed (in tests, by test server: tests at once
+    /// don't change each other's).
+    static CHANGES: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+
+    fn changes() -> u64 {
+        let changes = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+        changes
+            .as_ref()
+            .and_then(|c| c.get(&scope()).copied())
+            .unwrap_or(0)
+    }
+
+    /// Something new in the feed (a push named it): the next read asks.
+    pub fn changed() {
+        *CHANGES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .entry(scope())
+            .or_default() += 1;
+    }
+
+    /// `client` is sending a request other than a read of `url`, or its
+    /// answer came: one that writes in the feed (an item read or removed)
+    /// changes it.
+    pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
+        if method == reqwest::Method::GET {
+            return;
+        }
+        let path = url.split('?').next().unwrap_or_default();
+        let conv = path.split("/conversations/").nth(1).unwrap_or_default();
+        let conv = crate::text::percent_decode(conv.split('/').next().unwrap_or_default());
+        if !conv.is_empty() && super::feed_conversation(client).as_deref() == Some(conv.as_str()) {
+            changed();
+        }
+    }
+
+    /// Every kept page goes, with the sign-in it was read in (a sign-out, a
+    /// new sign-in stored): it holds the beginnings of messages. A read on
+    /// its way keeps nothing either: its slot isn't asked any more, and one
+    /// that begins later leaves none ([`slot_in`]).
+    pub fn forget() {
+        if let Some(slots) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            // (A key is whose page and its address, a space between them;
+            // in tests, this test's server's alone go.)
+            let mine = format!("{} ", scope());
+            slots.retain(|key, _| !key.contains(&mine));
+        }
+    }
+
+    /// How many pages this test's server's accounts have kept or asked for.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn held() -> usize {
+        let mine = format!("{} ", scope());
+        let slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+        let slots = slots.iter().flat_map(HashMap::keys);
+        slots.filter(|key| key.contains(&mine)).count()
+    }
+
+    /// The page at `url`, asked now.
+    pub async fn read(client: &TeamsClient, url: &str) -> Result<Arc<String>> {
+        let text = client.chat_get(url).await?.text().await;
+        Ok(Arc::new(text.context("Activity reply")?))
+    }
+
+    /// The feed's newest page at `url`, shared and kept as above.
+    pub async fn newest(client: &TeamsClient, url: &str) -> Result<Arc<String>> {
+        let slot = slot_in(&SLOTS, format!("{} {url}", whose(client)), client);
+        let asked = Instant::now();
+        let mut kept = slot.lock().await;
+        let changes = changes();
+        if let Some(k) = kept.as_ref()
+            && k.changes == changes
+            && k.session == client.session()
+            && k.at.elapsed() < KEPT_FOR
+        {
+            let lasts = matches!(k.answer, Answer::Page(_) | Answer::Refused(404, ..));
+            if k.at >= asked || (lasts && keeping()) {
+                tracing::debug!("activity feed page shared");
+                return match k.answer.clone() {
+                    Answer::Page(text) => Ok(text),
+                    Answer::Refused(status, url, body, retry_after) => {
+                        Err(anyhow::Error::new(HttpError {
+                            status,
+                            url,
+                            body,
+                            retry_after,
+                        }))
+                    }
+                };
+            }
+        }
+        let page = read(client, url).await;
+        let answer = match &page {
+            Ok(text) => Some(Answer::Page(text.clone())),
+            Err(e) => e
+                .chain()
+                .find_map(|c| c.downcast_ref::<HttpError>())
+                .map(|h| Answer::Refused(h.status, h.url.clone(), h.body.clone(), h.retry_after)),
+        };
+        *kept = answer.map(|answer| Kept {
+            at: Instant::now(),
+            changes,
+            session: client.session(),
+            answer,
+        });
+        page
+    }
 }
 
 /// The oldest time Teams' feed shows: `RETENTION_DAYS` before `now` (ISO).
@@ -371,7 +523,7 @@ pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
     }
     // (A channel the chat list also had is named only from the teams list:
     // its topic alone isn't its team and channel.)
-    if id.ends_with("@thread.tacv2") || id.ends_with("@thread.skype") {
+    if super::chat::is_channel_thread(id) {
         return None;
     }
     let topic = super::chat::listed_chat_topic(id)?;
@@ -620,10 +772,10 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
     // A channel the teams list will name: the start reads it alongside
     // Activity (TASK-0873), so its first read is waited for (8 s at most)
     // rather than each channel's thread read.
-    if threads.iter().any(|t| {
-        (t.ends_with("@thread.tacv2") || t.ends_with("@thread.skype"))
-            && super::teams::listed_channel(t).is_none()
-    }) {
+    if threads
+        .iter()
+        .any(|t| super::chat::is_channel_thread(t) && super::teams::listed_channel(t).is_none())
+    {
         super::teams::teams_list_read(TEAMS_LIST_WAIT).await;
     }
     // (two at a time: the chat service throttles a burst, and once it has,
@@ -2609,6 +2761,32 @@ mod tests {
         assert!(!is_feed_conversation("19:uni01_ru6@thread.v2"));
     }
 
+    /// An activity about a message of only a picture the client can't show
+    /// is listed, unread, with the service's own preview, as it came, and
+    /// also when the service sent none: OST reads no message content here
+    /// (TASK-1139).
+    #[test]
+    fn a_picture_the_client_cant_show_keeps_the_services_preview() {
+        for (tag, _) in crate::api::messages::unshown_pic_tests::rejected() {
+            for preview in ["the whiteboard", ""] {
+                let mut m = msg(
+                    "9",
+                    serde_json::json!({"activityType":"replyInChat","activityTimestamp":"2026-12-25T10:00:00Z",
+                        "sourceUserId":"8:orgid:b","sourceUserImDisplayName":"OST Test 2","sourceThreadType":"chat",
+                        "sourceThreadId":"19:c@unq.gbl.spaces","sourceMessageId":3u64,"sourceReplyChainId":2u64,
+                        "messagePreview":preview,"messagePreviewTemplateOption":"hasText"}),
+                    false,
+                );
+                m["content"] = serde_json::json!(format!("<p>{tag}</p>"));
+                m["messagetype"] = serde_json::json!("RichText/Html");
+                let items = parse_feed(&serde_json::json!({ "messages": [m] }).to_string());
+                assert_eq!(items.len(), 1, "{tag} {preview:?}");
+                assert_eq!(items[0].preview, preview, "{tag}");
+                assert!(items[0].unread && !items[0].deleted, "{tag} {preview:?}");
+            }
+        }
+    }
+
     #[test]
     fn due_reminders_read_reminder_due() {
         let feed = serde_json::json!({ "messages": [
@@ -2910,3 +3088,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "activity_kinds_tests.rs"]
 mod kinds_tests;
+
+#[cfg(test)]
+#[path = "activity_feed_read_tests.rs"]
+mod feed_read_tests;

@@ -127,6 +127,26 @@ pub(super) fn scan_task_ended() -> bool {
     again
 }
 
+/// The longest pause before a scan is tried again. Shorter than what OST
+/// follows all the time has: rooms are being looked for meanwhile, and a
+/// room remote's proximity check gives up after 15 s.
+const LONGEST_SCAN_PAUSE: Duration = Duration::from_secs(5);
+
+/// A scan lost its connection to the message bus, which had `answered` it
+/// or not (then it counts as one more try in a row): whether the log says
+/// so, and the pause before the next.
+pub(super) fn scan_lost(
+    pace: &mut message_bus::Pace,
+    answered: bool,
+    now: tokio::time::Instant,
+) -> (bool, Duration) {
+    if answered {
+        pace.following();
+    }
+    let say = pace.ended(answered, now).is_some();
+    (say, pace.pause().min(LONGEST_SCAN_PAUSE))
+}
+
 /// Which proximity check a [`ScanGuard`] scans for.
 #[derive(Clone, Copy)]
 pub enum ScanFor {

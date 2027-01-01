@@ -459,9 +459,9 @@ QtObject {
             else if (arg("cal-buttons") && step === 4) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST buttons opened", JSON.stringify(f.primaryLabel), f.wasMeeting); cap("buttons-opened") }
             else if (arg("cal-buttons") && step === 5) needCalendar().pageFormForTest().typeTitleForTest(arg("cal-buttons") + " x")
             else if (arg("cal-buttons") && step === 6) { console.warn("CALTEST buttons changed", JSON.stringify(needCalendar().pageFormForTest().primaryLabel)); cap("buttons-changed") }
-            else if (arg("cal-buttons") && step === 7) { needCalendar().formOpen = false; needCalendar().newMeeting() }
+            else if (arg("cal-buttons") && step === 7) { needCalendar().closeForm(); needCalendar().newMeeting() }
             else if (arg("cal-buttons") && step === 8) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST buttons new", JSON.stringify(f.primaryLabel)); f.addAttendeeForTest("ost-test3@scnetsolutions.com", "OST Test 3") }
-            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(needCalendar().pageFormForTest().primaryLabel)); needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-buttons") && step === 9) { console.warn("CALTEST buttons new-attendee", JSON.stringify(needCalendar().pageFormForTest().primaryLabel)); needCalendar().closeForm(); Qt.quit() }
             // --cal-repeat=<subject>|<weekdays, 0 = Sunday, e.g. 2,5>: your
             // series' page, a new weekly repeat, Send ▸ Edit series ▸ Save.
             else if (arg("cal-repeat") && step === 2) console.warn("CALTEST repeat page", needCalendar().pageForTest(arg("cal-repeat").split("|")[0]))
@@ -495,7 +495,7 @@ QtObject {
             // series): the repeat menu and "Does not repeat" (nothing sent).
             else if (arg("cal-norepeat") && step === 2) { const e = needCalendar().eventBySubject(arg("cal-norepeat")); console.warn("CALTEST norepeat page", !!e); if (e) needCalendar().openPage(e, "series") }
             else if (arg("cal-norepeat") && step === 4) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST norepeat menu", f.scope, f.summary(f.recurrence), JSON.stringify(f.repeatItemsForTest())); f.pickRepeatForTest(0); cap("norepeat-form") }
-            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceEdited, f.dirty); needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-norepeat") && step === 5) { const f = needCalendar().pageFormForTest(); console.warn("CALTEST norepeat after", f.summary(f.recurrence), f.recurrenceEdited, f.dirty); needCalendar().closeForm(); Qt.quit() }
             // --cal-channel-header=<team>/<channel>: that channel's header ▸
             // Schedule a meeting; the form it opens (never sent).
             else if (arg("cal-channel-header") && step === 2) {
@@ -503,7 +503,7 @@ QtObject {
                 console.warn("CALTEST channel", !!c); if (c) { rail.current = "chat"; chatBackend.selectChat(c.id, c.name) }
             } else if (arg("cal-channel-header") && step === 5) { console.warn("CALTEST header", conversation.isChannel, conversation.chatId); conversation.scheduleMeeting() }
             else if (arg("cal-channel-header") && step === 7) { console.warn("CALTEST form channel", JSON.stringify(needCalendar().pageFormForTest().channel)); cap("channel-header-form") }
-            else if (arg("cal-channel-header") && step === 9) { needCalendar().formOpen = false; Qt.quit() }
+            else if (arg("cal-channel-header") && step === 9) { needCalendar().closeForm(); Qt.quit() }
             // --cal-live (with --cal-wait=<seconds>): stay for a meeting to
             // start, capturing its start notification and the join bar.
             else if (args.indexOf("--cal-live") >= 0) {
@@ -556,7 +556,7 @@ QtObject {
                     const ok = r.cases.length === 3 && r.cases.every(x => x.same)
                     console.warn("CALTEST bar-fold", ok ? "PASS" : "FAIL", JSON.stringify(r))
                     cap("bar-fold")
-                } else if (step === 6) { c.formOpen = false; Qt.quit() }
+                } else if (step === 6) { c.closeForm(); Qt.quit() }
             }
             else if (args.some(a => a === "--cal-overlaps" || a.startsWith("--cal-overlaps="))) {
                 // --cal-overlaps[=<subject>] (with --cal-date): each view's
@@ -575,17 +575,17 @@ QtObject {
                     () => { if (subj) { logOverlaps("card", c.detailsForTest.contentItem); cap("ov-card") } },
                     () => { c.detailsForTest.close(); if (subj) console.warn("CALTEST overlaps page", c.pageForTest(subj, "")) }, () => {}, () => {},
                     () => { if (subj && c.formOpen) { logOverlaps("page", c.pageFormForTest()); cap("ov-page") } },
-                    () => { c.formOpen = false; c.meetNowForTest.openFresh() }, () => { logOverlaps("meetnow", c.meetNowForTest.contentItem); cap("ov-meetnow") },
+                    () => { c.closeForm(); c.meetNowForTest.openFresh() }, () => { logOverlaps("meetnow", c.meetNowForTest.contentItem); cap("ov-meetnow") },
                     () => { c.meetNowForTest.close(); c.joinIdForTest.openFresh() }, () => { logOverlaps("joinid", c.joinIdForTest.contentItem); cap("ov-joinid") },
                     // New meeting (the form) and its Scheduling Assistant.
                     () => { c.joinIdForTest.close(); c.newMeeting() }, () => {}, () => { logOverlaps("form", c.pageFormForTest()); cap("ov-form") },
                     () => { c.pageFormForTest().tab = "Scheduling Assistant" }, () => {}, () => { logOverlaps("assistant", c.pageFormForTest()); cap("ov-assistant") },
                     // An invitation's page (its RSVP bar).
-                    () => { c.formOpen = false; console.warn("CALTEST overlaps invite page", c.pageForTest(invite, "")) }, () => {}, () => {},
+                    () => { c.closeForm(); console.warn("CALTEST overlaps invite page", c.pageForTest(invite, "")) }, () => {}, () => {},
                     () => { if (c.formOpen) { logOverlaps("invite-page", c.pageFormForTest()); cap("ov-invite-page") } },
                     // The invitation's meeting chat: its header and tabs,
                     // then its Details.
-                    () => { c.formOpen = false; var e = c.eventBySubject(invite); if (e && e.join_url) window.calendarMeetingChat(e.join_url, e.subject, JSON.parse(calendarBackend.calendarJson)) }, () => {}, () => {},
+                    () => { c.closeForm(); var e = c.eventBySubject(invite); if (e && e.join_url) window.calendarMeetingChat(e.join_url, e.subject, JSON.parse(calendarBackend.calendarJson)) }, () => {}, () => {},
                     () => { console.warn("CALTEST overlaps chat tabs", JSON.stringify(conversation.tabNames)); logOverlaps("meeting-chat", conversation); cap("ov-meeting-chat") },
                     () => { var i = conversation.tabNames.indexOf("Details"); console.warn("CALTEST overlaps details tab", i); if (i > 0) conversation.openTab(i) }, () => {}, () => {},
                     () => { logOverlaps("meeting-details", conversation); cap("ov-meeting-details") },
@@ -749,8 +749,8 @@ QtObject {
                     // RSVP with note only on an invitation's page that opened.
                     () => { var e = needCalendar().eventBySubject(peek); if (needCalendar().formOpen && e && !e.is_organizer) needCalendar().pageFormForTest().openRsvpNoteForTest(); else console.warn("CALTEST rsvp-note skipped: no invitation", peek) },
                     () => { if (needCalendar().pageFormForTest().rsvpNoteOpen) cap("rsvp-note") },
-                    () => { needCalendar().pageFormForTest().closeRsvpNoteForTest(); needCalendar().formOpen = false; needCalendar().newMeeting() }, () => cap("form"),
-                    () => { needCalendar().formOpen = false; needCalendar().meetNowForTest.openFresh() }, () => cap("meetnow"),
+                    () => { needCalendar().pageFormForTest().closeRsvpNoteForTest(); needCalendar().closeForm(); needCalendar().newMeeting() }, () => cap("form"),
+                    () => { needCalendar().closeForm(); needCalendar().meetNowForTest.openFresh() }, () => cap("meetnow"),
                     () => { needCalendar().meetNowForTest.close(); needCalendar().joinIdForTest.openFresh() }, () => cap("joinid"),
                     () => { needCalendar().joinIdForTest.close(); Qt.quit() }
                 ]

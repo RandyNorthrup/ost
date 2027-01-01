@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-27T06:07:00Z'
+updated_date: '2026-12-28T10:41:00Z'
 labels:
   - qml
   - lint
@@ -71,4 +71,20 @@ Built so far (#1083): Main.qml from 847 to 674 findings: typed holders, `as` cas
 Part 1 of the medium files (2026-12-27; written with Gemini Neon, reviewed and corrected with Claude): 25 files, 378 -> 60 findings, no baseline entry raised. 17 new QML test files; 85 of the 91 delegates and Loader contents of these files are now made by a test. Not made by one: CallsView's Copilot button of a call's details, CoreAppWindow's Activity, Calls, OneDrive and Events in windows of their own, PostThread's hover bar. The first test that makes CallsView found a binding loop of main's in the voicemail transcript, fixed in a commit of its own. The QML tests have no qmldir, so Mri, Presence and IconCache are no singletons there (a later task). The binary's size wasn't measured.
 
 Built so far (#1119): part 1 of the medium files, 25 files from 378 to 60 findings by CI's qmllint 6.10.2, no baseline entry raised, with 17 new QML test files; the details are in that PR's own note, Part 1 of the medium files. Still to come: part 2 (PreJoin.qml and the files with 2 to 6 findings), and the size of the binary with part 1, which wasn't measured.
+
+The start-up time of Main.qml's two parts (#1083 and #1110), measured on 2026-12-28 on linuxlt by docs/perf/benchmarks.md: main 07b85002e against the same with both parts (886501cb7), two release test-harness builds of each, a real sign-in with 506 chats, six rounds in rotating order; each round a warm start, one under perf stat and a cold one (page cache emptied first). Medians, main and branch:
+- warm, to the chat list: 1,096 and 1,108 ms; to interactive: 1,112 and 1,128 ms;
+- cold, to the chat list: 2,008 and 2,004 ms; to interactive: 2,026 and 2,020 ms;
+- user-space instructions to the first frame: 8,032 and 8,071 million.
+Two builds of the same code differ by up to 45 ms cold and 20 ms warm, so none of this is a measurable change (#4 for Main.qml). Another login on the machine fell into round 6, which is left out; with it the differences are +8 and -6 ms to the chat list, warm and cold. No QML error in any start.
+With the second part OST's binary grew by 212,496 bytes, not stripped (389,223,896 to 389,436,392).
+
+- 2026-12-27, small files, part 2 (written with Gemini Neon, reviewed and corrected with Claude): 26 more files read their theme, backends and loaded items by type; ConnectorCard's binding loop on its fact names is gone (tst_connector_card_facts_loop.qml). The PR has the counts per file. Still to come from the same patch, after the branches that touch them: TitleBar, DiscoverView, EmojiPicker, PeoplePane, NotificationBanners, TeamActionDialog, ChannelPosts, LoopCard, OneDriveShare, RecapWindow, ShareTray, BreakoutTab, ClipCanvasItems, FindPane, MeetingOptionsDialog, SearchView, TagDialog, PreJoin, CalendarView, MeetingForm.
+
+Built so far (#1243): part 2 of the small files, 25 files from 67 to 27 findings by qmllint 6.10.2, and ConnectorCard's binding loop.
+
+Small files, part 2, the rest (2026-12-28; written with Gemini Neon, read and cut down with Claude): ChannelPosts, ClipCanvasItems, DiscoverView, EmojiPicker, LoopCard, RecapWindow, SearchView and ShareTray, 31 to 9 findings by qmllint 6.10.2, no baseline entry raised. AppDetailsDialog, CalendarView and SharingControlBar had fewer findings than the baseline allowed and are lowered to CI's count.
+tst_clip_canvas_text_lines.qml checks the clip canvas's text lines, and tst_channel_posts_edit_keep.qml presses Tab out of a reply and Shift+Tab back. These and the 17 other test files that make the eight pass on Qt 6.10 and 6.11 without a binding loop.
+Of the same patch still to do, each on the main of then: PreJoin, TitleBar, PeoplePane, NotificationBanners, TagDialog, TeamActionDialog, OneDriveShare, BreakoutTab, FindPane, CalendarView, MeetingForm. AnalyticsView, CallsView and ReasoningBlock need nothing more from it: main has what it brought. MeetingOptionsDialog's part wasn't only typed: its Escape went past the field's closeDropForEscape.
+Not measured: speed and the size of the binary.
 <!-- SECTION:NOTES:END -->

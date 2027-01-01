@@ -56,3 +56,32 @@ its files are signed and checked is in
    changelog's section in the release's notes if they should carry it, and
    update the AUR packages (`desktop/packaging/update-aur.sh X.Y.Z`) when
    the workflow didn't.
+
+## After a hotfix release: back into main
+
+A hotfix release is tagged on a branch of its own, cut from the last
+release. Its fixes have to reach `main` before the next feature release:
+no release branch is cut from `main` until the checks below pass.
+
+1. **Merge the release's commit into a branch from `main`**, in a pull
+   request that is merged with a merge commit, so that the tag becomes part
+   of `main`'s history.
+2. **Look for names defined twice.** Git can add a cherry-picked change a
+   second time in another place without a conflict.
+3. **Check that nothing was lost:**
+
+   ```sh
+   python3 tools/ci/release_on_main.py vX.Y.Z <merge commit> vA.B.C..vX.Y.Z
+   ```
+
+   `vA.B.C` is the last release merged back before. It must exit 0: every
+   test of the release is on `main` by name, and so is the code of each of
+   its commits, or `tools/ci/release_on_main.tsv` names the commit that
+   replaced it. Its output goes into the pull request.
+4. **Read what the script can't judge:**
+   - Before a test is listed as replaced, read `main`'s newer test: does it
+     cover the same case? If it covers only a part, add a test for the rest.
+   - Compare changes to the consent for recording and transcription by
+     behaviour, function by function, whatever the names say: everything
+     that turns on the microphone, the camera or a share still waits for
+     the consent.

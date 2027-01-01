@@ -55,6 +55,15 @@ test("its Until stays, unless the new start is after it: then it keeps its dista
     assert.equal(move({ start: at(2027, 1, 11), from: at(2027, 1, 11, 10), to: at(2027, 3, 20, 10) }).end, null);
 });
 
+test("a new weekly series' one weekday goes with the Start date, several stay", () => {
+    // Read in Outlook's form in Teams 26334 (TASK-1260, 2026-12-28): Start from Mon Dec 28 to Fri Jan 8, then Thu Jan 14.
+    assert.deepEqual(S.daysAfterMove([1], at(2027, 1, 8, 10)), [5], "the default day");
+    assert.deepEqual(S.daysAfterMove([5], at(2027, 1, 14, 10)), [4], "moved again");
+    assert.deepEqual(S.daysAfterMove([2], at(2027, 1, 8, 10)), [5], "a day picked by hand");
+    assert.deepEqual(S.daysAfterMove([1, 2, 3], at(2027, 1, 8, 10)), [1, 2, 3], "three days, none of them the new one");
+    assert.deepEqual(S.daysAfterMove([0], at(2027, 1, 10, 10)), [0], "Sunday is a day too");
+});
+
 test("a series read from elsewhere that starts later keeps its dates while only the time changes", () => {
     // Graph's range starts a week after the first event: opened, its time moved, saved.
     assert.equal(move({ start: at(2027, 1, 18), from: at(2027, 1, 11, 10), to: at(2027, 1, 11, 11, 30) }), null);

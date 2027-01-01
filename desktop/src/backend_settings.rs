@@ -36,10 +36,11 @@ pub mod qobject {
         /// Settings > Chats and channels > Read receipts (Teams' own
         /// per-user setting).
         #[qproperty(bool, read_receipts)]
-        /// How many times Teams' live settings (ECS) loaded this run.
-        /// Bindings that read backend.ecsSetting read this too, so they
-        /// follow a load that lands after them (a first sign-in: Settings
-        /// > General's window cards, TASK-0675).
+        /// How many times Teams' live settings (ECS) were put in place this
+        /// run, the kept reply's as well as ECS' own. Bindings that read
+        /// them (backend.ecsSetting, FilesBackend.fileOpenDefault) read this
+        /// too, so they follow settings that land after them (a first
+        /// sign-in: Settings > General's window cards, TASK-0675).
         #[qproperty(i32, ecs_loads)]
         type SettingsBackend = super::SettingsRust;
     }
@@ -172,9 +173,9 @@ pub(crate) fn setting(name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Teams' live settings (ECS) loaded (from any thread): ecs_loads counts
-/// it, for the bindings that read them (TASK-0675).
-pub(crate) fn ecs_loaded() {
+/// Teams' live settings (ECS) were put in place (from any thread): ecs_loads
+/// counts it, for the bindings that read them (TASK-0675).
+fn ecs_installed() {
     SETTINGS_BACKEND.queue(|mut s| {
         let n = *s.as_ref().ecs_loads();
         s.as_mut().set_ecs_loads(n.wrapping_add(1));
@@ -189,6 +190,9 @@ pub(crate) fn set_setting(name: &QString, value: &QString) {
 #[derive(Default)]
 pub struct SettingsRust {
     settings_json: QString,
+    /// What settings_json shows: as loaded and saved, and the changes on
+    /// their way.
+    shown: settings_logic::ShownSettings,
     settings_error: QString,
     rsvp_flags_json: QString,
     url_previews_blocked: bool,
@@ -200,6 +204,8 @@ pub struct SettingsRust {
     /// (TASK-1013).
     read_receipts_saved: crate::failed_actions::Confirmed<bool>,
     ecs_loads: i32,
+    /// The changes made in Manage delegates so far.
+    delegate_changes: u64,
 }
 
 impl Drop for SettingsRust {
@@ -234,27 +240,8 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
             })
             .release();
         SETTINGS_BACKEND.register(self);
+        api::ecs::on_install(ecs_installed);
     }
-}
-
-/// Your RSVP flags (api::rsvp_settings), each one `overrides` (JSON, for
-/// the harness) names replaced: chatNotifications, rsvpDropdowns, v2,
-/// v2Declined, v2FollowFallback.
-fn rsvp_flags(overrides: &str) -> api::RsvpSettings {
-    let mut s = api::rsvp_settings();
-    let o: serde_json::Value = serde_json::from_str(overrides).unwrap_or_default();
-    for (key, flag) in [
-        ("chatNotifications", &mut s.chat_notifications),
-        ("rsvpDropdowns", &mut s.rsvp_dropdowns),
-        ("v2", &mut s.v2),
-        ("v2Declined", &mut s.v2_declined),
-        ("v2FollowFallback", &mut s.v2_follow_fallback),
-    ] {
-        if let Some(b) = o[key].as_bool() {
-            *flag = b;
-        }
-    }
-    s
 }
 
 /// ECS loaded (or loaded again): Settings' RSVP flags as they now are, for
@@ -277,11 +264,20 @@ fn hand_over_meeting_chat_settings(settings_json: &str) {
     }
 }
 
+/// Saves your own read receipts switch. Whether that turned read receipts
+/// on or off: not where your messaging policy decides them, nor when the
+/// switch was there already (TASK-1263).
+pub(super) async fn save_read_receipts(client: &TeamsClient, on: bool) -> anyhow::Result<bool> {
+    let before = api::messages::receipts_on_as_known(client);
+    api::messages::set_read_receipts_enabled(client, on).await?;
+    Ok(api::messages::receipts_on_as_known(client) != before)
+}
+
 impl qobject::SettingsBackend {
     pub fn meeting_chat_card_json(&self, flags_json: &QString) -> QString {
         let all: serde_json::Value =
             serde_json::from_str(&self.settings_json().to_string()).unwrap_or_default();
-        let card = api::meeting_chat_card(&rsvp_flags(&flags_json.to_string()));
+        let card = api::meeting_chat_card(&settings_logic::rsvp_flags(&flags_json.to_string()));
         let v = api::meeting_chat_card_json(
             card,
             &all["props"]["userPersonalSettings"]["chatSettings"],
@@ -562,7 +558,15 @@ impl qobject::SettingsBackend {
         });
     }
 
-    pub fn load_settings(self: Pin<&mut Self>) {
+    /// settings_json as [`settings_logic::ShownSettings`] has it now.
+    fn show_settings(mut self: Pin<&mut Self>) {
+        let json = self.rust().shown.json();
+        self.as_mut()
+            .set_settings_json(QString::from(json.as_str()));
+    }
+
+    pub fn load_settings(mut self: Pin<&mut Self>) {
+        let load = self.as_mut().rust_mut().shown.load();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -642,8 +646,9 @@ impl qobject::SettingsBackend {
                     use api::app_notifications as an;
                     let custom = an::effective_customizations();
                     let url = format!("{}/v1/users/ME/conversations/48:notifications/messages?pageSize=200&view=msnp24Equivalent", client.chat_service_url());
-                    let feed: serde_json::Value = match client.chat_get(&url).await {
-                        Ok(r) => r.json().await.unwrap_or_default(),
+                    // (The page Activity reads at start too: TASK-0893.)
+                    let feed: serde_json::Value = match api::activity::feed_read::newest(&client, &url).await {
+                        Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
                         Err(_) => json!({}),
                     };
                     let ids = an::app_ids(&feed["messages"], props.get("userGraphSettings").unwrap_or(&serde_json::Value::Null), &custom);
@@ -676,13 +681,17 @@ impl qobject::SettingsBackend {
                     // Account settings the organization's policy locks show
                     // as it sets them.
                     with_policy_account_settings(&mut v["props"], &teams_cli::policy::current().locked_account_settings());
-                    this.as_mut().set_settings_json(QString::from(v.to_string().as_str()));
+                    if !this.as_mut().rust_mut().shown.loaded(load, v) {
+                        return;
+                    }
+                    this.as_mut().show_settings();
                     // The meeting policy is known now: a call's camera or
                     // share it doesn't allow stops (TASK-0642).
                     calling::enforce_media_policy();
                 }
                 Err(e) => {
                     tracing::warn!("settings unavailable: {}", short_error(&e));
+                    this.as_mut().rust_mut().shown.load_failed(load);
                     this.as_mut().set_settings_error(QString::from(short_error(&e).as_str()));
                 }
             });
@@ -709,14 +718,24 @@ impl qobject::SettingsBackend {
             tracing::info!(setting = name, "not changed: managed by your organization");
             return;
         }
-        // Shown at once; put back if the save fails.
+        // Shown at once; taken back if the save fails.
         let before = self.rust().settings_json.to_string();
-        let all = settings_logic::settings_shown(&before, &kind, &name, &value);
-        self.as_mut()
-            .set_settings_json(QString::from(all.to_string().as_str()));
+        let change = (self.as_mut().rust_mut().shown).change(&kind, &name, &value);
+        self.as_mut().show_settings();
         self.as_mut().set_settings_error(QString::default());
+        let mut click = None;
+        if kind == "mt" && name == "delegate" {
+            self.as_mut().rust_mut().delegate_changes += 1;
+            if value["op"] == "action" {
+                click = api::call_delegation::want_permission(
+                    value["mri"].as_str().unwrap_or_default(),
+                    value["action"].as_str().unwrap_or_default(),
+                    value["on"].as_bool().unwrap_or(false),
+                );
+            }
+        }
+        let delegate_change = self.rust().delegate_changes;
         let qt = self.qt_thread();
-        let load_qt = qt.clone();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -814,21 +833,11 @@ impl qobject::SettingsBackend {
                                 .await?
                         }
                         "action" => {
-                            let current: serde_json::Value =
-                                serde_json::from_str(&before).unwrap_or_default();
-                            let actions = cd::delegates_of(
-                                &json!({ "delegationSettings": current["mt"]["delegation"] }),
-                            )
-                            .into_iter()
-                            .find(|d| d["userMri"].as_str() == Some(mri.as_str()))
-                            .map(|d| d["allowedActions"].clone())
-                            .unwrap_or_default();
-                            let body = cd::edit_body(
-                                &actions,
-                                value["action"].as_str().unwrap_or_default(),
-                                value["on"].as_bool().unwrap_or(false),
-                            );
-                            cd::edit_delegate(&client, &mri, &body).await?
+                            let click = click.context("Not a delegate's permission")?;
+                            let now = cd::change_permission(&client, click).await?;
+                            let _ = qt.queue(move |this| {
+                                this.show_delegation(delegate_change, now);
+                            });
                         }
                         _ => {}
                     }
@@ -897,22 +906,13 @@ impl qobject::SettingsBackend {
                     if value["op"].as_str() == Some("load") {
                         let details =
                             cd::bookings_service(&client, &email, &service, &code).await?;
-                        let _ = load_qt.queue(move |mut this| {
-                            let mut all: serde_json::Value =
-                                serde_json::from_str(&this.rust().settings_json.to_string())
-                                    .unwrap_or_else(|_| json!({ "props": {}, "mt": {} }));
-                            all["mt"]["bookings"] = details;
-                            this.as_mut()
-                                .set_settings_json(QString::from(all.to_string().as_str()));
-                        });
-                    } else {
-                        let mut next = current["mt"]["bookings"].clone();
-                        for (k, v) in value.as_object().cloned().unwrap_or_default() {
-                            next[&k] = v;
-                        }
-                        cd::update_bookings_service(&client, &email, &service, &code, &next)
-                            .await?;
+                        return anyhow::Ok(Some(details));
                     }
+                    let mut next = current["mt"]["bookings"].clone();
+                    for (k, v) in value.as_object().cloned().unwrap_or_default() {
+                        next[&k] = v;
+                    }
+                    cd::update_bookings_service(&client, &email, &service, &code, &next).await?;
                     anyhow::Ok(None)
                 } else if kind == "mt" && name == "voicemail" {
                     let current: serde_json::Value =
@@ -945,19 +945,11 @@ impl qobject::SettingsBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| match result {
-                Ok(Some(saved)) => {
-                    let mut all: serde_json::Value =
-                        serde_json::from_str(&this.rust().settings_json.to_string())
-                            .unwrap_or_else(|_| json!({ "props": {}, "mt": {} }));
-                    all["props"][&name] = saved;
-                    this.as_mut()
-                        .set_settings_json(QString::from(all.to_string().as_str()));
-                    this.as_mut().setting_saved(
-                        QString::from(name.as_str()),
-                        QString::from(raw_value.as_str()),
-                    );
-                }
-                Ok(None) => {
+                // `whole`: the user property (or the booking page) as the
+                // service has it now.
+                Ok(whole) => {
+                    this.as_mut().rust_mut().shown.saved(change, whole);
+                    this.as_mut().show_settings();
                     if kind == "personal" && name == "verify" {
                         this.as_mut().load_settings();
                     }
@@ -972,12 +964,47 @@ impl qobject::SettingsBackend {
                         QString::from(name.as_str()),
                         QString::from(raw_value.as_str()),
                     );
-                    this.as_mut()
-                        .set_settings_json(QString::from(before.as_str()));
+                    this.as_mut().rust_mut().shown.failed(change);
+                    this.as_mut().show_settings();
                     this.as_mut()
                         .set_settings_error(QString::from(name.as_str()));
+                    // (What was shown before may be older than the reason
+                    // it wasn't saved: the delegate gone, say.)
+                    if kind == "mt" && name == "delegate" {
+                        this.read_delegation(delegate_change);
+                    }
                 }
             });
+        });
+    }
+
+    /// Manage delegates as the service has it after `change`, unless a
+    /// later one is on its way: that one shows its own.
+    fn show_delegation(mut self: Pin<&mut Self>, change: u64, delegation: serde_json::Value) {
+        if self.rust().delegate_changes != change || !delegation.is_object() {
+            return;
+        }
+        self.as_mut().rust_mut().shown.delegation(delegation);
+        self.show_settings();
+    }
+
+    /// Manage delegates read again (nothing else of the settings).
+    fn read_delegation(self: Pin<&mut Self>, change: u64) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let read = async {
+                let client = TeamsClient::new().await?;
+                api::preferences::voice_admin_settings(&client).await
+            }
+            .await;
+            match read {
+                Ok(admin) => {
+                    let _ = qt.queue(move |this| {
+                        this.show_delegation(change, admin["delegationSettings"].clone());
+                    });
+                }
+                Err(e) => tracing::warn!("delegates not read again: {}", short_error(&e)),
+            }
         });
     }
 
@@ -1008,7 +1035,7 @@ impl qobject::SettingsBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::messages::set_read_receipts_enabled(&client, on).await
+                save_read_receipts(&client, on).await
             }
             .await;
             if let Err(e) = &result {
@@ -1018,6 +1045,10 @@ impl qobject::SettingsBackend {
             // Teams' settings app does, and settings_error names it as for
             // change_setting, TASK-1013.)
             let saved = result.is_ok();
+            // (Turned on or off by it: the open chat follows, TASK-1263.)
+            if result.is_ok_and(|turned| turned) {
+                CHAT.queue(|c| c.follow_receipts_policy());
+            }
             let _ = qt.queue(move |mut this| {
                 let show = (this.as_mut().rust_mut().read_receipts_saved).settled(n, on, saved);
                 if let Some(show) = show {

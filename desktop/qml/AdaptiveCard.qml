@@ -414,7 +414,7 @@ Item {
             }
         }
     }
-    // Teams' Icon element: a Fluent icon by name, fetched as Teams fetches
+    // Teams' Icon element: a Fluent icon by name, from where Teams fetches
     // it (its Fluent icon CDN, {Name}/{Name}.json: SVG paths per style and
     // size). Sizes as Teams': xxSmall 16 … xxLarge 96; the nearest drawn
     // size is scaled.
@@ -430,34 +430,30 @@ Item {
             property string svg: ""
             width: parent ? parent.width : 0
             height: px
+            // The drawings come through the engine's checked fetch; until they
+            // land there are none, and emoticonsVersion then changes.
+            readonly property int landed: Backends.core.emoticonsVersion
+            onLandedChanged: if (!svg) load()
             function load() {
-                const name = String(e.name || "").replace(/[^A-Za-z0-9_]/g, "")
-                if (!name) return
-                const url = "https://res-1.cdn.office.net/assets/fluentui-react-icons/2.0.226/" + name + "/" + name + ".json"
-                const draw = json => {
-                    var set = json[ic.filled ? "filled" : "regular"] || json.regular || json.filled
-                    if (!set) return
-                    // Teams' choice: the nearest size, the smaller on a tie.
-                    var sizes = Object.keys(set).map(Number).sort((a, b) => a - b)
-                    var pick = sizes[sizes.length - 1]
-                    for (var i = 0; i < sizes.length; i++) if (ic.px <= sizes[i]) {
-                        pick = i > 0 && ic.px - sizes[i - 1] < sizes[i] - ic.px ? sizes[i - 1] : sizes[i]
-                        break
-                    }
-                    var paths = set[String(pick)].map(d => '<path d="' + d + '" fill="' + ic.tint + '"/>').join("")
-                    ic.svg = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + pick + '" height="' + pick + '" viewBox="0 0 ' + pick + " " + pick + '">' + paths + "</svg>")
+                const text = e.name ? Backends.core.cardIcon(String(e.name)) : ""
+                if (!text) return
+                let json = null
+                try { json = JSON.parse(text) } catch (err) { return }
+                var set = json && (json[ic.filled ? "filled" : "regular"] || json.regular || json.filled)
+                if (!set) return
+                // Teams' choice: the nearest size, the smaller on a tie.
+                var sizes = Object.keys(set).map(Number).sort((a, b) => a - b)
+                var pick = sizes[sizes.length - 1]
+                for (var i = 0; i < sizes.length; i++) if (ic.px <= sizes[i]) {
+                    pick = i > 0 && ic.px - sizes[i - 1] < sizes[i] - ic.px ? sizes[i - 1] : sizes[i]
+                    break
                 }
-                const cached = IconCache.get(url)
-                if (cached !== undefined) { draw(cached); return }
-                const xhr = new XMLHttpRequest()
-                xhr.onreadystatechange = function() {
-                    if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return
-                    try { var j = JSON.parse(xhr.responseText); IconCache.put(url, j); draw(j) } catch (err) {}
-                }
-                xhr.open("GET", url)
-                xhr.send()
+                // (No sizes, or something else than their paths: no icon.)
+                if (!Array.isArray(set[String(pick)])) return
+                var paths = set[String(pick)].map(d => '<path d="' + d + '" fill="' + ic.tint + '"/>').join("")
+                ic.svg = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + pick + '" height="' + pick + '" viewBox="0 0 ' + pick + " " + pick + '">' + paths + "</svg>")
             }
-            onEChanged: load()
+            onEChanged: { svg = ""; load() }
             onTintChanged: load()
             Image {
                 width: ic.px; height: ic.px
@@ -832,7 +828,15 @@ Item {
             id: tg
             property var e: ({})
             property string parentStyle
-            property bool on: e.value !== undefined ? String(e.value) === String(e.valueOn === undefined ? "true" : e.valueOn) : false
+            // Local flip only for an Input.Toggle with no id (setValue ignores empty ids).
+            property var localOn: undefined
+            onEChanged: localOn = undefined
+            readonly property var rawOn: e.valueOn === undefined ? "true" : e.valueOn
+            readonly property var rawOff: e.valueOff === undefined ? "false" : e.valueOff
+            readonly property bool on: e.id && card.values[e.id] !== undefined
+                ? String(card.values[e.id]) === String(rawOn)
+                : localOn !== undefined ? !!localOn
+                : e.value !== undefined && String(e.value) === String(rawOn)
             width: parent ? parent.width : 0
             height: 32
             Rectangle {
@@ -843,7 +847,14 @@ Item {
                 FluentIcon { visible: tg.on; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: card.th.onFill(hcFill1, "white") }
             }
             Text { x: 36; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; textFormat: Text.PlainText; text: tg.e.title || ""; font.family: card.th.font; font.pixelSize: 14; color: tg.on ? card.th.text : card.th.textSecondary; wrapMode: Text.Wrap }
-            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { tg.on = !tg.on; card.setValue(tg.e.id, tg.on ? (tg.e.valueOn === undefined ? "true" : tg.e.valueOn) : (tg.e.valueOff === undefined ? "false" : tg.e.valueOff)) } }
+            TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onTapped: {
+                    const next = !tg.on
+                    if (tg.e.id) card.setValue(tg.e.id, next ? tg.rawOn : tg.rawOff)
+                    else tg.localOn = next
+                }
+            }
             Accessible.role: Accessible.CheckBox
             Accessible.checked: on
             Accessible.name: e.title || ""

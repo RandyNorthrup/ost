@@ -1399,6 +1399,32 @@ async fn a_sign_out_while_connecting_keeps_no_connection_parameters() {
     v4c::test_wire::set_v4c(false);
 }
 
+/// The push socket isn't connected with the token of another account's
+/// sign-in than the window's; one that is up keeps its own token for what
+/// it does later (TASK-1205).
+#[tokio::test]
+async fn no_socket_connects_with_another_accounts_token() {
+    let server = MockServer::start();
+    server.sign_in();
+    let me = signed_in_config().object_id();
+    assert!(crate::auth::pin::load_begins(me.as_deref(), 1));
+    let own = config_with_live_token().await.unwrap();
+    assert_eq!(own.object_id(), me);
+    let mut other = signed_in_config();
+    other.set_identity(crate::identity::AccountIdentity::work(
+        "99999999-2222-3333-4444-555555555555",
+        None,
+        None,
+        None,
+    ));
+    other.set_skype_token("others".into(), Some(3600));
+    server.sign_in_with(other);
+    let e = config_with_live_token().await.map(|_| ()).unwrap_err();
+    assert!(e.is::<crate::auth::pin::AnotherAccount>(), "{e:#}");
+    assert_eq!(current_skype_token("own").await, "own");
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
 #[cfg(test)]
 #[path = "mod_session_tests.rs"]
 mod session_tests;

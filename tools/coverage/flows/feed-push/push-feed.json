@@ -1,0 +1,21 @@
+{
+ "path": "messaging",
+ "body": {
+  "time": "2026-12-15T10:02:00.000Z",
+  "type": "EventMessage",
+  "resourceType": "NewMessage",
+  "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages/1797400000000",
+  "resource": {
+   "id": "1797400000000",
+   "messagetype": "Text",
+   "conversationid": "48:notifications",
+   "properties": {
+    "activity": "{\"activityId\": \"1797400000000\", \"activityType\": \"reactionInChat\", \"activitySubtype\": \"like\", \"messagePreview\": \"Flow check: group hello\", \"sourceMessageId\": \"1797200000000\", \"sourceThreadId\": \"19:flowgroup@thread.v2\", \"sourceThreadType\": \"chat\", \"sourceThreadTopic\": \"Flow check group\", \"sourceUserId\": \"8:orgid:55555555-0000-4000-8000-000000000002\", \"sourceUserImDisplayName\": \"Flow Colleague\"}",
+    "isread": false
+   },
+   "conversationLink": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications",
+   "version": "1797400000000",
+   "type": "Message"
+  }
+ }
+}

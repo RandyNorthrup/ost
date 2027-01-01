@@ -71,7 +71,7 @@ pub(super) async fn send_retried<T, F: Future<Output = anyhow::Result<T>>>(
         Ok(t) => Ok(t),
         Err(e) => {
             tracing::info!(
-                "calls: UpdateConversationLinks failed; once more in {} s: {e:#}",
+                "calls: telling a call of its push address failed; once more in {} s: {e:#}",
                 RETRY_AFTER.as_secs()
             );
             tokio::time::sleep(RETRY_AFTER).await;

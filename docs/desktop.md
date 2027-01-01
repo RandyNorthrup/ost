@@ -154,7 +154,11 @@ Microsoft branding.
   places the window itself; on Wayland it is a layer-shell surface through
   KDE's LayerShellQt (KDE, Hyprland, sway and other wlroots desktops).
   A banner takes the keyboard only when asked: a click in Send a quick
-  reply, or Ctrl+Alt+T (TASK-0802). Limit: a banner that appears under a
+  reply, or Ctrl+Alt+T (TASK-0802). How it asks differs by compositor
+  (KWin, Hyprland, sway: the rules are at ost_banner_keys_step in
+  native.cpp). On sway, pointing at Send a quick reply already takes it
+  if focus follows the mouse there; on Hyprland a reply loses it as the
+  pointer leaves the banner. Limit: a banner that appears under a
   pointer that isn't moving gets the pointer only with the pointer's next
   event, so a click without moving first goes to the window below; a
   small move first (1 px is enough) and the click reaches the banner and
@@ -219,7 +223,7 @@ sudo apt install build-essential cargo rustc clang lld cmake nasm pkgconf \
   libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev libswscale-dev \
   libasound2-dev libpipewire-0.3-dev libssl-dev libopus-dev \
   libwebrtc-audio-processing-dev libdbus-1-dev xdg-desktop-portal \
-  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins \
+  qt6-qpa-plugins qt6-wayland qt6-svg-plugins qt6-image-formats-plugins qt6-image-formats-plugin-pdf \
   qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick \
   qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtcore \
   qml6-module-qt-labs-platform
@@ -316,8 +320,25 @@ meetings, calendar, files and embedded apps then work as after the built-in
 sign-in. If your organization blocks signing in with a code (Conditional
 Access), OST says so, and Sign in here instead returns to Microsoft's page.
 
-The limit: some embedded web pages (web apps on the app bar, and Office
-pages that don't use Teams' app sign-in) use Microsoft's web session, which
+SharePoint, OneDrive and Lists pages in your organization's own sites
+(`<name>.sharepoint.com` and `<name>-my.sharepoint.com`) are signed in too
+(issue #402): with OST's own token for the site, OST asks the site's
+sign-in for native apps (`/_api/SP.OAuth.NativeClient/Authenticate`) for
+SharePoint's cookie (`SPOIDCRL`), as Teams' own page frames do, and puts it
+in the web profile's cookie store. It is a credential: host-only, Secure,
+for the session, only ever for those two hosts, fetched again every 30
+minutes, and taken out when you sign out or the account changes, when
+nothing a fetch still brings is set either (`--websso-redirect-test` proves
+each). A SharePoint page opened while the first fetch is under way waits for
+it, 10 seconds at the most: loaded before its cookie is in, it would go to
+Microsoft's sign-in and stay there. The code that sets the cookie is the
+plugin described below (`libost-websso.so`). After a sign-in inside OST this
+isn't needed, as Microsoft's web session signs those pages in; only
+OneDrive's Copilot pane gets its OneDrive's cookie this way in any session.
+
+The limit: other embedded web pages (web apps on the app bar such as
+Planner, To Do and Forms, and Office pages that don't use Teams' app
+sign-in) use Microsoft's web session, which
 a sign-in in your own browser doesn't give OST. They show Microsoft's
 sign-in inside the page the first time, and OST remembers it after that.
 There, a password, the Authenticator app or a security key works, but a
@@ -346,7 +367,8 @@ takes it out, another account's replaces it, and Qt's default profile,
 which other web views fall back to, never gets it (`--websso-redirect-test`
 proves each). It also stays in the store only until the sign-in request it was set for (a few seconds after it) or its own lifetime (at most ten minutes), so a crash-recovery copy on disk holds at most one such short-lived value. Once a sign-in has used it, OST asks the broker for the next one within about two seconds, so the next sign-in (another web app, a renewal) has one too. The code that sets it is a small plugin, `libost-websso.so`, in each package's private
 library folder (`lib/ost-desktop` beside `bin`; lib64 on Fedora and
-openSUSE), loaded only once the broker has given a cookie. The Flatpak
+openSUSE), loaded only once there is a cookie to set (the broker's, or
+SharePoint's, above). The Flatpak
 may talk to the broker for this (`--talk-name=com.microsoft.identity.broker1`;
 docs/security/hardening.md, "Flatpak or native"). Without the broker, or on
 a build without Qt WebEngine's headers, nothing changes: OST looks once,
@@ -366,12 +388,47 @@ Files OST keeps:
 | --- | --- |
 | `$XDG_CONFIG_HOME/ost/desktop.json` | Settings |
 | `$XDG_STATE_HOME/ost/drafts.json` | Unsent drafts, with their formatting (another account's profile: `drafts-<profile>.json`) |
+| `$XDG_STATE_HOME/ost/event-forms.json` | A webinar or town hall form that wasn't saved when a sign-in was refused, until the same account signs in again (another account's profile: `event-forms-<profile>.json`) |
 | `$XDG_STATE_HOME/ost/outbox.json` | Messages being sent, failed or queued offline (another account's profile: `outbox-<profile>.json`) |
+| `$XDG_STATE_HOME/ost/held.json` | New chat's messages you pressed Send on that hadn't gone yet, held after a restart until you send or delete them (another account's profile: `held-<profile>.json`) |
 | `$XDG_CACHE_HOME/ost/photos/` | Profile and team pictures (refreshed daily) |
 | `$XDG_DATA_HOME/OST/QtWebEngine/ost-apps[-<profile>]/` | The embedded pages' web storage (cookies, site data); removed on sign-out |
 | `$XDG_CACHE_HOME/ost/feedback/<time>/` | A report's screenshots and its details file (Report a problem), for you to review and attach |
 | `$XDG_DOWNLOAD_DIR` (else `~/Downloads`) | Downloaded attachments |
 | `$XDG_CONFIG_HOME/autostart/ost-desktop.desktop` | Only with "Start with the computer" on |
+
+### Web pages that stay blank
+
+The sign-in page, Loop and web apps are web views (Qt WebEngine). They need
+a graphics driver that can share its pictures with the rest of the window
+(as a dma_buf). Some can't, and a page then loads but its view stays empty:
+Mesa's D3D12 driver, which draws on the GPU under WSLg (WSL's desktop), or a
+GPU used through an X server without DRI3. OST asks the driver before the
+first web view and adds `--disable-gpu-compositing` to Qt WebEngine's flags
+where it can't share: the processor then puts web pages together, and the
+rest of OST stays on the GPU. Where OST can't tell, or draws without a GPU
+anyway, it changes nothing. The driver is asked in a process of its own, so
+one that crashes or hangs doesn't stop OST.
+
+Each start says what it found and did, on one line of the log
+(`~/.local/state/ost/ost-desktop.log`):
+
+```
+web views' graphics: --disable-gpu-compositing added: D3D12 (<your GPU>) can't share pictures with Qt Quick
+```
+
+To choose yourself, set `QTWEBENGINE_CHROMIUM_FLAGS` before OST starts; OST
+then adds nothing of this and says so in that line:
+
+- `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing`: web pages without
+  the GPU's help, where OST didn't notice that they stay blank, and in OST
+  0.6 and earlier, which don't ask the driver. From a terminal:
+  `QTWEBENGINE_CHROMIUM_FLAGS=--disable-gpu-compositing ost-desktop`.
+  `--disable-gpu` takes the GPU from them altogether.
+- `QTWEBENGINE_CHROMIUM_FLAGS=` (empty): no flags, whatever the driver.
+
+A `QTWEBENGINE_FORCE_USE_GBM` you set wins too. Don't set it to `0` under
+WSLg: OST then crashes in the graphics driver.
 
 ## Teams links and the browser's "Join on the Teams app"
 
@@ -389,6 +446,14 @@ xdg-open 'msteams:/l/meetup-join/19%3ameeting_...%40thread.v2/0?context=...'
 When OST is already running, the link goes to its window (over the same
 single-instance socket a second launch uses); otherwise OST starts and
 opens it once you're signed in.
+
+When OST's own window can't be loaded, as after a damaged or half-finished
+install, OST quits with exit status 7 instead of running with no window: the
+file and Qt's errors are in its log, a desktop notification says to reinstall
+OST and where the log is, and the next launch starts afresh
+(`desktop/packaging/test-load-failure.sh` checks it on the release packages).
+With Qt 6.12 a fault in Qt can end OST with a crash instead when the
+installation is damaged.
 
 | Link | Opens |
 | --- | --- |
@@ -703,9 +768,11 @@ account.
 | `--video-item-test=<dir>` | Video tiles on their own (TASK-0506; no sign-in, no network): `VideoFrame` items fed synthetic frames (filled and cropped, fitted with and without bars, mirrored, rounded, a half-transparent frame), grabbed into `<dir>/<step>-<rhi\|software>.png` and checked pixel by pixel; then a new frame (drawn with nothing polling for it) and the stream cleared. `VIDEOTEST` lines; exit status 0 when every check passes. CI runs it offscreen with the software renderer; `QT_QUICK_BACKEND=rhi` checks the GPU path (rounded corners too). |
 | `--video-item-bench=<tiles>` | `<tiles>` video tiles in a 1280x720 grid fed 30 fps test frames (`--video-item-bench-size=<w>x<h>`, default 1280x720) for `--video-item-bench-secs=<n>` (default 20); `--video-item-bench-timers` also polls each tile every 33 ms as the QML did before TASK-0506. `VIDEOBENCH` lines: the process's CPU with and without the frame feeder, the busiest threads (the GUI thread is `ost-desktop`, Qt's render thread `QSGRenderThread`), frames drawn per second and the time from publishing a frame to drawing it. With `OST_VIDEO_STAMP=1` any run (a real call too) reads the 16-block clock pattern of a stamped test camera from each frame it draws and logs the camera-to-draw latency (`VIDEOSTAMP` lines). |
 | `--sso-wait-test` | (TASK-0773; no sign-in, no network.) The sign-in page's wait for the identity broker (`qml/sign_in_sso.mjs`), run as the sign-in screen runs it, with the real WebSso object while its look is pending: the page must show within the wait's 3 s, and a missing member (such as a renamed `lookedUpChanged`) fails it. `SSOWAIT PASS` or `SSOWAIT FAIL` lines. CI runs it offscreen. |
-| `--websso-redirect-test` | (TASK-0773; no sign-in, no network beyond the machine.) The identity broker's credential (its PRT SSO cookie, `x-ms-RefreshTokenCredential`) reaches `https://login.microsoftonline.com` and nothing else, redirects included; another account's replaces it; signing out takes it out; Qt's default profile never gets it: the real sign-in plugin with a stand-in credential, and a local proxy that Chromium sends every request through (`src/websso_redirect_test.rs`: it tunnels every https host to a local HTTPS server with a self-signed certificate and answers plain http itself), so the requests keep the real host names. It loads redirects from the sign-in host off-origin, to `http://` on the same host (Chromium's HSTS preload upgrades that to https) and off it, to the same host and to a lookalike, and the lookalike hosts and `http://` directly; any credential off the sign-in host, a step that never arrives, or a sign-in request without the credential fails it. Logs WEBSSOREDIRECT lines (each request the servers saw), then PASS or FAIL, and quits. CI runs it (`qml/WebSsoRedirectTest.qml`). |
+| `--websso-redirect-test` | (TASK-0773; no sign-in, no network beyond the machine.) The identity broker's credential (its PRT SSO cookie, `x-ms-RefreshTokenCredential`) reaches `https://login.microsoftonline.com` and nothing else, redirects included; another account's replaces it; signing out takes it out; Qt's default profile never gets it: the real sign-in plugin with a stand-in credential, and a local proxy that Chromium sends every request through (`src/websso_redirect_test.rs`: it tunnels every https host to a local HTTPS server with a self-signed certificate and answers plain http itself), so the requests keep the real host names. It loads redirects from the sign-in host off-origin, to `http://` on the same host (Chromium's HSTS preload upgrades that to https) and off it, to the same host and to a lookalike, and the lookalike hosts and `http://` directly; any credential off the sign-in host, a step that never arrives, or a sign-in request without the credential fails it. SharePoint's cookie (issue #402) the same way: it reaches its own host over https and no other (the tenant's other host, a lookalike, a redirect off it, plain http), the next one replaces it, and after a sign-out the servers see none, not even from a fetch that ends after it. A recording's player on SharePoint that opens before its cookie is in (`qml/PinnedPlayerWeb.qml`) isn't asked for until then, and its first request has the cookie. Logs WEBSSOREDIRECT lines (each request the servers saw), then PASS or FAIL, and quits. CI runs it (`qml/WebSsoRedirectTest.qml`). |
 | `--masked-meeting-test[=<dir>]` | (TASK-0642; no sign-in, no network.) A stand-in meeting that hides attendees' names, with stand-in people, fed through the backend's masking (desktop/src/backend_identity_mask.rs): the roster, captions and the transcript, the meeting chat (a quote, a forward, a mention, reactions), its members and typing, and photos cached for everyone. Then every view of it is walked: the People pane, the meeting chat in the call window and the main window, live captions, the transcript, and the hidden person's profile card and photo. Every text, accessible name, picture and photo on screen is read. Any of the hidden people's names, address, ids or photos fails it, and so does the presenter's name or photo missing (proof that the walk sees the views). `MASKWALK PASS` or `MASKWALK FAIL` lines; with `<dir>`, a picture of each view (`masked-*.png`). CI runs it offscreen. |
+| `--web-gpu-test=<driver>` | A made-up graphics driver in place of this PC's for the question before the first web view (TASK-0970, [Web pages that stay blank](#web-pages-that-stay-blank)), on any platform, offscreen too: `d3d12`, `no-export`, `llvmpipe`, `shares`, `crash` or `hang` (given up after 3 s). The log's `web views' graphics` line says what was chosen (`RUST_LOG=info`), and a `web-gpu-test` line the flags Qt WebEngine will read. Your own `QTWEBENGINE_CHROMIUM_FLAGS` still wins. Goes with other flags, such as `--check-web`. |
 | `--glue-test` | The C++ glue's QML items on their own (TASK-0591; no sign-in, no network): `RichText` (src/richtext.cpp) formats, reads, exports and imports a compose box, finds a received message's inline code boxes and its lines' baselines, and fills, reads, inserts and places the chips of a plain-text box; `KeyTyper` (src/webengine.cpp) types into a text field (letters, Backspace), drags across an area (a press, moves, a release) and hovers and clicks. `GLUE ok` / `GLUE FAIL` lines and `GLUE done, failures: N`; exit status 0 when every check passes. CI runs it offscreen with the software renderer, and the weekly sanitizer run under ASan and UBSan. |
+| `--rtl-text-test` | Where texts stand in a right-to-left window (TASK-1401; no sign-in, no network, no translations; src/rtl_text_test.qml, src/i18n.cpp's `RtlLayout`): a field's hint (beside an icon, in Latin letters, indented, as wide as the field, centred, in a box with several lines, Qt Quick Controls' own), the cursor of an empty field, Arabic and Latin letters typed into fields and boxes, lines of both, a box that is emptied again or opened for writing later, fields a Loader or a list makes later, and texts that are empty at first. `RTLTEXT ok` / `FAIL` lines; exits 0 when every check passes. CI runs it offscreen on an English system and on an Arabic one (`LC_ALL=ar_SA.UTF-8 QT_IM_MODULE=compose`), where Qt aligns an empty text by the system's direction. |
 | `--a11y-press-test[=off]` | A screen reader's press on hand-made buttons (TASK-1225; no sign-in, no network), offscreen, through each item's accessible interface as AT-SPI's DoAction and UIA's Invoke reach it (src/a11y_press_test.qml, src/a11ypress.cpp), with every object made looked up at once, as a screen reader's bridge does: a TapHandler's tap at the item's centre, its own `Accessible.onPressAction` left alone, a Controls Button pressed once, a hand-made check box's Press and Toggle, a MouseArea's and a holder's click, a list row's (and none offered on a row nothing presses), `singleTapped`, items a Loader and a Repeater make after loading, through a highlight drawn over the item and in an `Item` without a size, a tap that removes its own item, two presses that stay two taps (no double tap), an item scrolled into view first; refused when covered, with another button on its centre, switched off (its TapHandler disabled, over a clickable row), disabled or under a modal popup (also one still opening), and an open menu closed first. `A11Y ok` / `FAIL` lines; exits 0 when every case passes. `=off` runs it without the factory (the red drill): it must fail, on the TapHandler's case and not on the Controls Button's. |
 | `--flyouts-test` | Menus and flyouts as Teams' (TASK-0404, auditC C-07..C-11), with real pointer and key events: MenuPopup's Fluent placement as a function (below-start, top-start when it only fits above, end-aligned at the window's right, kept in the window, a right-click's point) and on a test button at the window's bottom and top (above / under it, start-aligned, with the keyboard, Esc closing it); a menu closing when its view is hidden but not when its hover button hides; Settings and more and the profile flyout (take the keyboard, Esc closes them, a click elsewhere closes them, their button toggles them). Signed in: a channel row's ··· (the menu takes the keyboard without opening the channel, Teams' row items, under or above its button, Esc), switching to Calendar (the menu closes, the keyboard goes into Calendar), an event's card (takes the keyboard, Esc closes it, the keyboard back on its event), back to Chat (the keyboard in the chat list), and the bottom chat row's ··· (above its button, start-aligned, in the window). FLYOUTS ok / FAIL lines and `FLYOUTS done, failures: N`; with `--shots=<dir>`, `flyouts-*.png`. Needs the QtTest QML module. |
 | `--voice-isolation-test` | In a call (with `--join-test` or a 1:1 call harness; TASK-0181, TASK-0183): VITEST lines every 5 s with the noise suppression choice, the isolator's counters and the dominant speaker. `--vi-off-at=<s>` switches to Background noise only that many seconds after the call goes live (`--vi-on-at=<s>` back to Voice isolation); `--vi-announce` presses Announce active speaker (Ctrl+Alt+Shift+S, a real key event) at each line (ANNOUNCE lines); `--vi-admit` lets in whoever waits in the lobby; `--vi-camera` turns the camera on once in the call; `--vi-shots` captures the call window at each line (`-vi-<s>.png`). `--vi-audio-ui` opens the Audio settings pane at 10 s (`VITEST pane spatial row` lines at 10, 15 and 20 s log its Spatial audio row, `-vi-pane-15.png`; `--vi-spatial-pane` switches it from the pane at 15 s and back at 20 s) and the Mic flyout at 20 s (`VITEST spatial row` lines log its Spatial audio row from 20 to 45 s; `--vi-spatial-toggle` switches it at 25 s and back at 40 s); `--vi-pin-all=<n>` pins everyone else once <n> others are in the call and unpins them 30 s later. The lines also carry Sign language mode's actively signing people, their badges (tethered people, tooltip) and the stage (speaker, focused or pin area, focused videos). |
@@ -718,6 +785,7 @@ account.
 | `--link-preview-test[=<text>]` | In the test group chat, types a link into compose as keys (AutoLink on Space) and logs the preview (LINKPREVIEW). `--link-preview-send` sends it and reads the sent message's preview back. `--link-preview-remove-only` removes the preview from your newest message that has one. `--link-preview-privacy` turns Optional connected experiences off, checks that no preview is made or shown, then turns it back on. Pictures go in /tmp/act. |
 | `--podcast-cleanup` | Deletes your audio recaps made from "OST TEST …" meetings (Teams' deletePodcasts over AugLoop), logs PODCASTCLEANUP {found, deleted} and quits. |
 | `--media-gate-log` | Logs what embedded pages ask of their media devices (OSTMEDIA lines: the gate installed in each frame, enumerateDevices answered with the devices or the no-permission placeholder, devicechange listeners held or handed over, getUserMedia asked or refused; src/media_gate.js, TASK-0334). |
+| `--inner-pages-test=<url>\|<url>…` | Once signed in, opens each https page for 20 s in a web view on OST's shared web profile, as an embedded page loads (issue #402: SharePoint, OneDrive, Lists and web apps after a sign-in in your browser). INNERPAGE lines give each main-frame address (host and path, no query), whether Microsoft's sign-in came up in the page or in a frame, and the title; pictures `-inner-<n>.png`. Then quits. |
 | `--web-window=<https url>` | That page in a window of its own, in the web profile embedded pages share (signed in as the account's apps are); WEBWINDOW lines with its address (no query) and title. For setting up test services; drive it over `QTWEBENGINE_REMOTE_DEBUGGING`. |
 | `--app-card-test[=<text>]` | With `--shots=<dir>`: in the test group chat, types a link to a site with a Teams app (default a Wikipedia page) into compose and logs the app's card (APPCARD compose, `app-card-compose.png`). `--app-card-collapse` collapses it first (`app-card-collapsed.png`). `--app-card-send` sends it and logs the sent message's card or preview (APPCARD sent, `app-card-sent.png`). `--app-card-messages` only logs the chat's newest link cards and captures them (`app-card-messages.png`). `--app-card-signin`: Teams' permission card as you would use it: Show Preview (installs the app for you; a sign-in answer then opens the window by itself, as Teams does: APPCARD sign-in window opened by itself), else Sign in opens the app's sign-in window as Teams does (its page talks to a hidden opener with Teams' origin); sign in there within 10 minutes and the app is asked again with the window's result (APPCARD signin lines, `app-card-signin-card.png`, `app-card-signed-in.png`). |
 | `--smart-reply-test[=<chat name>]` | With `--shots=<dir>`: opens that chat (default "OST Test 1", for OST Test 2's profile) and logs the suggested replies Teams' rules show (SMARTREPLY, `smart-replies.png`). Then it opens the feedback form (`smart-feedback.png`) and Share a file's attach menu (`smart-share-file.png`). `--smart-reply-fake` puts a set with a file suggestion, then one with a meeting, on the newest message (`smart-meeting.png`), to draw the chips the tenant's features turn off. |

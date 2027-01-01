@@ -12,6 +12,7 @@ import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
 import "new_meeting_options.mjs" as PaneOptions
 import "section_cycle.mjs" as SectionCycle
+import "roving.mjs" as Roving
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -657,11 +658,15 @@ Item {
         if (s && !isNaN(s)) form.setTimesForTest(s, new Date(s.getTime() + (minutes || 30) * 60000))
         form.prefill(subject, body)
     }
-    /// A page left in Activity with changes not saved (keepHostedEdits) is
-    /// about to be reused here: Teams' "Discard event" first; `then` runs
-    /// once it's discarded (true: wait for the answer).
+    /// The one form is about to be reused while it holds changes not
+    /// saved: open here (a meeting scheduled from a chat, a link's; TASK-1347),
+    /// in its own window, or left in Activity (keepHostedEdits). Teams'
+    /// "Discard event" first; `then` runs once it's discarded (true: wait
+    /// for the answer).
     function guardRetained(then) {
-        if (!keepHostedEdits || !form || form.readOnly || !(form.dirty || form.outlookChanged)) return false
+        if (!form || !(keepHostedEdits || layerOpen || form.poppedOut)) return false
+        if (form.readOnly || !(form.dirty || form.outlookChanged)) return false
+        if (formPopout) { formPopout.raise(); formPopout.requestActivate() }
         form.confirmLeave(function () { keepHostedEdits = false; then() })
         return true
     }
@@ -741,27 +746,54 @@ Item {
         }
         return ev
     }
-    /// calendarBackend.calendarActionDone.
+    /// What the page `p` (the form, or a personal account's page) asks for:
+    /// its answer finds it by its number (TASK-1358).
+    function askFor(p, op, args) {
+        if (tells.indexOf(op) >= 0) { const c = Object.assign({}, askedFor); c[p.page] = p.called; askedFor = c }
+        calendarAction(op, JSON.stringify(Object.assign({ id: p.event.id || "", _page: p.page }, args || {})))
+    }
+    /// Answers told when their page is gone, and what those were called.
+    readonly property var tells: ["attachFile", "uploadShare", "shareLink"]
+    property var askedFor: ({})
+    /// Answers only the page that asked can take: they change it, or what
+    /// it sends. (The rest name their event or its meeting, as Meeting
+    /// options' do, or are the account's own.)
+    readonly property var pageAnswers: ["findTimes", "attachFile", "deleteAttachment", "personalMeetingOptions", "setPersonalMeetingOptions",
+        "uploadShare", "shareLink", "graphicsFile", "createFolder", "availability"]
+    /// An answer whose page is gone: what was made is said, as nothing
+    /// shows it.
+    function tellLate(op, r, page) {
+        const of = askedFor[page] || qsTr("(No title)")
+        const said = op === "uploadShare" && r.url ? qsTr("\"%1\" is in your OneDrive. Its link wasn't added to \"%2\".")
+                   : op === "shareLink" && r.url ? qsTr("The link to \"%1\" wasn't added to \"%2\".")
+                   : op === "attachFile" && r.id ? qsTr("\"%1\" was attached to \"%2\".") : ""
+        if (said) Backends.core.showToast(said.arg(r.name || "").arg(of), "")
+    }
+    /// calendarBackend.calendarActionDone; `page`: the page that asked
+    /// (calendar_place.mjs).
     property string mtTimeZone: ""
-    function actionDone(op, result, error) {
+    function actionDone(op, result, error, page) {
         const r = result ? JSON.parse(result) : {}
+        const formAsked = !!form && form.page === page
+        const pageAsked = !!personalPage && personalPage.page === page
+        if (pageAnswers.indexOf(op) >= 0 && !formAsked && !pageAsked) { if (!error) tellLate(op, r, page); return }
         // (The meeting may exist, not read back: the form's next Save is a
         // new create, TASK-1213.)
-        if (op === "schedule" && error && r.renewTransactionId && form) form.renewTransactionId()
+        if (op === "schedule" && error && r.renewTransactionId && formAsked) form.renewTransactionId()
         // (The meeting took this Save's update, its patch failed: the next
         // Save compares body and repeat with what this one sent, Codex on
         // #1080.)
-        if (op === "schedule" && error && r.updateTaken && form) form.updateTaken()
+        if (op === "schedule" && error && r.updateTaken && formAsked) form.updateTaken()
         // (Its create refused for sure: nothing made; any other failure may
         // have made it. Codex on #1080.)
-        if (op === "schedule" && error && !r.renewTransactionId && form) form.saveFailed(!!r.createRefused)
+        if (op === "schedule" && error && !r.renewTransactionId && formAsked) form.saveFailed(!!r.createRefused)
 
         // (Its update had no clear answer: the next Save compares body and
         // repeat with what this one sent too, TASK-1214.)
-        if (op === "schedule" && error && r.updateMaybeTaken && form) form.updateMaybeTaken()
+        if (op === "schedule" && error && r.updateMaybeTaken && formAsked) form.updateMaybeTaken()
         // (A recovery found the meeting: the next Save updates it by its id,
         // never looking for it by time again. Codex on #1080.)
-        if (op === "schedule" && error && r.foundId && form) form.foundId = r.foundId
+        if (op === "schedule" && error && r.foundId && formAsked) form.foundId = r.foundId
         if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)
@@ -794,8 +826,8 @@ Item {
             if (r.attendees && !(form.event.attendees || []).length) form.takeAttendees(r.attendees)
         }
         else if (op === "outlookEvent") { if (!error && form && form.event && r.id === form.event.id) form.outlookInfo = r }
-        else if (personalLayer.visible && personalPage && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
-        else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator",
+        else if (pageAsked && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
+        else if (["findTimes", "attachFile", "deleteAttachment", "attachmentFile", "eventOptions", "setEventOptions", "eventFacilitator", "makeMeeting",
                   "personalMeetingOptions", "setPersonalMeetingOptions",
                   "uploadShare", "shareLink", "graphics", "graphicsThemes", "graphicsFile", "emailReminders", "newCategory",
                   "driveFolders", "createFolder", "editorOptions", "setEditorOptions"].indexOf(op) >= 0) {
@@ -850,12 +882,13 @@ Item {
         else if (op === "meetingTabs" && !error) { if (form && r.home === form.tabHome) form.addedTabs = r.tabs || [] }
         else if (op === "availability" && !error) { if (form) form.freeBusy = r.freeBusy || {}; if (r.timeZone) mtTimeZone = r.timeZone }
         else if ((op === "schedule" || op === "update" || op === "cancel" || op === "addToMyCalendar") && !error) {
-            closeForm()
+            // (The page that saved it; another may be open by now, TASK-1358.)
+            if (formAsked) closeForm()
             // (New ▸ Channel meeting's window closes once it's saved, as
             // Teams 26334's; a failed save keeps it open.)
             // (Its own window, not the last pop-out: a New event opened in a
             // window meanwhile keeps its draft.)
-            if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
+            if (op === "schedule" && formAsked && form.poppedOut && formPopout) formPopout.close()
             loadExtraEvents()
         }
         // A new meeting's picked options, set after its form closed, and
@@ -992,9 +1025,11 @@ Item {
     signal sectionStep(int by)
     /// The calendar's F6 sections, in Main.qml's sections() (TASK-1111):
     /// each [its root, focus it]. The side pane (when shown), the toolbar
-    /// and the grid (its day heads, tiles and keyboard) or the month; an
-    /// event's form open over them, the form alone.
+    /// and the grid (its day heads, tiles and keyboard) or the month; a
+    /// page open over them (`covered`), the page alone.
     function sections() {
+        const web = [[composeLayer, composeHost.item], [owaItemLayer, owaItemHost.item], [personalLayer, personalPage]].find(p => p[0].visible)
+        if (web) return [[web[0], () => { if (web[1]) web[1].forceActiveFocus(Qt.TabFocusReason) }]]
         if (formLayer.visible) return [[formLayer, root.enterForm]]
         const out = []
         if (paneInline || paneOverlayOpen) out.push([paneFlick, root.enterPane])
@@ -1008,9 +1043,9 @@ Item {
     /// grid → date selector → toolbar and back, without leaving the
     /// calendar. F6 and Shift+F6 stay the window's (sections() in its
     /// cycle), so the keyboard always has a way out. Anywhere else, or with
-    /// an event's form open, Ctrl+F6 is the window's too.
+    /// a page open over the calendar, Ctrl+F6 is the window's too.
     function ownSections() {
-        if (formLayer.visible) return []
+        if (root.covered) return []
         const s = sections()
         return s.slice(-1).concat(s.slice(0, -1))
     }
@@ -1029,7 +1064,7 @@ Item {
     }
     function enterForm() { const f = needForm(); if (f) f.forceActiveFocus(Qt.TabFocusReason) }
     function enterPane() { paneFlick.forceActiveFocus(Qt.TabFocusReason) }
-    function enterToolbar() { todayBtn.forceActiveFocus(Qt.TabFocusReason) }
+    function enterToolbar() { bar.forceActiveFocus(Qt.TabFocusReason) }
     function enterMonth() { const n = monthArea.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
     function enterGrid() { gridKeys.forceActiveFocus(Qt.TabFocusReason) }
     /// Test hooks (--cal-drag, --cal-keys): drag `subject`'s tile `cols`
@@ -1383,7 +1418,7 @@ Item {
             // (A Shortcut has no parent of its own: the delegate by id.)
             Shortcut {
                 sequence: keyItem.modelData
-                enabled: root.visible && !formLayer.visible && !cancelDialog.visible && !deleteDialog.visible && !timeChanged.visible
+                enabled: root.visible && !root.covered && !cancelDialog.visible && !deleteDialog.visible && !timeChanged.visible
                 onActivated: {
                     const k = keyItem.modelData.split("+"), key = k[k.length - 1]
                     root.runKey(CalLayout.keyAction(({ PgUp: "PageUp", PgDown: "PageDown" })[key] || key, k.indexOf("Alt") >= 0, k.indexOf("Ctrl") >= 0, k.indexOf("Shift") >= 0))
@@ -1886,6 +1921,7 @@ Item {
     }
     Rectangle {
         id: pane
+        enabled: !root.covered
         visible: root.paneInline || paneScrim.visible
         y: paneScrim.visible ? bar.height - 1 : 0
         z: paneScrim.visible ? 10 : 0
@@ -2209,10 +2245,13 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: pb.icon; size: pb.iconSize; color: theme.onFill(pb, pb.iconColor) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
-        // (Alt+F1 puts the focus on the Date selector.)
+        // (A Tab stop each, as Teams 26334's; Alt+F1 puts the focus on the
+        // Date selector.)
+        activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Rectangle { visible: pb.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 3; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+        CalendarRing { shown: pb.activeFocus; radius: 3 }
         Accessible.role: Accessible.Button
         Accessible.onPressAction: clicked()
     }
@@ -2368,8 +2407,20 @@ Item {
         FluentIcon { id: nbIcon; anchors.centerIn: parent; size: nb.iconSize; color: theme.onFill(nb, theme.textStrong) }
         HoverHandler { id: nbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nb.clicked() }
+        z: activeFocus ? 1 : 0
+        CalendarRing { shown: nb.activeFocus; radius: nb.radius + 2 }
         Accessible.role: Accessible.Button
         Accessible.name: tip
+        Accessible.onPressAction: clicked()
+    }
+    // The keyboard's outline round a toolbar button: Fluent's 2 px, outside
+    // it (its button's z keeps it over the next one, edge to edge with it).
+    // (Not named FocusRing: above this line qmllint takes FocusRing.qml's.)
+    component CalendarRing: Rectangle {
+        property bool shown: false
+        visible: shown
+        anchors.fill: parent; anchors.margins: -2
+        color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
     }
     // An event tile's field: its lines (16 px each), clipped. One line
     // breaks anywhere, more between words (Outlook's wordBreakAll /
@@ -2454,17 +2505,36 @@ Item {
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
+        z: activeFocus ? 1 : 0
+        CalendarRing { shown: bb.activeFocus; radius: bb.radius + 2 }
         Accessible.role: Accessible.Button
         Accessible.name: label + suffix
+        Accessible.onPressAction: clicked()
     }
 
     // ── toolbar ─────────────────────────────────────────────────────────
     Item {
         id: bar
+        enabled: !root.covered
         // (Teams' folded pane keeps 1 px.)
         anchors { left: root.paneInline ? pane.right : parent.left; leftMargin: root.paneInline ? 0 : 1; right: parent.right }
         height: 61
         z: 2
+        // By keyboard a toolbar, as Fluent's (roving.mjs, TASK-1110): one Tab
+        // stop, Left / Right through its buttons, Home / End, Enter or Space
+        // pressing. Tab lands on Today, where Teams 26334's Ctrl+F6 lands,
+        // and after that on the button the arrows left.
+        // keyboard-group: Roving.keyPressed moves the focus and presses
+        activeFocusOnTab: true
+        /// Its buttons, in order (those in "…" are hidden: no stops).
+        property list<Item> items: [toggleBtn, todayBtn, prevBtn, nextBtn, rangeBtn, viewButton, filterBtn, moreBtn,
+            pJoin, pMeet, pNew, meetMain, meetMore, newMain, newMore, dab]
+        property Item current: todayBtn
+        property int lastIndex: -1
+        onActiveFocusChanged: if (activeFocus) Roving.entered(bar)
+        Keys.onPressed: e => {
+            e.accepted = Roving.keyPressed(bar, e, root.Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction())
+        }
         /// Copilot's button: 10 from the edge, or 8.67 left of its pane.
         readonly property real dabX: !root.copilotEntries ? bar.width + 12 - 12 : root.copilotOpen ? bar.width - root.copilotWidth - 8.67 - 44 : bar.width - 10 - 44
         // Teams' "Chat with Copilot" (the calendar's Copilot button): a 44
@@ -2479,9 +2549,12 @@ Item {
             FluentSurface { anchors.fill: parent; depth: 16; radius: 22; color: dabHover.hovered ? theme.hc("#F5F5F5", "#000000") : theme.surface }
             Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: "../assets/icons/copilot-color-48.svg" }
             HoverHandler { id: dabHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.copilotOpen = !root.copilotOpen; dabChips.visible = false } }
+            function press() { root.copilotOpen = !root.copilotOpen; dabChips.visible = false }
+            TapHandler { onTapped: dab.press() }
+            CalendarRing { shown: dab.activeFocus; radius: 24 }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Chat with Copilot")
+            Accessible.onPressAction: press()
             Timer { interval: 400; running: dabHover.hovered && !root.copilotOpen; onTriggered: dabChips.visible = true }
         }
         Column {
@@ -2520,15 +2593,15 @@ Item {
             readonly property bool narrow: !root.toolbarShows("today") && !root.toolbarShows("nav") && !root.toolbarShows("range")
             // (Teams' PanelContract / PanelExpand: the pane shown or not.)
             readonly property bool paneOpen: root.paneOverlay ? root.paneOverlayOpen : root.paneShown
-            NavButton { visible: root.toolbarShows("toggle"); icon: leftRow.paneOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: leftRow.paneOpen ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.togglePane() }
+            NavButton { id: toggleBtn; visible: root.toolbarShows("toggle"); icon: leftRow.paneOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: leftRow.paneOpen ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.togglePane() }
             // (A 16 px divider; the toolbar's items sit edge to edge, as Teams': the
             // toggle at 9, Today at 57, the arrows at 89 and 121, the range at
             // 153 in its 946 wide Calendar window, 2026-12-01.)
             Item { visible: !leftRow.narrow; width: 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 7.5; width: 1; height: 20; color: theme.dividerSoft } }
             // Under 1000 px Today is its icon (Teams' hide-text rule).
             BarButton2 { id: todayBtn; v9: true; padL: 6; padR: 7; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
-            NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
-            NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
+            NavButton { id: prevBtn; visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
+            NavButton { id: nextBtn; visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
             BarButton2 {
                 id: rangeBtn
                 visible: root.toolbarShows("range")
@@ -2624,6 +2697,7 @@ Item {
                 readonly property real naturalWidth: meetMain.naturalWidth + 24
                 BarButton2 { id: meetMain; v9: true; icon: "video-20"; label: root.toolbarLabels ? qsTr("Meet now") : ""; onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
                 BarButton2 {
+                    id: meetMore
                     chevron: true; width: 24
                     onClicked: meetMenu.open()
                     Accessible.name: qsTr("More meet now options")
@@ -2649,6 +2723,7 @@ Item {
                 readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
                 BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openEventForm(); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
+                    id: newMore
                     primary: true; chevron: true; width: 24; v9Fill: true
                     onClicked: newMenu.open()
                     Accessible.name: qsTr("More new options")
@@ -2674,6 +2749,7 @@ Item {
     // ── Day / Work week / Week ──────────────────────────────────────────
     Item {
         id: gridArea
+        enabled: !root.covered
         visible: !root.monthView
         anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right; rightMargin: root.copilotWidth }
         // Day headers (54) and the all-day strip.
@@ -2702,6 +2778,12 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
                         icon: "dismiss-20"; tip: qsTr("Close %1").arg(blk.modelData.name)
                         onClicked: { if (blk.modelData.id === "") root.showCalendar = false; else root.toggleCalendar(blk.modelData.id) }
+                        activeFocusOnTab: true
+                        // (It goes with its calendar: the grid has the keyboard then.)
+                        function press() { clicked(); Qt.callLater(root.enterGrid) }
+                        Keys.onReturnPressed: press()
+                        Keys.onEnterPressed: press()
+                        Keys.onSpacePressed: press()
                     }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.calLine }
                 }
@@ -3278,6 +3360,7 @@ Item {
     // ── Month ───────────────────────────────────────────────────────────
     Item {
         id: monthArea
+        enabled: !root.covered
         visible: root.monthView
         anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right }
         readonly property real cellW: width / 7
@@ -3508,6 +3591,11 @@ Item {
     property Item formHost: null
     /// The event page is showing (here or in another view's pane).
     readonly property bool pageOpen: formLayer.visible || !!formHost
+    /// A page lies over the calendar: an event's form, New event, an item
+    /// of Outlook's, a personal account's event. What's behind it is off
+    /// meanwhile, whatever had the keyboard: Enter in the grid there opened
+    /// another event over the one being written (TASK-1347).
+    readonly property bool covered: formLayer.visible || composeLayer.visible || owaItemLayer.visible || personalLayer.visible
     property var pendingHosted: null
     /// The pending event isn't in its week as read (Teams' "Couldn't find
     /// event"); it shows still if a later read has it.
@@ -3636,10 +3724,13 @@ Item {
         formHost = null
     }
     /// The event page closed by its own action (Back, Escape, an answer,
-    /// Remove from calendar): its pane closes too when it's elsewhere.
+    /// Remove from calendar): its pane closes too when it's elsewhere, and
+    /// with it what it has asked for (its number, MeetingForm's turnPage).
     function closeForm() {
         formLayer.visible = false; layerOpen = false
         keepHostedEdits = false
+        if (form) form.turnPage()
+        if (form) form.dropMoreOptions()
         if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
     onEventsChanged: {
@@ -3826,7 +3917,8 @@ Item {
         /// Answer (Teams: RespondToCalendarEvent); a series answer goes to its series.
         function respond(response, wholeSeries, msg) {
             const id = wholeSeries && ev.series_master_id ? ev.series_master_id : ev.id
-            root.calendarAction("respond", JSON.stringify({ id: id, subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
+            // (An email only when responses were requested: TASK-0857.01 #5.)
+            root.calendarAction("respond", JSON.stringify({ id: id, subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: ev.response_requested !== false && emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
             close()
         }
         // Outlook's peek card as Teams' calendar draws it now (Teams on the
@@ -3860,6 +3952,11 @@ Item {
         /// RSVP shows for an invitation not answered yet (or when changing
         /// the answer from Accepted ▾ ▸ RSVP with note… no: from Change).
         readonly property bool rsvp: invite && !canceled && !answered && !past
+        /// An invitation whose organizer asked for no response: an RSVP ▾
+        /// menu (Accept, Decline, Tentative) among the buttons in place of the
+        /// inline answers, as Teams' card has (s0857, 2026-12-26; TASK-0857.01 #5).
+        readonly property bool rsvpMenu: !!ev.id && ev.is_organizer === false && ev.response_requested === false && !canceled && !past
+        property Item rsvpMenuRef
         /// For a series: RSVP to this event or to the series.
         property bool rsvpSeries: false
         // What it shows, made when it first opens (TASK-0492).
@@ -3869,7 +3966,7 @@ Item {
             sourceComponent: Component {
                 Column {
                     id: peek
-                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart; details.chatRef = chatPart }
+                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart; details.chatRef = chatPart; details.rsvpMenuRef = rsvpMenuBtn }
                     width: 389
                     spacing: 0
                     // With more than one calendar shown, the event's calendar over
@@ -3979,6 +4076,7 @@ Item {
                         // no card showed Join, Chat or More (TASK-0742).
                         visible: (details.teamsMeeting && !details.canceled) || details.recap
                             || (details.invite && details.answered && !details.canceled && !details.past)
+                            || details.rsvpMenu
                             || (details.ev.is_organizer === true && !details.past)
                             || (details.canceled && !details.ev.is_organizer && !details.recap)
                             || peekMore.items.length > 0
@@ -4006,6 +4104,15 @@ Item {
                             icon: "chat-20"; label: qsTr("Chat")
                             onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting"), false); details.close() }
                             Accessible.name: qsTr("Chat with participants")
+                        }
+                        // An invitation that asks for no response: RSVP ▾ (Teams'
+                        // card: its menu opens on Accept; sent without an email).
+                        PeekButton {
+                            id: rsvpMenuBtn
+                            visible: details.rsvpMenu
+                            icon: "arrow-reply-20"; label: qsTr("RSVP"); chevron: true
+                            onClicked: rsvpNoResponseMenu.openFor(rsvpMenuBtn)
+                            Accessible.name: qsTr("RSVP")
                         }
                         // An invitation once answered: the answer ▾ (Accept,
                         // Decline, Tentative, then RSVP with note).
@@ -4808,7 +4915,9 @@ Item {
         else if (a === "copy") backend.copyText(e.join_url)
         else if (a === "owa:Propose new time" && !objectId) proposeDialog.openFor(e, "Tentative")
         else if (a.startsWith("owa:")) openOwaItem(e, a.slice(4))
-        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: true, note: "" }))
+        // (An email to the organizer only when responses were requested, as
+        // Teams' every answer: notifyOrganizer is isResponseRequested, TASK-0857.01.)
+        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: e.response_requested !== false, note: "" }))
         else if (a.startsWith("charm:")) calendarAction("charm", JSON.stringify({ id: id, charm: parseInt(a.slice(6)) }))
         else if (a.startsWith("showAs:")) calendarAction("patchEvent", JSON.stringify({ id: id, patch: { showAs: a.slice(7) } }))
         else if (a.startsWith("cat:")) {
@@ -5059,6 +5168,17 @@ Item {
                 { label: qsTr("Tentative"), checked: details.ev.response === "tentativelyAccepted" }, { separator: true }, { label: qsTr("RSVP with note") }]
         onPicked: i => { if (i < 3) details.respond(["Accept", "Decline", "Tentative"][i], false, ""); else { const e = details.ev; details.close(); root.openPage(e, ""); Qt.callLater(() => { if (form) form.openRsvpNote() }) } }
     }
+    // The card's RSVP ▾ for an invitation that asks for no response:
+    // Accept, Decline, Tentative, in Teams' order (s0857, 2026-12-26).
+    MenuPopup {
+        id: rsvpNoResponseMenu
+        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        items: [{ label: qsTr("Accept"), icon: "checkmark-20" }, { label: qsTr("Decline"), icon: "dismiss-20" }, { label: qsTr("Tentative"), icon: "question-20" }]
+        onPicked: i => details.respond(["Accept", "Decline", "Tentative"][i], false)
+    }
+    function peekEventForTest(e) { details.show(e, null) }
+    function peekRsvpMenuForTest() { return details.rsvpMenuRef && details.rsvpMenuRef.visible ? details.rsvpMenuRef : null }
+    function rsvpNoResponseMenuForTest() { return rsvpNoResponseMenu }
     // A series' "RSVP to this event ▾".
     MenuPopup {
         id: rsvpScopeMenu
@@ -5197,9 +5317,9 @@ Item {
     Popup {
         id: liveEventsRetiring
         anchors.centerIn: Overlay.overlay
-        modal: true; padding: 0
+        modal: true; focus: true; padding: 0
         width: 340; height: lerCol.implicitHeight + 23.3
-        background: Rectangle { radius: 2; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
+        background: Rectangle { radius: 2; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF"); PopupStart {} }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         contentItem: Item {
             Column {
@@ -5273,7 +5393,7 @@ Item {
     // only the calendar is dimmed (dialogDim, TASK-0749).
     component Dialog600: Popup {
         anchors.centerIn: parent
-        modal: true; dim: false; padding: 24
+        modal: true; focus: true; dim: false; padding: 24
         width: 600
         // (A FluentSurface's own colours: theme.menu, white edge in High contrast.)
         background: FluentSurface { depth: 64; radius: 8 }
@@ -5485,10 +5605,10 @@ Item {
             viewNameRef.forceActiveFocus()
         }
         anchors.centerIn: Overlay.overlay
-        modal: true; padding: 0
+        modal: true; focus: true; padding: 0
         width: 340; height: 208.67
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: Rectangle { radius: 4; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
+        background: Rectangle { radius: 4; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF"); PopupStart {} }
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
             id: saveViewInside
@@ -5801,20 +5921,20 @@ Item {
                 anchors.fill: parent
                 people: root.people
                 me: root.me
-                onBack: personalLayer.visible = false
+                onBack: root.closePersonal()
                 onJoin: root.joinMeeting(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"))
                 onSearchPeople: q => root.searchPeople(q)
                 onCancelMeeting: {
                     root.calendarAction("cancel", JSON.stringify({ event: personalPage.event, teamId: "", note: "", scope: "" }))
-                    personalLayer.visible = false
+                    root.closePersonal()
                 }
-                onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: personalPage.event.id || "" }, args || {})))
+                onCalendarCall: (op, args) => root.askFor(personalPage, op, args)
                 onUpgradeRequested: root.upgradeRequested()
                 // An invitee's RSVP, Remove from calendar and Open meeting chat.
                 // (Decline takes the event off the calendar: Teams free's page
                 // goes back to the calendar at once.)
-                onRespond: response => { const e = personalPage.event; if (response === "Decline") personalLayer.visible = false; root.personalRespond(e, response) }
-                onRemoveFromCalendar: { root.personalRemove(personalPage.event); personalLayer.visible = false }
+                onRespond: response => { const e = personalPage.event; if (response === "Decline") root.closePersonal(); root.personalRespond(e, response) }
+                onRemoveFromCalendar: { root.personalRemove(personalPage.event); root.closePersonal() }
                 onOpenChat: root.openMeetingChat(personalPage.event.join_url, personalPage.event.subject || qsTr("Meeting"), false)
                 // Save goes back to the calendar, as Teams' does.
                 onSave: f => {
@@ -5828,7 +5948,7 @@ Item {
                     }
                     root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: e.join_url || "", eventType: e.event_type || "",
                                                                   icalUid: "", startUtc: e.start_utc || "", seriesMasterId: e.series_master_id || "", calendar: e.calendar_id || "" }))
-                    personalLayer.visible = false
+                    root.closePersonal()
                 }
             }
             }
@@ -6212,7 +6332,7 @@ Item {
                     // sends; TASK-1065.)
                     keptRepeatSource: root
                     onCommand: act => root.formAct(act)
-                    onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
+                    onCalendarCall: (op, args) => root.askFor(form, op, args)
                     onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
                     onSearchPeople: q => root.searchPeople(q)
                     onClosed: root.closeForm()
@@ -6223,7 +6343,7 @@ Item {
                     onOpenChatAt: (thread, id) => root.openChatMessage(thread, id, form.event.subject || qsTr("Meeting"))
                     onAvailabilityWanted: mails => {
                         const s = form.startAt, e = form.endAt
-                        root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e) }))
+                        root.calendarAction("availability", JSON.stringify({ people: mails.map(m => [m, m]), start: root.isoLocal(s), end: root.isoLocal(e), _page: form.page }))
                     }
                     onSubmit: f => {
                         const out = {
@@ -6253,7 +6373,7 @@ Item {
                         // (A channel meeting's update goes to its team's calendar by
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
-                                                                                          icalUid: form.savePath === "middleTier" ? form.event.ical_uid : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
+                                                                                          icalUid: form.savePath === "middleTier" ? form.event.ical_uid : "", startUtc: form.event.start_utc || "", endUtc: form.event.end_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "", _page: form.page }))
                         else {
                             // (What the first Save sent, for a meeting that try
                             // made: TASK-1213.)
@@ -6263,12 +6383,12 @@ Item {
                             if (form.maybeSent) out.maybeSent = JSON.parse(form.maybeSent)
                             if (form.foundId) out.foundId = form.foundId
                             // (The Options pane's picks, set once it's made: TASK-1091.)
-                            root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
+                            root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {}, _page: form.page }))
                         }
                     }
                     onCancelMeeting: (note, scope) => {
                         const e = root.withTeam(form.event)
-                        root.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || "", note: note, scope: scope }))
+                        root.calendarAction("cancel", JSON.stringify({ event: e, teamId: e.team_id || "", note: note, scope: scope, _page: form.page }))
                     }
                     onRespond: (response, send, msg, series) => {
                         const e = form.event
@@ -6285,13 +6405,14 @@ Item {
                         const team = String(form.event.calendar_id || "").startsWith("group:") ? String(form.event.calendar_id).replace(/^group:/, "") : ""
                         root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", subject: form.event.subject || "", people: people, note: note }))
                     }
-                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id, subject: form.event.subject || "" }))
+                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id, subject: form.event.subject || "", _page: form.page }))
                 }
             }
         }
     }
     /// The scheduling form and event page, once made (null before).
     readonly property var form: formLoader.item
+    function closePersonal() { personalLayer.visible = false; personalPage.turnPage() }
     /// The form, made now if it isn't yet.
     function needForm() {
         formLoader.active = true
@@ -6326,6 +6447,7 @@ Item {
         // brings that window back, its draft kept, rather than resetting
         // the form under it.)
         if (formPopout) { formPopout.raise(); formPopout.requestActivate(); return }
+        if (guardRetained(function () { openChannelMeetingForm() })) return
         openForm(null, [], null)
         form.channelForm = true
         popOutForm(qsTr("New meeting"), 1225, 712)

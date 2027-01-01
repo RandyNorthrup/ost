@@ -1,8 +1,10 @@
 # Vendored (TASK-0516): ksni with the zbus 6 port of iovxw/ksni#48, from
 # jmortlock/ksni at commit e5bca1ee779582cddf11882c346847749c2ea867 (branch
 # zbus-6), unchanged but for this manifest, which drops the examples, tests
-# and their dev-dependencies. Remove it, and its [patch.crates-io] entry in
-# the root Cargo.toml, once ksni releases on zbus 6.
+# and their dev-dependencies, and src/service.rs: it tells the tray when the
+# connection to the message bus was lost, and ends (TASK-1307). Remove it,
+# and its [patch.crates-io] entry in the root Cargo.toml, once ksni releases
+# on zbus 6.
 [package]
 name = "ksni"
 version = "0.3.7"

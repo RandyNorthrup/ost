@@ -426,6 +426,13 @@ impl FetchMap {
     pub fn forget(&self, key: &str) {
         self.lock().remove(key);
     }
+
+    /// Whether the last fetch of `key` failed (and is not currently in flight
+    /// or ready): lets views distinguish a failed picture from one still
+    /// downloading.
+    pub fn is_failed(&self, key: &str) -> bool {
+        matches!(self.lock().get(key), Some(State::Failed(..)))
+    }
 }
 
 #[cfg(test)]
@@ -787,6 +794,29 @@ mod tests {
         assert_eq!(FetchMap::backoff(40), FetchMap::RETRY_MAX);
         // Other keys are their own.
         assert_eq!(m.begin_at("v", t0), Fetch::Start);
+    }
+
+    #[test]
+    fn is_failed_distinguishes_failed_from_pending_and_ready() {
+        let m = FetchMap::new();
+        let t0 = Instant::now();
+        assert!(!m.is_failed("u"), "unknown");
+        assert_eq!(m.begin_at("u", t0), Fetch::Start);
+        assert!(!m.is_failed("u"), "pending");
+        m.failed_at("u", t0);
+        assert!(m.is_failed("u"), "failed");
+        // Retrying after backoff leaves the failed state while in flight.
+        assert_eq!(m.begin_at("u", t0 + FetchMap::RETRY), Fetch::Start);
+        assert!(!m.is_failed("u"), "retrying");
+        m.failed_at("u", t0 + FetchMap::RETRY);
+        assert!(m.is_failed("u"), "failed again");
+        m.done("u", "file:///ok.png".into());
+        assert!(!m.is_failed("u"), "ready");
+        // Forgotten entries aren't failed either.
+        m.failed_at("v", t0);
+        assert!(m.is_failed("v"));
+        m.forget("v");
+        assert!(!m.is_failed("v"));
     }
 
     #[test]

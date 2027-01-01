@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+import QtCore
 import QtQuick
 import QtTest
 import com.ost.desktop
@@ -49,7 +50,8 @@ Item {
         function initTestCase() {
             let done = false
             // (named as OST's cache names a person's round picture)
-            red.grabToImage(r => { root.picture = "/tmp/ost-avatar-test-" + Date.now() + ".round.png"; done = r.saveToFile(root.picture) })
+            const temp = String(StandardPaths.writableLocation(StandardPaths.TempLocation)).replace("file://", "")
+            red.grabToImage(r => { root.picture = temp + "/ost-avatar-test-" + Date.now() + ".round.png"; done = r.saveToFile(root.picture) })
             tryVerify(() => done, 3000, "test picture written")
         }
         function init() {

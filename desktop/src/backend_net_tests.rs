@@ -668,6 +668,89 @@ async fn chat_members_come_with_their_presence() {
     );
 }
 
+/// A chat with a bot has the bot in its list, with no name (TASK-1350), and
+/// the presence service is asked about people only.
+#[tokio::test]
+async fn a_chats_bot_is_listed_and_not_asked_for_its_presence() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    let me = me();
+    let bot = "28:0e1a0000-0000-4000-8000-00000010e0b1";
+    threads(
+        &server,
+        vec![(
+            "members-bot",
+            json!({"members": [{"id": me}, {"id": bot}], "properties": {}}),
+        )],
+    );
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/fetchShortProfile"),
+        200,
+        json!({"value": [{"mri": me, "displayName": "Test User"}]}),
+    );
+    server.json(
+        "POST",
+        &format!("{UPS}/v1/presence/getpresence/"),
+        200,
+        json!([]),
+    );
+    let list: serde_json::Value = serde_json::from_str(
+        &members_with_presence("19:members-bot@thread.v2")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(list.as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        (&list[1]["mri"], &list[1]["name"]),
+        (&json!(bot), &json!(""))
+    );
+    let asked = server.requests_to(&format!("{UPS}/v1/presence/getpresence/"));
+    assert_eq!(asked[0].json(), json!([{ "mri": me }]));
+}
+
+/// Someone a meeting hides is chosen in Report a concern under a token:
+/// the report names them by their id in the meeting's chat, never by the
+/// token, and isn't sent when they are nobody's there any more
+/// (TASK-1356). Everyone else goes as chosen, and the chat isn't read.
+#[tokio::test]
+async fn a_report_names_a_hidden_person_by_their_id() {
+    use crate::backend::calling::reported_ids;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let hidden = "8:orgid:0e1a0000-0000-4000-8000-000013560001";
+    let shown = "8:orgid:0e1a0000-0000-4000-8000-000013560002";
+    let thread = "19:meeting_report-1356@thread.v2";
+    threads(
+        &server,
+        vec![(
+            "report-1356",
+            json!({"members": [{"id": shown}, {"id": hidden}], "properties": {}}),
+        )],
+    );
+    let plain = reported_ids(&client, thread, vec![shown.into()]).await;
+    assert_eq!(plain.unwrap(), [shown]);
+    assert!(server.requests_to(CHAT_SVC).is_empty());
+
+    let token = identity_mask::token(hidden);
+    let both = reported_ids(&client, thread, vec![token, shown.into()]).await;
+    assert_eq!(both.unwrap(), [hidden, shown]);
+
+    let gone = identity_mask::token("8:orgid:0e1a0000-0000-4000-8000-000013560003");
+    let r = reported_ids(&client, thread, vec![shown.into(), gone]).await;
+    assert!(r.is_err(), "{r:?}");
+
+    // Every report goes through it.
+    let calling = include_str!("backend_calling.rs");
+    let send = &calling[calling.find("fn send_meeting_report(").unwrap()..];
+    let names = send
+        .find("let reported = reported_ids(&client, &thread, reported).await?;")
+        .unwrap();
+    assert!(names < send.find("api::msgactions::report_meeting(").unwrap());
+}
+
 const BREAKOUT: &str = "https://teams.microsoft.com/api/mt/amer/beta/breakoutRoom/";
 
 /// The breakout rooms' service with two rooms (Room 1 with someone in it,
@@ -778,6 +861,40 @@ async fn breakout_rooms_open_and_close_by_thread() {
     .await
     .unwrap_err();
     assert_eq!(err.to_string(), "No rooms");
+}
+
+/// Assign participants sends who they are by id, someone no lookup named
+/// too, and nobody's name: the rooms' people are the meeting's data, and
+/// "Unknown user" is only what our own list shows (TASK-1350; the records
+/// as BreakoutTab.qml makes them, tst_breakout_person_record.qml).
+#[tokio::test]
+async fn breakout_people_are_placed_by_id_without_a_name() {
+    let (server, main) = breakout_server();
+    let tenant = teams_cli::test_support::TENANT;
+    let people = json!([
+        {"mri": "8:orgid:ann", "upn": "ann@example.test", "objectId": "ann", "tenantId": tenant, "role": "admin"},
+        {"mri": "8:orgid:lost", "objectId": "lost", "tenantId": tenant, "role": "admin"},
+    ]);
+    breakout_run_at(
+        "assign",
+        &json!({"total": 2, "rooms": [{"thread": "19:meeting_BR2@thread.v2", "participants": people}]}),
+        &main,
+        "",
+    )
+    .await
+    .unwrap();
+    let sent = server.requests_to(&format!("{BREAKOUT}bulk/v2/"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method, "PUT");
+    let body = sent[0].json();
+    assert_eq!(body["totalParticipantCount"], 2);
+    let rooms = body["breakoutRooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 1, "only the room that changed: {body}");
+    assert_eq!(rooms[0]["participants"], people);
+    // The room's own name isn't sent either (as Teams' dialog saves).
+    for word in ["Unknown", "name", "Name"] {
+        assert!(!body.to_string().contains(word), "{word}: {body}");
+    }
 }
 
 #[tokio::test]
@@ -1029,6 +1146,42 @@ async fn a_breakout_csv_with_no_rooms_yet_only_creates() {
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!((sent[0].0.as_str(), &sent[0].1), ("POST", &main.path()));
     assert_eq!(sent[0].2, None, "no version before the meeting");
+}
+
+/// Download CSV template: the file is in Downloads as Teams names it, a
+/// second one beside the first, both in the list of downloads.
+#[tokio::test]
+async fn the_breakout_csv_template_goes_to_downloads() {
+    let home = teams_cli::private_fs::test_home::TestHome::new("breakout-template");
+    let (server, main) = breakout_server();
+    for _ in 0..2 {
+        let v = breakout_run_at("csv_template", &json!({}), &main, "me_v1")
+            .await
+            .unwrap();
+        assert_eq!(v["loaded"], true);
+    }
+    let folder = home.path().join("Downloads");
+    let mut saved: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
+    saved.sort();
+    let first = folder.join(api::breakout_rooms::CSV_TEMPLATE_NAME);
+    assert_eq!(saved.len(), 2, "{saved:?}");
+    assert!(saved.contains(&first), "{saved:?}");
+    for f in &saved {
+        assert_eq!(
+            std::fs::read_to_string(f).unwrap(),
+            api::breakout_rooms::CSV_TEMPLATE
+        );
+    }
+    let mut listed: Vec<_> = api::downloads::list()
+        .into_iter()
+        .map(|d| std::path::PathBuf::from(d.download.path))
+        .collect();
+    listed.sort();
+    assert_eq!(listed, saved);
+    assert!(breakout_changes(&server).is_empty(), "the rooms stay");
 }
 
 /// The meeting options' people pickers name everyone they offer (the
@@ -1481,8 +1634,9 @@ fn open_chat_mocks(server: &MockServer, seg: &str, chat: &str) -> String {
 /// read: as Teams (its query answers null from the next open on), the next
 /// open shows no Seen, not the earlier open's, and a pushed receipt brings
 /// none back; switched on again, the next open reads them and receipts move
-/// Seen again. (The chat left open keeps what it shows until then, as
-/// Teams' open query isn't asked again when the setting changes.)
+/// Seen again. (Teams asks a chat's query again when the chat is shown
+/// again, after its Settings page; the open chat here follows the switch
+/// where Settings saves it: the_open_chats_seen_follows_your_own_switch.)
 #[tokio::test]
 async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
     use teams_cli::api::messages::SeenRule;
@@ -1519,7 +1673,7 @@ async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
     api::messages::set_read_receipts_enabled(&client, false)
         .await
         .unwrap();
-    // (Left open: as it was, until the next open.)
+    // (Saved alone, with nothing told to follow it.)
     assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
     assert_eq!(open().await, None);
     assert_eq!(horizons_asked(), 1);
@@ -2207,10 +2361,6 @@ async fn a_chat_open_reads_its_thread_once() {
 /// load) opens from it, as Teams opens a chat from
 /// its own store: only the read horizons are read. Changed while it wasn't
 /// open (the row's newest is another), or named by a push: read in full.
-/// The open tests' turn: they share the timelines' test folder and the
-/// opens' freshness (TASK-0917).
-static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 #[tokio::test]
 async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     let _turn = KEPT_OPEN_TURN.lock().await;
@@ -2293,15 +2443,20 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         forget_run_loads(chat);
     };
     let newest = Some("1797800000101".to_string());
-    let row = |last: Option<String>| RowNow { last, thread: None };
+    let row = |last: Option<String>| RowNow {
+        last,
+        thread: None,
+        read_at: list_read_at(),
+    };
+    // (Each on the heap: this many loads in one test's own state overflow
+    // its thread's stack in a debug build.)
+    let open = |last: Option<String>| Box::pin(load_messages(chat.into(), false, false, row(last)));
     // The chat list read in this run.
     note_list_read(losses_now());
 
     // A full read the first time, kept on disk with what an open needs.
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!((pages(), horizons()), (1, 1));
     assert!(full(before), "{:?}", reads());
     let after_full = reads();
@@ -2322,10 +2477,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // select_chat forgot its page time, and the warm open sets it again to
     // when the messages were read; Codex on #824.)
     kept_pages().lock().unwrap().remove(chat);
-    let json = load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap()
-        .0;
+    let json = open(newest.clone()).await.unwrap().0;
     assert_eq!((pages(), horizons(), reads()), (1, 2, after_full));
     assert!(json.contains("m1797800000101"), "{json}");
     assert!(kept_pages().lock().unwrap().contains_key(chat));
@@ -2334,84 +2486,58 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // or deleted while OST was closed, so it is read in full.
     new_start();
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 2);
     assert!(full(before), "{:?}", reads());
 
     // A newer message while it wasn't open (the row's newest is another):
     // read in full.
     let before = reads();
-    load_messages(chat.into(), false, false, row(Some("1797800000102".into())))
-        .await
-        .unwrap();
+    open(Some("1797800000102".into())).await.unwrap();
     assert_eq!(pages(), 3);
     assert!(full(before), "{:?}", reads());
     // A push named it: read in full, and current again after that read.
     note_chats_pushed(&[chat.to_string()]);
     let before = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 4);
     assert!(full(before), "{:?}", reads());
     let after_full = reads();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!((pages(), reads()), (4, after_full));
     // Pushes lost since the copy's load: read in full; that read is current
     // until another loss (no list read needed: the loss every start's first
     // Trouter connect reports came before it, the live check of 2026-12-21).
     note_pushes_lost();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 5);
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 5);
     note_pushes_lost();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 6);
     // A write of ours to the chat (a delete here; an edit the same): its
     // reload reads in full, not the copy from before it (Codex on #824).
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 6);
     server.json("DELETE", &format!("{conv}/messages/"), 200, json!({}));
     api::messages::delete_message(&_client, chat, "1797800000100")
         .await
         .unwrap();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 7);
-    load_messages(chat.into(), false, false, row(newest))
-        .await
-        .unwrap();
+    open(newest).await.unwrap();
     assert_eq!(pages(), 7);
 
     // A row naming a message no page returns (the 2026-12-21 14:12
     // re-check: 3 of 5 chats): its copy is current while the row still
     // names what it named at the load; a newer one there reads in full.
     let hidden = Some("1797800000150".to_string());
-    load_messages(chat.into(), false, false, row(hidden.clone()))
-        .await
-        .unwrap();
+    open(hidden.clone()).await.unwrap();
     assert_eq!(pages(), 8);
-    load_messages(chat.into(), false, false, row(hidden))
-        .await
-        .unwrap();
+    open(hidden).await.unwrap();
     assert_eq!(pages(), 8);
-    load_messages(chat.into(), false, false, row(Some("1797800000160".into())))
-        .await
-        .unwrap();
+    open(Some("1797800000160".into())).await.unwrap();
     assert_eq!(pages(), 9);
 
     // Remove chat history (Codex on #824): the write alone makes the copy
@@ -2419,17 +2545,14 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     // kept of the messages, in memory and on disk, so a save on its way from
     // before can't bring the file back.
     let newest = Some("1797800000160".to_string());
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 9);
     server.json("PUT", &format!("{conv}/properties"), 200, json!({}));
-    api::msgactions::clear_chat_history(&_client, chat)
+    let at = 1_797_800_000_160;
+    api::msgactions::clear_chat_history(&_client, chat, at)
         .await
         .unwrap();
-    load_messages(chat.into(), false, false, row(newest.clone()))
-        .await
-        .unwrap();
+    open(newest.clone()).await.unwrap();
     assert_eq!(pages(), 10);
     let owner = format!("8:orgid:{ME_OID}");
     for _ in 0..50 {
@@ -2440,7 +2563,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     }
     assert!(crate::timeline_cache::load(chat, &owner).is_some());
     let late = crate::timeline_cache::snapshot();
-    forget_removed_history(chat);
+    forget_removed_history(chat, at);
     assert!(!server_timelines().lock().unwrap().contains_key(chat));
     assert!(!older_pages().lock().unwrap().contains_key(chat));
     assert!(!open_extras().lock().unwrap().contains_key(chat));
@@ -2462,8 +2585,170 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         "a save from before the removal brought the file back"
     );
 
+    // A row naming no message (a meeting chat with only calls in it: its
+    // lastMessage is empty, in Teams' own store too; the re-check of
+    // 2026-12-22 read 3 of 5 warm opens in full for it): its copy is
+    // current while the row still names none.
+    let nothing = || Some(String::new());
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 11);
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 11);
+    // A message there since: read in full.
+    open(Some("1797800000170".into())).await.unwrap();
+    assert_eq!(pages(), 12);
+    // No row at all (a chat the list doesn't hold): read in full, always.
+    for read in [13, 14] {
+        open(None).await.unwrap();
+        assert_eq!(pages(), read);
+    }
+    // A row naming none at the load, then its first message while OST was
+    // closed: the next start reads it (in full here, this page gave no
+    // syncState), not the copy from before it.
+    open(nothing()).await.unwrap();
+    open(nothing()).await.unwrap();
+    assert_eq!(pages(), 15);
+    new_start();
+    let before = reads();
+    open(Some("1797800000180".into())).await.unwrap();
+    assert_eq!(pages(), 16);
+    assert!(full(before), "{:?}", reads());
+
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A history removed while the chat service holds calls goes with the time
+/// of its press at every try, through the hold and a second 429: a message
+/// that comes meanwhile isn't removed with it. The chat is listed again for
+/// it, its push stays, and the chat shows it, without what was removed
+/// (TASK-1179; Codex on #1155).
+#[tokio::test]
+async fn a_message_that_comes_while_a_removal_waits_stays() {
+    use crate::user_actions::{Kind, TEST_LOCK, Waiting, press, reset_for_test, run_as};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let _one = TEST_LOCK.lock().await;
+    reset_for_test(None);
+    let server = MockServer::start();
+    server.sign_in();
+    let chat = "19:cleared-net1179@thread.v2";
+    let seg = "19%3Acleared-net1179%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let message = |id: i64, words: &str| {
+        json!({ "id": id.to_string(), "messagetype": "RichText/Html", "content": format!("<p>{words}</p>"),
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id.to_string() })
+    };
+    let view = |id: i64| api::messages::MessageView {
+        id: id.to_string(),
+        kind: "message".into(),
+        ..Default::default()
+    };
+    let before = teams_cli::clock::now_ms() - 60_000;
+    let page = Arc::new(Mutex::new(vec![message(before, "the old words")]));
+    let cleared = Arc::new(Mutex::new(None::<i64>));
+    // The service: throttled at the first request, then it takes the cutoff.
+    let (cutoff, tries) = (cleared.clone(), std::sync::atomic::AtomicUsize::new(0));
+    server.on("PUT", &format!("{conv}/properties"), move |r| {
+        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Reply::status(429).header("Retry-After", "1");
+        }
+        *cutoff.lock().unwrap() = r.json()["clearHistoryTime"].as_i64();
+        Reply::status(200)
+    });
+    let shown = page.clone();
+    server.on("GET", &format!("{conv}/messages"), move |_| {
+        Reply::json(
+            200,
+            json!({ "messages": *shown.lock().unwrap(), "_metadata": {} }),
+        )
+    });
+    let facts = cleared.clone();
+    server.on("GET", &format!("{conv}?"), move |_| {
+        let at = facts.lock().unwrap().map(|t| t.to_string());
+        Reply::json(
+            200,
+            json!({ "id": chat, "properties": { "clearHistoryTime": at } }),
+        )
+    });
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    server.json(
+        "GET",
+        &thread,
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [], "members": [], "properties": {} }),
+    );
+
+    // The chat service holds calls; the history is removed; a message comes.
+    api::client::chat_gate::note(&conv, 429, Some(Duration::from_secs(1)));
+    let account = crate::user_actions::me().unwrap();
+    let pressed = press(Some(Waiting::new(
+        Kind::ClearHistory,
+        chat,
+        "Team A",
+        &account,
+    )));
+    let at = pressed.at_ms();
+    let run = run_as(pressed, |c| async move {
+        api::msgactions::clear_chat_history(&c, chat, at).await
+    });
+    let comes = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(server.requests_to(&conv).is_empty(), "held");
+        let new = teams_cli::clock::now_ms();
+        page.lock()
+            .unwrap()
+            .insert(0, message(new, "the new words"));
+        pushed_messages().lock().unwrap().insert(
+            chat.into(),
+            vec![(Instant::now(), view(before)), (Instant::now(), view(new))],
+        );
+        new
+    };
+    let (done, new) = tokio::join!(run, comes);
+    assert!(done.is_ok(), "{done:?}");
+    let sent: Vec<serde_json::Value> = server
+        .requests_to(&format!("{conv}/properties"))
+        .iter()
+        .map(|r| r.json())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            json!({ "clearHistoryTime": at }),
+            json!({ "clearHistoryTime": at })
+        ],
+        "every try has the time of the press"
+    );
+    // Listed again for the new message: the list's own rule, hidden until
+    // something newer than the cutoff (hidden_until_newer).
+    assert!(cleared.lock().unwrap().is_some_and(|cutoff| cutoff < new));
+    // Its push stays, the removed one's goes.
+    forget_removed_history(chat, at);
+    let pushed: Vec<String> = pushed_messages()
+        .lock()
+        .unwrap()
+        .remove(chat)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, m)| m.id)
+        .collect();
+    assert_eq!(pushed, [new.to_string()]);
+    // Opened: the new message alone.
+    let (json, _, _) = load_messages(chat.into(), false, false, RowNow::default())
+        .await
+        .unwrap();
+    assert!(json.contains("the new words"), "{json}");
+    assert!(!json.contains("the old words"), "{json}");
+    cleared_history().lock().unwrap().remove(chat);
 }
 
 /// TASK-0917 (Codex on #824): an edit pushed before a warm open began but
@@ -2569,6 +2854,7 @@ async fn a_push_made_ready_during_a_warm_open_is_in_the_chat() {
     let row = || RowNow {
         last: Some("1797800000201".to_string()),
         thread: None,
+        read_at: list_read_at(),
     };
     let edited = |text: &str| api::messages::MessageView {
         id: "1797800000200".into(),
@@ -2793,6 +3079,7 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     let row = |last: &str, thread: &str| RowNow {
         last: Some(last.into()),
         thread: Some(thread.into()),
+        read_at: list_read_at(),
     };
     let open = |r: RowNow| load_messages(chat.into(), false, false, r);
     note_list_read(losses_now());
@@ -3061,6 +3348,7 @@ async fn a_chat_dropped_from_the_kept_timelines_opens_in_full() {
     let row = || RowNow {
         last: newest.clone(),
         thread: None,
+        read_at: list_read_at(),
     };
     note_list_read(losses_now());
 
@@ -3124,6 +3412,344 @@ fn a_copy_cut_by_the_disk_reads_the_newest_page_again_for_older_messages() {
             Some(api::messages::NEWEST_PAGE_AGAIN)
         );
     }
+}
+
+/// TASK-0917's request counts, held in CI: three chats (an ordinary group
+/// chat, a 1:1 whose thread answers 404, and a chat whose list row names a
+/// message no page returns), each read in full in an earlier run, then
+/// opened cold (the first open after a start) and warm (again in the run).
+/// Exactly these go out: cold, the messages delta and the read horizons
+/// (the 1:1 its pins too: its thread version can't be trusted), then, its
+/// messages on screen, the conversation and the saved marks; warm, only the
+/// read horizons. No page either time. (A later change that brings the page
+/// read back fails here.) And what the group's cold open asks once pushes were
+/// lost: whether the list was read again since, and for whose row (TASK-1376).
+#[tokio::test]
+async fn cold_and_warm_opens_send_exactly_these_requests() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let one_to_one = format!("19:{ME_OID}_c0c0c0c0-0917-0917-0917-c0c0c0c0c0c0@unq.gbl.spaces");
+    let chats: [(&str, String, &str, &str); 3] = [
+        (
+            "group",
+            "19:counts-group-net0917@thread.v2".into(),
+            "1797800000101",
+            "3/3",
+        ),
+        ("1:1", one_to_one, "1797800000101", ""),
+        (
+            "hidden last",
+            "19:counts-hidden-net0917@thread.v2".into(),
+            "1797800000999",
+            "4/4",
+        ),
+    ];
+    let enc = |id: &str| id.replace(':', "%3A").replace('@', "%40");
+    let message = |id: &str| {
+        json!({ "id": id, "messagetype": "RichText/Html", "content": format!("<p>m{id}</p>"),
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id })
+    };
+    for (_, chat, _, _) in &chats {
+        let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{}", enc(chat));
+        let thread = format!("{CHAT_SVC}/v1/threads/{}", enc(chat));
+        let delta = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages?startTime=1&syncState=counts"
+        );
+        server.json(
+            "GET",
+            &format!("{conv}/messages"),
+            200,
+            json!({ "messages": [message("1797800000101"), message("1797800000100")],
+                    "_metadata": { "syncState": delta } }),
+        );
+        server.json(
+            "GET",
+            &delta,
+            200,
+            json!({ "messages": [], "_metadata": { "syncState": delta } }),
+        );
+        server.json(
+            "GET",
+            &format!("{conv}?"),
+            200,
+            json!({ "id": chat, "properties": {} }),
+        );
+        server.json(
+            "GET",
+            &format!("{thread}/consumptionhorizons"),
+            200,
+            json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+        );
+        server.json(
+            "GET",
+            &format!("{conv}/rcmetadata"),
+            200,
+            json!({ "rcMetadataList": [] }),
+        );
+        if chat.ends_with("@unq.gbl.spaces") {
+            server.json(
+                "GET",
+                &format!("{thread}?"),
+                404,
+                json!({ "errorCode": 404 }),
+            );
+        } else {
+            server.json(
+                "GET",
+                &format!("{thread}?"),
+                200,
+                json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
+            );
+        }
+    }
+    let dir =
+        std::env::temp_dir().join(format!("ost-open-counts-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    let owner = format!("8:orgid:{ME_OID}");
+    // (Each chat's requests by kind, reads only.)
+    let reads = |chat: &str| {
+        let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{}", enc(chat));
+        let thread = format!("{CHAT_SVC}/v1/threads/{}", enc(chat));
+        let n = |p: &str| {
+            server
+                .requests_to(p)
+                .iter()
+                .filter(|r| r.method == "GET")
+                .count()
+        };
+        [
+            ("page", n(&format!("{conv}/messages"))),
+            (
+                "delta",
+                n(&format!(
+                    "{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages"
+                )),
+            ),
+            ("conversation", n(&format!("{conv}?"))),
+            ("thread", n(&format!("{thread}?"))),
+            ("read horizons", n(&format!("{thread}/consumptionhorizons"))),
+            ("saved marks", n(&format!("{conv}/rcmetadata"))),
+        ]
+    };
+    let sent = |before: [(&str, usize); 6], chat: &str| {
+        let after = reads(chat);
+        before
+            .iter()
+            .zip(after.iter())
+            .filter(|(b, a)| a.1 > b.1)
+            .map(|(b, a)| format!("{} {}", b.0, a.1 - b.1))
+            .collect::<Vec<_>>()
+    };
+    let row = |last: &str, thread: &str| RowNow {
+        last: Some(last.into()),
+        thread: (!thread.is_empty()).then(|| thread.to_string()),
+        read_at: list_read_at(),
+    };
+    let new_start = |chat: &str| {
+        server_timelines().lock().unwrap().remove(chat);
+        open_extras().lock().unwrap().remove(chat);
+        older_pages().lock().unwrap().remove(chat);
+        newest_seen().lock().unwrap().remove(chat);
+        forget_run_loads(chat);
+    };
+    note_list_read(losses_now());
+
+    // An earlier run's full reads, kept on disk with their syncStates.
+    for (_, chat, last, thread) in &chats {
+        load_messages(chat.clone(), false, false, row(last, thread))
+            .await
+            .unwrap();
+    }
+    for _ in 0..50 {
+        if chats.iter().all(|(_, chat, _, _)| {
+            crate::timeline_cache::load_open(chat, &owner).is_some_and(|(_, o)| o.is_some())
+        }) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // (Every load's own copy written: a later one can't be overtaken.)
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    for (kind, chat, last, thread) in &chats {
+        new_start(chat.as_str());
+        // Cold: the first open after a start.
+        // (Selected: select_chat forgets where it was read to, which the
+        // start's list read gives.)
+        read_at_open().lock().unwrap().remove(chat);
+        api::messages::remember_read_position(chat, 1);
+        let before = reads(chat.as_str());
+        load_messages(chat.clone(), false, false, row(last, thread))
+            .await
+            .unwrap();
+        let cold = sent(before, chat.as_str());
+        let pins: &[&str] = if thread.is_empty() {
+            &["thread 1"]
+        } else {
+            &[]
+        };
+        let mut want = vec!["delta 1"];
+        want.extend(pins);
+        want.push("read horizons 1");
+        assert_eq!(cold, want, "{kind}: cold");
+        let before = reads(chat.as_str());
+        assert!(open_kept::loaded(chat));
+        open_kept::after_load(chat).await;
+        let late = sent(before, chat.as_str());
+        assert_eq!(
+            late,
+            ["conversation 1", "saved marks 1"],
+            "{kind}: cold, on screen"
+        );
+        // Warm: again in this run.
+        let before = reads(chat.as_str());
+        load_messages(chat.clone(), false, false, row(last, thread))
+            .await
+            .unwrap();
+        assert_eq!(
+            sent(before, chat.as_str()),
+            ["read horizons 1"],
+            "{kind}: warm"
+        );
+    }
+
+    // The push service's report of lost pushes, after the start's list read
+    // (TASK-1376): nothing kept of the group counts until the list is read
+    // again, and then by the new list's stamp, not by a row from before it.
+    let (_, chat, last, thread) = &chats[0];
+    let all = [
+        "delta 1",
+        "conversation 1",
+        "thread 1",
+        "read horizons 1",
+        "saved marks 1",
+    ];
+    let kept = ["delta 1", "read horizons 1"];
+    let read_again = ["delta 1", "thread 1", "read horizons 1"];
+    // (What, the row's stamp, whether the list is read again before the row
+    // is taken, or after it, or an older read's rows come last; what goes out.)
+    let cases: [(&str, &str, [bool; 3], &[&str]); 5] = [
+        ("not read again", thread, [false, false, false], &all),
+        (
+            "a row from before the new list",
+            thread,
+            [false, true, false],
+            &all,
+        ),
+        (
+            "the new list, nothing changed",
+            thread,
+            [true, false, false],
+            &kept,
+        ),
+        (
+            "an older list's rows after it",
+            thread,
+            [true, false, true],
+            &all,
+        ),
+        (
+            "the new list, changed",
+            "3/4",
+            [true, false, false],
+            &read_again,
+        ),
+    ];
+    for (what, stamp, [before, after, older], want) in cases {
+        new_start(chat);
+        read_at_open().lock().unwrap().remove(chat);
+        api::messages::remember_read_position(chat, 1);
+        note_pushes_lost();
+        if before {
+            note_list_read(losses_now());
+        }
+        if older {
+            note_list_read(losses_now() - 1);
+        }
+        let r = row(last, stamp);
+        if after {
+            note_list_read(losses_now());
+        }
+        let then = reads(chat);
+        Box::pin(load_messages(chat.clone(), false, false, r))
+            .await
+            .unwrap();
+        assert_eq!(sent(then, chat), want, "after lost pushes: {what}");
+        // (Its late reads made, and its copy on disk written, before the next
+        // one's start.)
+        if open_kept::loaded(chat) {
+            open_kept::after_load(chat).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
+    note_list_read(losses_now());
+
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-1376: the chat list's read more after lost pushes asks for the list
+/// once and for nothing of your settings, which the service gives an account
+/// only so many times; your favorites stay as last read.
+#[tokio::test]
+async fn the_list_read_after_lost_pushes_reads_no_settings() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:after-loss-net1376@thread.v2";
+    let list = format!("{CHAT_SVC}/v1/users/ME/conversations?view=mychats");
+    let settings = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json(
+        "GET",
+        "https://graph.microsoft.com/v1.0/me",
+        200,
+        json!({ "id": ME_OID, "displayName": "Test Me" }),
+    );
+    server.json(
+        "GET",
+        &list,
+        200,
+        json!({ "conversations": [{
+            "id": chat,
+            "threadProperties": { "threadType": "chat", "topic": "After a loss", "version": "3", "rosterVersion": "2" },
+            "properties": {},
+            "lastMessage": {
+                "id": "1797900000100", "messagetype": "Text", "content": "hello",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": "1797900000100"
+            }
+        }] }),
+    );
+    server.json(
+        "GET",
+        &settings,
+        200,
+        json!({ "favorites": format!("{{\"{chat}\":1}}") }),
+    );
+    let asked = || {
+        (
+            server.requests_to(&list).len(),
+            server.requests_to(&settings).len(),
+        )
+    };
+    let row = |o: &Overview| {
+        let c = o.chats.iter().find(|c| c["id"] == chat).expect("its row");
+        (c["favorite"].clone(), c["threadVersion"].clone())
+    };
+    let want = (json!(true), json!("3/2"));
+    let start = load_overview().await.unwrap();
+    assert_eq!(row(&start), want);
+    assert_eq!(asked(), (1, 1));
+    note_pushes_lost();
+    let again = load_overview_as(true).await.unwrap();
+    assert_eq!(row(&again), want);
+    assert_eq!(asked(), (2, 1), "the list alone");
+    // (Which read each list's rows are of.)
+    assert_eq!(again.losses, Some(losses_now()));
+    assert_eq!(start.losses, Some(losses_now() - 1));
 }
 
 /// 0.6.1 (S4): a rich message goes to the chat it was sent in, with what
@@ -4078,6 +4704,36 @@ fn a_finished_rich_send_leaves_a_draft_written_since() {
     assert!(!chat.sent_draft_is_done(&send));
 }
 
+/// New chat's first message into a chat with a kept draft isn't that draft
+/// (the box said so, set_next_keeps_draft): its finished send leaves the
+/// draft, though nothing wrote it since Send; the next message is the box's
+/// again (TASK-1071).
+#[test]
+fn a_rich_send_that_isnt_the_chats_draft_leaves_it() {
+    let a = "19:keeps-a-net1071@unq.gbl.spaces";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.drafts = Some(std::collections::HashMap::from([(
+        a.to_string(),
+        Draft {
+            text: "kept".into(),
+            html: "<p>kept</p>".into(),
+            time: 5,
+            ..Default::default()
+        },
+    )]));
+    chat.next_keeps_draft = true;
+    let first = chat.rich_send("<p>hello</p>".into(), Vec::new()).unwrap();
+    assert!(first.compose.keeps_draft);
+    assert!(!chat.sent_draft_is_done(&first), "the draft stays");
+    assert!(!chat.next_keeps_draft, "taken with that message");
+    let own = chat.rich_send("<p>kept</p>".into(), Vec::new()).unwrap();
+    assert!(!own.compose.keeps_draft);
+    assert!(
+        chat.sent_draft_is_done(&own),
+        "the box's own is done with it"
+    );
+}
+
 /// 0.6.1: a rich message with a Loop component whose pictures can't upload
 /// comes back with the component's link after its text, on its own line
 /// (the box can't take the component back: it would make a new one), so
@@ -4311,9 +4967,12 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     // The box's postFields, as setNextPost takes them, come back the same.
     let post = NextPost::from_json(&fields.to_string()).unwrap();
     assert_eq!(post.to_json(), Some(fields.clone()));
-    // A Threads-layout channel's message has no post composer: none.
-    let threads = NextPost::from_json(r#"{"threads":true,"subject":"x"}"#).unwrap();
+    // A Threads-layout channel's message has no post composer: its subject.
+    let threads = NextPost::from_json(r#"{"threads":true,"subject":" "}"#).unwrap();
     assert_eq!(threads.to_json(), None);
+    let subject = json!({ "threads": true, "subject": "Plans" });
+    let threads = NextPost::from_json(&subject.to_string()).unwrap();
+    assert_eq!(threads.to_json(), Some(subject));
 
     // The picture path (rich_back): a refused scheduled post or one whose
     // pictures couldn't upload.
@@ -4387,7 +5046,7 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     // draft as you leave it (then emptied and closed for the next chat).
     let conv = include_str!("../qml/Conversation.qml");
     assert!(conv.contains(
-        "if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }"
+        "if (d.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }"
     ));
     let leave = conv
         .find("if (draftChat) composeSend.keepOptions(draftChat, root.composeState())")
@@ -4607,6 +5266,157 @@ async fn the_open_chats_seen_follows_a_messaging_policy_that_comes_later() {
     server_timelines().lock().unwrap().remove(chat);
 }
 
+/// TASK-1263: your own switch turned off takes the open chat's Seen away
+/// at once, and a kept copy's, with no request; on again, the horizons are
+/// read once and it's back. Where the policy decides for everyone the
+/// switch turns nothing on or off, and nothing follows it.
+#[tokio::test]
+async fn the_open_chats_seen_follows_your_own_switch() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:switch-open-net1263@thread.v2";
+    let seg = "19%3Aswitch-open-net1263%40thread.v2";
+    let thread = open_chat_mocks(&server, seg, chat);
+    server.json(
+        "GET",
+        &format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}/messages"),
+        200,
+        json!({ "messages": [{ "id": "100", "messagetype": "RichText/Html", "content": "<p>mine</p>",
+                "from": format!("https://x/v1/users/ME/contacts/8:orgid:{ME_OID}"),
+                "imdisplayname": "Test User", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+                "version": "100" }], "_metadata": {} }),
+    );
+    let props = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json("PUT", &props, 200, json!({}));
+    let asked = || {
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .len()
+    };
+    let seen_in = |timeline: Vec<api::messages::MessageView>| {
+        with_lies(chat, timeline)
+            .iter()
+            .any(|m| m.id == "100" && m.seen)
+    };
+    let shown = || seen_in(server_timelines().lock().unwrap()[chat].clone());
+    load_messages(chat.into(), false, false, RowNow::default())
+        .await
+        .unwrap();
+    assert!(shown(), "Seen with receipts on");
+    assert_eq!(asked(), 1);
+    let before = server_timelines().lock().unwrap()[chat].clone();
+
+    assert!(settings::save_read_receipts(&client, false).await.unwrap());
+    assert!(!seen_in(before), "a copy from before still shows Seen");
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(!shown(), "Seen still shown with receipts off");
+    assert!(
+        !settings::save_read_receipts(&client, false).await.unwrap(),
+        "off already"
+    );
+    assert_eq!(asked(), 1, "read horizons asked with receipts off");
+
+    assert!(settings::save_read_receipts(&client, true).await.unwrap());
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(shown(), "no Seen with receipts on again");
+    assert_eq!(asked(), 2);
+    server_timelines().lock().unwrap().remove(chat);
+
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/effectivePolicies"),
+        200,
+        json!({ "teamsMessagingPolicy": { "value": { "readReceiptsEnabledType": "Everyone" } } }),
+    );
+    api::custom_emoji::messaging_policy(&client).await.unwrap();
+    let turned = settings::save_read_receipts(&client, false).await.unwrap();
+    assert!(!turned, "on for everyone, whatever your switch says");
+    // Not saved: nothing is told, and the switch is as it was.
+    server.json("PUT", &props, 400, json!({}));
+    assert!(settings::save_read_receipts(&client, true).await.is_err());
+
+    // The switch in Settings saves this way, and the open chat follows.
+    let src = include_str!("backend_settings.rs");
+    let at = src.find("pub fn change_read_receipts(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let saves = body.find("save_read_receipts(&client, on).await").unwrap();
+    let turned = body.find("if result.is_ok_and(|turned| turned) {").unwrap();
+    let follows = body.find("follow_receipts_policy()").unwrap();
+    assert!(saves < turned && turned < follows, "{body}");
+}
+
+/// TASK-0998 #3: a chat file opened in its desktop app is a copy on this
+/// device, and the toast says so, whether the message brought the file's
+/// item or only its link; one that can't be downloaded opens nothing and
+/// says why.
+#[tokio::test]
+async fn opening_a_document_in_its_app_says_it_is_a_copy() {
+    let home = teams_cli::private_fs::test_home::TestHome::new("open-copy");
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let link = "https://contoso-my.sharepoint.com/personal/a/Documents/Plan.docx";
+    let content = |id: &str| format!("{GRAPH}/drives/b!d998/items/{id}/content");
+    for id in ["01ITEM", "01LINK"] {
+        server.on("GET", &content(id), move |_| {
+            Reply::bytes(200, "application/octet-stream", id.as_bytes().to_vec())
+        });
+    }
+    server.on("GET", &content("01DENIED"), |_| Reply::text(403, "denied"));
+    server.json(
+        "GET",
+        &format!("{GRAPH}/shares/"),
+        200,
+        json!({ "id": "01LINK", "name": "Plan.docx", "webUrl": link, "file": {},
+                "parentReference": { "driveId": "b!d998" } }),
+    );
+    let item = |id: &str| api::drive::DriveItem {
+        id: id.into(),
+        drive_id: "b!d998".into(),
+        name: "Plan.docx".into(),
+        ..Default::default()
+    };
+    for (item, copy) in [
+        (Some(item("01ITEM")), Some("01ITEM")),
+        (None, Some("01LINK")),
+        (Some(item("01DENIED")), None),
+    ] {
+        let mut opened = None;
+        let (msg, intent) =
+            super::super::files::open_office_copy(link, "Plan.docx", item, |path| {
+                assert!(path.starts_with(home.path()), "{}", path.display());
+                opened = Some(std::fs::read_to_string(path).unwrap());
+            })
+            .await;
+        assert_eq!(opened.as_deref(), copy);
+        if copy.is_some() {
+            let says = "You're editing a copy. Changes you save don't go to Teams.";
+            assert_eq!((msg.as_str(), intent), (says, "success"));
+        } else {
+            assert!(msg.starts_with("Plan.docx didn't open: "), "{msg}");
+            assert_eq!(intent, "error");
+        }
+    }
+}
+
+/// TASK-0683 (Codex on #1237): Settings' bindings follow Teams' live
+/// settings however they are put in place: the count they read is the
+/// installs' own, and nothing else counts.
+#[test]
+fn settings_count_every_install_of_the_live_settings() {
+    let src = include_str!("backend_settings.rs");
+    let at = src.find("fn initialize(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    assert!(
+        body.contains("api::ecs::on_install(ecs_installed);"),
+        "{body}"
+    );
+    assert_eq!(src.matches("set_ecs_loads(").count(), 1);
+}
+
 /// TASK-1177: every reader of the messaging policy goes through the one
 /// that lets the open chat follow it, which tells it only after a change.
 #[test]
@@ -4625,4 +5435,491 @@ fn every_messaging_policy_read_lets_the_open_chat_follow_it() {
     let at = src.find("async fn messaging_policy(").unwrap();
     let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
     assert!(body.contains("take_changed(client)") && body.contains("follow_receipts_policy()"));
+}
+
+/// An urgent message's reminders on the mock server, the clock stepped: the
+/// loop runs beside the test, which counts its reminders.
+struct Urgent {
+    reminded: std::rc::Rc<std::cell::RefCell<Vec<Option<bool>>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// An unread urgent message `id` in `chat` as the service has it.
+fn urgent_message(server: &MockServer, chat: &str, id: &str, props: serde_json::Value) {
+    let conv = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}",
+        api::path_segment(chat)
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/messages/{id}"),
+        200,
+        json!({ "id": id, "messagetype": "RichText/Html", "content": "<p>now, please</p>",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:pat", "imdisplayname": "Pat",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "properties": props }),
+    );
+}
+
+/// How far you've read `chat`, as the service has it.
+fn read_up_to(server: &MockServer, chat: &str, id: &str) {
+    let conv = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}",
+        api::path_segment(chat)
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": { "consumptionhorizon": format!("{id};{id};c") } }),
+    );
+}
+
+/// The reminders of `id` in `chat` for the sign-in now, as the app runs them
+/// (a reminder goes out unless the service says it's read).
+fn urgent_reminders(chat: &str, id: &str) -> Urgent {
+    let reminded = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (seen, chat, id) = (reminded.clone(), chat.to_string(), id.to_string());
+    let sign_in = teams_cli::auth::sign_in();
+    let task = tokio::task::spawn_local(async move {
+        chat::urgent_repeats(sign_in, &chat, &id, |read| {
+            let due = chat::urgent_reminder_due(read, false, false, false);
+            if due {
+                seen.borrow_mut().push(read);
+            }
+            std::future::ready(due)
+        })
+        .await;
+    });
+    Urgent { reminded, task }
+}
+
+impl Urgent {
+    fn count(&self) -> usize {
+        self.reminded.borrow().len()
+    }
+
+    /// The round begun is over: reminded `n` times in all, or it ended.
+    /// (The bound only ends a deadlock; it measures nothing.)
+    async fn until(&self, n: usize) {
+        let bound = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while self.count() < n && !self.task.is_finished() {
+            assert!(std::time::Instant::now() < bound, "the round never ended");
+            tokio::task::yield_now().await;
+        }
+    }
+}
+
+/// Step the clock by `by`: the reminders waiting are let to wait first, and
+/// the network then runs in real time.
+async fn step_clock(by: std::time::Duration) {
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
+/// TASK-1069: an urgent message comes to one account; after a switch to
+/// another (in the same chat) before the next round, or a sign-out and in
+/// again of the same one, the reminders are over: nothing is asked under
+/// the sign-in there now, and nobody is notified.
+#[tokio::test]
+async fn urgent_reminders_end_with_the_sign_in_they_came_to() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let server = MockServer::start();
+        let _first = server.sign_in();
+        let (chat, id) = ("19:urgent-switch-net1069@thread.v2", "1797800000500");
+        urgent_message(&server, chat, id, json!({ "importance": "urgent" }));
+        read_up_to(&server, chat, "1797800000100");
+        for same_account in [false, true] {
+            let _first = server.sign_in();
+            let reminders = urgent_reminders(chat, id);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(1).await;
+            assert_eq!(*reminders.reminded.borrow(), [Some(false)]);
+            let asked = server.requests().len();
+            server.sign_out();
+            let mut config = teams_cli::test_support::signed_in_config();
+            // (Lapsed: a client made for a round now would renew it.)
+            config.access_token = Some(teams_cli::auth::StoredToken::new("old".into(), Some(0)));
+            if !same_account {
+                config.set_identity(teams_cli::identity::AccountIdentity::work(
+                    "99999999-0000-0000-0000-000000001069",
+                    Some(teams_cli::test_support::TENANT.into()),
+                    Some("Other User".into()),
+                    Some("other.user@example.test".into()),
+                ));
+            }
+            server.sign_in_with(config);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(2).await;
+            let case = format!("the same account again: {same_account}");
+            assert_eq!(server.requests().len(), asked, "a read after it, {case}");
+            assert_eq!(reminders.count(), 1, "a reminder after it, {case}");
+            assert!(reminders.task.is_finished(), "{case}");
+        }
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1069: a sign-out while a round's own requests are on their way, at
+/// each of them in turn (the tokens' renewal, how far you've read, the
+/// message): the chat service is asked nothing after it and nobody is
+/// notified. Without one each of these rounds asks both and reminds.
+#[tokio::test]
+async fn a_switch_during_an_urgent_round_ends_it() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let (chat, id) = ("19:urgent-during-net1069@thread.v2", "1797800000500");
+        let conv = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}",
+            api::path_segment(chat)
+        );
+        let token =
+            json!({ "token_type": "Bearer", "access_token": "renewed", "expires_in": 3600 });
+        let read = json!({ "id": chat, "properties": {
+            "consumptionhorizon": "1797800000100;1797800000100;c" } });
+        let message = json!({ "id": id, "messagetype": "RichText/Html",
+            "content": "<p>now, please</p>", "from": "https://x/v1/users/ME/contacts/8:orgid:pat",
+            "imdisplayname": "Pat", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+            "properties": { "importance": "urgent" } });
+        // Each request, its answer, and how many the chat service had by then.
+        let held = [
+            (
+                "POST",
+                "https://login.microsoftonline.com/".to_string(),
+                token,
+                0,
+            ),
+            ("GET", format!("{conv}?"), read, 1),
+            ("GET", format!("{conv}/messages/{id}"), message, 2),
+        ];
+        for (at, (_, held_at, _, asked_by_then)) in held.iter().enumerate() {
+            for signs_out in [false, true] {
+                let case = format!("at {held_at}, signed out: {signs_out}");
+                let server = MockServer::start();
+                let mut config = teams_cli::test_support::signed_in_config();
+                config.access_token =
+                    Some(teams_cli::auth::StoredToken::new("old".into(), Some(0)));
+                server.sign_in_with(config);
+                let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+                let (release, released) = std::sync::mpsc::channel::<()>();
+                let gate = std::sync::Mutex::new(Some((entered_tx, released)));
+                let gate = std::sync::Arc::new(gate);
+                for (i, (method, url, answer, _)) in held.iter().enumerate() {
+                    let (gate, answer) = (gate.clone(), answer.clone());
+                    server.on(method, url, move |_| {
+                        // (Its first request only.)
+                        let first = (i == at).then(|| gate.lock().unwrap().take()).flatten();
+                        if let Some((entered, released)) = first {
+                            let _ = entered.send(());
+                            let _ = released.recv();
+                        }
+                        Reply::json(200, answer.clone())
+                    });
+                }
+                let reminders = urgent_reminders(chat, id);
+                step_clock(chat::URGENT_REPEAT_EVERY).await;
+                while entered.try_recv().is_err() {
+                    assert!(!reminders.task.is_finished(), "{case}");
+                    tokio::task::yield_now().await;
+                }
+                if signs_out {
+                    server.sign_out();
+                }
+                release.send(()).unwrap();
+                reminders.until(1).await;
+                let asked = server.requests_to(CHAT_SVC).len();
+                if signs_out {
+                    assert_eq!(reminders.count(), 0, "a reminder after it, {case}");
+                    assert_eq!(asked, *asked_by_then, "asked after it, {case}");
+                    assert!(reminders.task.is_finished(), "{case}");
+                } else {
+                    assert_eq!((reminders.count(), asked), (1, 2), "{case}");
+                    reminders.task.abort();
+                }
+            }
+        }
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1262: an urgent message its sender deleted reminds no more, nor does
+/// one that is gone or whose chat you were taken out of. While it can't be
+/// read (offline, a token refused, the service failing) it may still be
+/// there: the reminders go on.
+#[tokio::test]
+async fn urgent_reminders_end_when_the_sender_deletes_the_message() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let (chat, id) = ("19:urgent-deleted-net1262@thread.v2", "1797800000500");
+        let message = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}/messages/{id}",
+            api::path_segment(chat)
+        );
+        let unread = [
+            ("offline", Reply::hang_up()),
+            ("a token refused", Reply::json(401, json!({}))),
+            ("the service failing", Reply::json(500, json!({}))),
+        ];
+        // (Deleted: the service has it, with nothing left of it but when.)
+        let deleted = json!({ "id": id, "messagetype": "RichText/Html", "content": "",
+            "from": "https://x/v1/users/ME/contacts/8:orgid:pat", "imdisplayname": "Pat",
+            "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+            "properties": { "deletetime": "1797800300000" } });
+        let gone = [
+            ("deleted", Reply::json(200, deleted)),
+            ("gone", Reply::json(404, json!({}))),
+            ("out of the chat", Reply::json(403, json!({}))),
+        ];
+        for ((why, answer), (what, last)) in unread.into_iter().zip(gone) {
+            let server = MockServer::start();
+            server.sign_in();
+            read_up_to(&server, chat, "1797800000100");
+            server.on("GET", &message, move |_| answer.clone());
+            let reminders = urgent_reminders(chat, id);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(1).await;
+            assert_eq!(reminders.count(), 1, "{why}");
+            assert!(!reminders.task.is_finished(), "{why}");
+
+            server.on("GET", &message, move |_| last.clone());
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(2).await;
+            assert_eq!(reminders.count(), 1, "a reminder of a message {what}");
+            assert!(reminders.task.is_finished(), "{what}");
+        }
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1069: under the sign-in they came to, each urgent message's
+/// reminders go on as before, over its silent renewal too: two in one chat
+/// each their own, one read elsewhere (or answered, which reads it) and one
+/// no longer urgent stop, a PC that slept an hour gets one, not a burst, and
+/// ten are all.
+#[tokio::test]
+async fn urgent_reminders_go_on_until_read_or_withdrawn() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let server = MockServer::start();
+        server.sign_in();
+        let chat = "19:urgent-two-net1069@thread.v2";
+        let (one, two) = ("1797800000500", "1797800000600");
+        let urgent = json!({ "importance": "urgent" });
+        urgent_message(&server, chat, one, urgent.clone());
+        urgent_message(&server, chat, two, urgent.clone());
+        read_up_to(&server, chat, "1797800000100");
+        let (first, second) = (urgent_reminders(chat, one), urgent_reminders(chat, two));
+        step_clock(std::time::Duration::from_secs(3600)).await;
+        first.until(1).await;
+        second.until(1).await;
+        // (Asleep for thirty rounds: one each, and no more until the next.)
+        step_clock(chat::URGENT_REPEAT_EVERY / 2).await;
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!((first.count(), second.count()), (1, 1), "a burst");
+        // The sign-in renewed itself meanwhile: a new session, the same one.
+        let (session, sign_in) = (teams_cli::auth::session(), teams_cli::auth::sign_in());
+        server.renew_sign_in();
+        assert_ne!(teams_cli::auth::session(), session);
+        assert_eq!(teams_cli::auth::sign_in(), sign_in);
+        // The first read on another device.
+        read_up_to(&server, chat, one);
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        first.until(2).await;
+        second.until(2).await;
+        assert_eq!((first.count(), second.count()), (1, 2));
+        assert!(first.task.is_finished() && !second.task.is_finished());
+        // The second edited: no longer urgent.
+        urgent_message(&server, chat, two, json!({ "importance": "" }));
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        second.until(3).await;
+        assert_eq!(second.count(), 2);
+        assert!(second.task.is_finished());
+
+        // Never read: ten, then none.
+        let three = "1797800000800";
+        urgent_message(&server, chat, three, urgent);
+        let third = urgent_reminders(chat, three);
+        for n in 1..=chat::URGENT_REPEATS as usize {
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            third.until(n).await;
+            assert_eq!(third.count(), n);
+        }
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        third.until(11).await;
+        assert_eq!(third.count(), 10);
+    };
+    local.run_until(test).await;
+}
+
+/// A request held at the server, its first one only, until the test lets it
+/// go: what happens meanwhile happens while the app waits for the answer.
+struct Held {
+    come: std::sync::mpsc::Receiver<()>,
+    go: std::sync::mpsc::Sender<()>,
+}
+
+/// Holds the next `method` request to `url`, answered with `answer`.
+fn hold(server: &MockServer, method: &str, url: &str, answer: serde_json::Value) -> Held {
+    let (come_tx, come) = std::sync::mpsc::channel::<()>();
+    let (go, go_rx) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(Some((come_tx, go_rx)));
+    server.on(method, url, move |_| {
+        let first = gate.lock().unwrap().take();
+        if let Some((come, go)) = first {
+            let _ = come.send(());
+            let _ = go.recv();
+        }
+        Reply::json(200, answer.clone())
+    });
+    Held { come, go }
+}
+
+/// What may happen to a sign-in while something asked in it is on its way,
+/// and whether the answer still counts.
+const MEANWHILE: [(&str, bool); 3] = [("nothing", true), ("renewed", true), ("signed out", false)];
+
+impl Held {
+    /// Once the request has come, `what` ([`MEANWHILE`]) happens, and it's
+    /// let go.
+    async fn meanwhile(&self, server: &MockServer, what: &str) {
+        while self.come.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        match what {
+            "renewed" => server.renew_sign_in(),
+            "signed out" => server.sign_out(),
+            _ => {}
+        }
+        self.go.send(()).unwrap();
+    }
+}
+
+/// TASK-1264: the presence poll's answer is applied while the sign-in it
+/// was asked in goes on, over its silent renewal too, and not after a
+/// sign-out: it's about the chats of an account that is gone.
+#[tokio::test]
+async fn a_presence_answer_stays_with_the_sign_in_it_was_asked_in() {
+    for (what, applied) in MEANWHILE {
+        let server = MockServer::start();
+        server.sign_in();
+        server.mint_tokens();
+        let held = hold(
+            &server,
+            "POST",
+            &format!("{UPS}/v1/presence/getpresence/"),
+            json!([{"mri": "8:orgid:pat", "presence":
+                {"availability": "Busy", "activity": "InACall"}}]),
+        );
+        let http = teams_cli::auth::token_hosts::http_client();
+        let (sign_in, mris) = (teams_cli::auth::sign_in(), ["8:orgid:pat".to_string()]);
+        let mut got = Vec::new();
+        let round = chat::presence_round(&http, sign_in, &mris, |list| {
+            got.extend(list.into_iter().map(|p| (p.mri, p.availability)));
+        });
+        tokio::join!(round, held.meanwhile(&server, what));
+        let busy = [("8:orgid:pat".to_string(), "Busy".to_string())];
+        assert_eq!(got, if applied { &busy[..] } else { &[] }, "{what}");
+    }
+}
+
+/// TASK-1264: so do your priority access list and the people you're told
+/// about when they become available; after a sign-out neither is even asked
+/// for.
+#[tokio::test]
+async fn the_presence_lists_stay_with_the_sign_in_they_were_asked_in() {
+    for (what, counts) in MEANWHILE {
+        let server = MockServer::start();
+        server.sign_in();
+        server.mint_tokens();
+        server.json(
+            "GET",
+            &format!("{MT}/beta/userSettings/breakthroughlist"),
+            200,
+            json!({ "value": ["8:orgid:Boss"] }),
+        );
+        let held = hold(
+            &server,
+            "GET",
+            &format!("{MT}/beta/contactsv3/"),
+            json!({ "contacts": [{ "mri": "8:orgid:Pat", "id": "c1",
+                "systemTags": [{ "displayName": "Tagged" }] }] }),
+        );
+        let sign_in = teams_cli::auth::sign_in();
+        let (lists, ()) =
+            tokio::join!(chat::presence_lists(sign_in), held.meanwhile(&server, what));
+        let both = (
+            Some(vec!["8:orgid:boss".to_string()]),
+            Some(vec!["8:orgid:pat".to_string()]),
+        );
+        assert_eq!(lists, counts.then_some(both), "{what}");
+
+        server.sign_out();
+        let asked = server.requests().len();
+        assert_eq!(chat::presence_lists(sign_in).await, None);
+        assert_eq!(server.requests().len(), asked, "asked after a sign-out");
+    }
+}
+
+/// TASK-1264: a Premium trial being set up is asked about, and the licence
+/// renewed once it's active, for the sign-in it was started in: over its
+/// silent renewal too, and after a sign-out nothing more is asked, whether
+/// that comes before the trial is active or with it.
+#[tokio::test]
+async fn a_premium_trial_is_waited_for_in_its_own_sign_in_only() {
+    const TRIAL: &str = "https://teams.microsoft.com/api/authsvc/v1.0/lfts/TeamsPremium";
+    const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
+    let trial = |state: i64| json!({ "lowFrictionEntityDetails": { "state": state } });
+    for held_at in ["acquire/", "entity"] {
+        for (what, goes_on) in MEANWHILE {
+            let case = format!("{what} during {held_at}");
+            let server = MockServer::start();
+            server.sign_in();
+            server.mint_tokens();
+            server.json("POST", &format!("{TRIAL}/acquire/"), 202, trial(0));
+            server.json("GET", &format!("{TRIAL}/entity"), 200, trial(1));
+            server.json(
+                "POST",
+                AUTHZ,
+                200,
+                json!({ "tokens": { "skypeToken": "s", "expiresIn": 3600 } }),
+            );
+            let (method, state) = if held_at == "entity" {
+                ("GET", 1)
+            } else {
+                ("POST", 0)
+            };
+            let held = hold(&server, method, &format!("{TRIAL}/{held_at}"), trial(state));
+            let http = teams_cli::auth::token_hosts::http_client();
+            let sign_in = teams_cli::auth::sign_in();
+            let (active, ()) = tokio::join!(
+                start_trial(&http, sign_in, std::time::Duration::ZERO),
+                held.meanwhile(&server, what)
+            );
+            assert_eq!(active.unwrap(), goes_on, "{case}");
+            let asked = |url: &str| server.requests_to(url).len();
+            assert_eq!(asked(AUTHZ), usize::from(goes_on), "licence, {case}");
+            let trials = usize::from(goes_on || held_at == "entity");
+            assert_eq!(asked(&format!("{TRIAL}/entity")), trials, "{case}");
+        }
+    }
+
+    // Another account signed in before anything was asked: no trial for it.
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    server.json("POST", &format!("{TRIAL}/acquire/"), 202, trial(1));
+    let http = teams_cli::auth::token_hosts::http_client();
+    let sign_in = teams_cli::auth::sign_in();
+    server.sign_out();
+    server.sign_in();
+    let active = start_trial(&http, sign_in, std::time::Duration::ZERO).await;
+    let started = server.requests_to(TRIAL).len();
+    assert_eq!(started, 0, "a trial for the next account");
+    assert!(!active.unwrap());
 }

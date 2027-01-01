@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // About this tab (Teams' About dialog, as measured): padding 27/32/42,
 // the app's name as a 20 px semibold title and a close button; the
@@ -21,7 +22,7 @@ Popup {
     }
     function start(t) { tab = t; Backends.appHost.appAboutLoad(t.app_id); open() }
     anchors.centerIn: Overlay.overlay
-    modal: true; width: 600
+    modal: true; focus: true; width: 600
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 42
     height: Math.min(implicitHeight, (Overlay.overlay ? Overlay.overlay.height : 800) - 48)
     background: FluentSurface { depth: 64; radius: 8 }
@@ -49,7 +50,17 @@ Popup {
                     color: aboutClose.hovered ? aboutDialog.th.menuHover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: aboutDialog.th.onFill(hcFill1, aboutDialog.th.textStrong) }
                     HoverHandler { id: aboutClose; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: aboutDialog.close() }
+                    TapHandler { onTapped: hcFill1.clicked() }
+                    // (By keyboard as by mouse, TASK-0857.03: a Tab stop;
+                    // Enter, Return or Space closes once.)
+                    signal clicked()
+                    onClicked: aboutDialog.close()
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill1.clicked() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill1.clicked() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill1.clicked() }
+                    FocusRing { th: aboutDialog.th }
+                    Accessible.focusable: true; Accessible.onPressAction: hcFill1.clicked()
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
                 }
             }

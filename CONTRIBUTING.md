@@ -18,7 +18,20 @@ video effects crate (`vfx/`). By taking part you agree to the
 For a larger change, open an issue or discussion first so the approach can
 be agreed before you write it.
 
-## Small tasks for newcomers
+## What to work on
+
+The [issues](https://github.com/RandyNorthrup/ost/issues) are the place to
+look, to ask and to offer help. Their labels say where a task stands:
+
+- **help wanted**: nobody is on it; comment before you start.
+- **in progress**: somebody is working on it; ask there first, so it isn't
+  done twice.
+- **check beside Teams**: it needs a look at the Teams desktop client on
+  Windows. If you have one, what you see there helps, without any code.
+- **blocked**: it waits for something outside this project; the issue says
+  for what.
+
+### Small tasks for newcomers
 
 Issues labelled
 [**good first issue**](https://github.com/RandyNorthrup/ost/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
@@ -91,7 +104,7 @@ Only app code is measured: the tests themselves aren't counted. On
 2026-12-21 it was 88.95% of the lines of app code with the device, portal
 and Qt-thread files left out, and 73.78% of all app code
 ([docs/testing/coverage.md](docs/testing/coverage.md) lists the files and
-why). The workflow fails below its floor (88.9%, on the first figure); a
+why). The workflow fails below its floor (90.5%, on the first figure); a
 change shouldn't lower the coverage of the files it touches.
 
 **When the tests run.** Every suite runs on GitHub Actions; the workflow
@@ -168,8 +181,16 @@ each: the Row or Column that holds them becomes a
 [RovingRow](desktop/qml/RovingRow.qml) or a
 [RovingColumn](desktop/qml/RovingColumn.qml), one Tab stop with the arrow
 keys moving through its items, as Teams' toolbars are (they keep their role
-and name). A decorative or pointer-only one says so
-with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
+and name). A radio group with a Save takes the arrow keys as Fluent's does:
+they choose. In one whose choice is written at once the arrows only move, and
+Space or Enter chooses, so that passing over a choice writes nothing. A
+decorative or pointer-only one says so
+with `// keyboard: <why>` on or above its handler. An icon or a text on a fill
+that is light in High contrast (what is hovered, picked or checked, a primary
+button) takes its colour from `Theme.onFill(<the fill>, <its colour>)`, or it
+stays white there ([tools/lint/qml_ink.py](tools/lint/qml_ink.py), with a
+[per-file baseline](tools/lint/qml-ink-baseline.json) that may only shrink;
+`// ink: <why>` for one that can be read). CI also starts the app (offscreen, with a
 fresh profile) and fails on any Qt or QML warning or error at start-up that
 main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),
 which may only shrink), so a type that won't load or an import cycle that
@@ -226,12 +247,19 @@ request and in [docs/desktop.md](docs/desktop.md).
 
 ## Backlog
 
-Work is tracked as tasks in [backlog/tasks](backlog/tasks), managed with
-the [Backlog.md](https://github.com/MrLesk/Backlog.md) CLI
-(`backlog task list --plain`, `backlog task 42 --plain`). Each task has a
-description and acceptance criteria; add or update tasks with the CLI, not by
-editing the files. Reference the task (for example `TASK-0285`) in your
-commits and pull request.
+To find something to do or to offer help, use the
+[issues](https://github.com/RandyNorthrup/ost/issues)
+([above](#what-to-work-on)). One with a task's number in its title is made from
+the task's file in [backlog/tasks](backlog/tasks) and links to it. The file is
+the detailed log: what was measured, decided and built so far. The issue's
+text, ticks and labels follow it, so write what you find as a comment; the
+maintainer brings it into the task.
+
+The task files are managed with the
+[Backlog.md](https://github.com/MrLesk/Backlog.md) CLI
+(`backlog task list --plain`, `backlog task 42 --plain`), not by editing them.
+You don't have to change them for a pull request: name the task (for example
+`TASK-0285`) in your commits, and the issue in the pull request.
 
 ## Pull requests
 
@@ -243,6 +271,8 @@ commits and pull request.
   allowed licences, and the notices regenerated.
 - Describe what changed, why, and how you tested it; include screenshots for
   UI changes.
+- Name the issue: `Fixes #123` when the pull request finishes it, which closes
+  it at the merge, and `Part of #123` when something is left.
 - A change users will notice gets a changelog entry as a file of its own,
   `changelog.d/<pull request or task>.<added|changed|fixed|security|removed>.md`
   ([changelog.d](changelog.d/README.md)), not a line in CHANGELOG.md, whose

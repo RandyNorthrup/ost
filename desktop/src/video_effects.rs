@@ -123,22 +123,149 @@ fn roots() -> Roots {
     }
 }
 
+fn ecs_setting(ns: &str, key: &str) -> Option<serde_json::Value> {
+    #[cfg(test)]
+    if let Some(v) = test_roots::ecs_override() {
+        return v.and_then(|root| teams_cli::api::ecs::setting_in(&root, ns, key));
+    }
+    teams_cli::api::ecs::setting(ns, key)
+}
+
+/// A setting of ECS' Host, which it spells either way.
+fn ecs_host_setting(key: &str) -> Option<serde_json::Value> {
+    ecs_setting("host", key).or_else(|| ecs_setting("Host", key))
+}
+
+fn ecs_is_loaded() -> bool {
+    #[cfg(test)]
+    if let Some(v) = test_roots::ecs_override() {
+        return v.is_some();
+    }
+    teams_cli::api::ecs::loaded()
+}
+
+async fn ecs_wait_loaded(limit: Duration) -> bool {
+    #[cfg(test)]
+    if let Some(v) = test_roots::ecs_override() {
+        return v.is_some();
+    }
+    teams_cli::api::ecs::wait_loaded(limit).await
+}
+
+fn current_settings() -> serde_json::Map<String, serde_json::Value> {
+    #[cfg(test)]
+    if let Some(m) = test_roots::settings_override() {
+        return m;
+    }
+    crate::backend::load_settings()
+}
+
+fn spawn(fut: impl std::future::Future<Output = ()> + Send + 'static) {
+    spawn_boxed(Box::pin(fut));
+}
+
+fn spawn_boxed(fut: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>) {
+    #[cfg(test)]
+    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        rt.spawn(fut);
+        return;
+    }
+    crate::backend::runtime().spawn(fut);
+}
+
 /// Folders of the tests' own for [`roots`], and the effects' state (the
 /// background chosen and shown, your organization's backgrounds) theirs
 /// alone, while a test holds them.
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-mod test_roots {
+pub(crate) mod test_roots {
     use super::Roots;
+    use std::cell::RefCell;
     use std::path::Path;
     use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
+    use std::thread::ThreadId;
 
     static ROOTS: Mutex<Option<Roots>> = Mutex::new(None);
     /// Held by the tests that use their own folders or the effects' state.
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    /// Held by the tests that connect to the single-client filter WebSocket.
+    static WS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    /// Per-test-thread ECS document (`Some((tid, None))`: not loaded;
+    /// `Some((tid, Some(v)))`: loaded with `v`; `None`: use real ECS).
+    /// Keyed by thread id so a mock server thread can flip it mid-request
+    /// without affecting unrelated tests on other threads.
+    static ECS: Mutex<Option<(ThreadId, Option<serde_json::Value>)>> = Mutex::new(None);
+
+    thread_local! {
+        /// Per-test-thread saved settings map (`None`: use real settings).
+        static SETTINGS: RefCell<Option<serde_json::Map<String, serde_json::Value>>> =
+            const { RefCell::new(None) };
+    }
 
     pub(super) fn current() -> Option<Roots> {
         ROOTS.lock().unwrap().clone()
+    }
+
+    pub(super) fn ecs_override() -> Option<Option<serde_json::Value>> {
+        let me = std::thread::current().id();
+        ECS.lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|(tid, v)| (*tid == me).then(|| v.clone()))
+    }
+
+    pub(crate) fn set_ecs(v: Option<Option<serde_json::Value>>) {
+        let tid = std::thread::current().id();
+        *ECS.lock().unwrap() = v.map(|inner| (tid, inner));
+    }
+
+    pub(crate) fn set_ecs_for(tid: ThreadId, v: Option<serde_json::Value>) {
+        *ECS.lock().unwrap() = Some((tid, v));
+    }
+
+    pub(super) fn settings_override() -> Option<serde_json::Map<String, serde_json::Value>> {
+        SETTINGS.with(|c| c.borrow().clone())
+    }
+
+    pub(crate) fn set_settings(m: Option<serde_json::Map<String, serde_json::Value>>) {
+        SETTINGS.with(|c| *c.borrow_mut() = m);
+    }
+
+    /// The filters' socket for one test, with the filter off and the last
+    /// test's page gone.
+    pub(crate) async fn ws_lock() -> tokio::sync::MutexGuard<'static, ()> {
+        let g = WS_LOCK.lock().await;
+        ost_vfx::filter::set_active(false);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while super::FILTER_BUSY.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the last test's page still has the socket"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        g
+    }
+
+    fn reset_state() {
+        super::forget_tenant();
+        no_background();
+        super::TENANT_WITH_ECS.store(false, Ordering::SeqCst);
+        super::TENANT_LOADING.store(false, Ordering::SeqCst);
+        *super::TENANT_FAILED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        super::REQUIRE_BACKGROUND_EFFECT.store(false, Ordering::SeqCst);
+        *super::FILTERS_POLICY
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+        *super::APPLIED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        super::APPLIED_GREEN.store(false, Ordering::SeqCst);
+        *super::FAILED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        super::seat_reread(&super::SEAT, true);
+        *ECS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        set_settings(None);
     }
 
     /// The backgrounds kept under `base` (`base/cache`, `base/data`) until
@@ -149,8 +276,7 @@ mod test_roots {
             cache: base.join("cache"),
             data: base.join("data"),
         });
-        super::forget_tenant();
-        no_background();
+        reset_state();
         Guard { _lock: lock }
     }
 
@@ -174,11 +300,18 @@ mod test_roots {
         _lock: tokio::sync::MutexGuard<'static, ()>,
     }
 
+    impl Guard {
+        /// Your organization's backgrounds have loaded: it has none.
+        pub(crate) fn tenant_loads(&self) {
+            *super::TENANT.lock().unwrap() = Some(Vec::new());
+        }
+    }
+
     impl Drop for Guard {
         fn drop(&mut self) {
             *ROOTS.lock().unwrap() = None;
             // (A required one would be chosen for every test after.)
-            super::forget_tenant();
+            reset_state();
         }
     }
 }
@@ -446,12 +579,13 @@ pub fn tenant_loaded() -> bool {
 /// Forget them (signing out: they're the account's).
 pub fn forget_tenant() {
     *TENANT.lock().unwrap() = None;
+    *TRIES.lock().unwrap() = Default::default();
 }
 
 /// An ECS Calling flag as ECS sends it (a boolean or its text), else
 /// Teams' default.
 pub fn ecs_flag(key: &str, default: bool) -> bool {
-    teams_cli::api::ecs::setting("calling", key).map_or(default, |v| {
+    ecs_setting("calling", key).map_or(default, |v| {
         v.as_bool()
             .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
     })
@@ -568,11 +702,9 @@ pub fn style_my_room_offered() -> bool {
     if !built {
         return false;
     }
-    let check = teams_cli::api::ecs::setting("host", "enableLicenseCheckForTeamsPremium")
-        .or_else(|| teams_cli::api::ecs::setting("Host", "enableLicenseCheckForTeamsPremium"))
-        .is_some_and(|v| {
-            v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
-        });
+    let check = ecs_host_setting("enableLicenseCheckForTeamsPremium").is_some_and(|v| {
+        v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
+    });
     if check {
         ask_tp_management();
     }
@@ -590,7 +722,7 @@ fn ask_tp_management() {
     let Some(ask) = seat_ask_due(&SEAT) else {
         return;
     };
-    crate::backend::runtime().spawn(async move {
+    spawn(async move {
         if seat_answer(&SEAT, ask, read_tp_management().await) {
             notify_picker();
         }
@@ -745,8 +877,8 @@ fn tenant_file(id: &str, kind: &str) -> Option<PathBuf> {
 /// branding policy), with their thumbnails.
 pub async fn load_tenant() -> Vec<TenantEntry> {
     // (Its gates are ECS settings: wait a while for them.)
-    teams_cli::api::ecs::wait_loaded(Duration::from_secs(30)).await;
-    let with_ecs = teams_cli::api::ecs::loaded();
+    ecs_wait_loaded(Duration::from_secs(30)).await;
+    let with_ecs = ecs_is_loaded();
     let list = if ecs_flag("enableTenantMeetingBackgroundImages", true) {
         match fetch_tenant().await {
             Ok(l) => Some(l),
@@ -850,18 +982,29 @@ fn note_tenant(ok: bool) {
     *TENANT_FAILED.lock().unwrap() = (!ok).then(std::time::Instant::now);
 }
 
-/// A required organization image didn't load: try again a while later
-/// (three times at most), unless the effects changed meanwhile.
-fn retry_required(generation: u64) {
-    static TRIES: AtomicU64 = AtomicU64::new(0);
-    let n = TRIES.fetch_add(1, Ordering::Relaxed);
-    if n >= 3 {
+/// The required organization image that didn't load, and how often in a
+/// row: from the start again once a background is shown, for another image
+/// and after signing out.
+static TRIES: Mutex<(String, u64)> = Mutex::new((String::new(), 0));
+
+/// The required organization image `id` didn't load: try again a while
+/// later (three times at most), unless the effects changed meanwhile.
+fn retry_required(id: &str, generation: u64) {
+    let n = {
+        let mut tries = TRIES.lock().unwrap();
+        if tries.0 != id {
+            *tries = (id.to_string(), 0);
+        }
+        tries.1 += 1;
+        tries.1
+    };
+    if n > 3 {
         return;
     }
-    crate::backend::runtime().spawn(async move {
-        tokio::time::sleep(Duration::from_secs(60 * (n + 1))).await;
+    spawn(async move {
+        tokio::time::sleep(Duration::from_secs(60 * n)).await;
         if GENERATION.load(Ordering::SeqCst) == generation {
-            apply(&crate::backend::load_settings());
+            apply(&current_settings());
         }
     });
 }
@@ -874,15 +1017,15 @@ static TENANT_LOADING: AtomicBool = AtomicBool::new(false);
 /// unless a load is running or a failed one is waiting
 /// ([`tenant_may_retry`]); `done` runs after. Whether it started.
 pub fn start_tenant_load(done: impl FnOnce() + Send + 'static) -> bool {
-    start_load(false, done)
+    start_load(false, Box::new(done))
 }
 
 /// [`start_tenant_load`]; `full` reads the list again even when loaded.
-fn start_load(full: bool, done: impl FnOnce() + Send + 'static) -> bool {
+fn start_load(full: bool, done: Box<dyn FnOnce() + Send + 'static>) -> bool {
     if !tenant_may_retry() || TENANT_LOADING.swap(true, Ordering::SeqCst) {
         return false;
     }
-    crate::backend::runtime().spawn(async move {
+    spawn(async move {
         if tenant_loaded() && !full {
             fetch_tenant_thumbs_noting().await;
         } else {
@@ -890,10 +1033,7 @@ fn start_load(full: bool, done: impl FnOnce() + Send + 'static) -> bool {
         }
         // ECS loaded while that read used the defaults (ecs_loaded found
         // this load running): read it again with ECS' settings.
-        if tenant_loaded()
-            && !TENANT_WITH_ECS.load(Ordering::SeqCst)
-            && teams_cli::api::ecs::loaded()
-        {
+        if tenant_loaded() && !TENANT_WITH_ECS.load(Ordering::SeqCst) && ecs_is_loaded() {
             load_tenant().await;
         }
         TENANT_LOADING.store(false, Ordering::SeqCst);
@@ -934,7 +1074,7 @@ pub fn set_filters_policy(mode: Option<&str>) {
 /// when neither has one (the views then show AllFilters).
 pub fn video_filters_policy() -> Option<String> {
     filters_policy().or_else(|| {
-        teams_cli::api::ecs::setting("calling", "customVideoBackgroundsFilterByPolicy")
+        ecs_setting("calling", "customVideoBackgroundsFilterByPolicy")
             .and_then(|v| v.as_str().map(str::to_string))
             .filter(|p| !p.is_empty())
     })
@@ -944,11 +1084,10 @@ pub fn video_filters_policy() -> Option<String> {
 /// enableGreenScreenVideoEffectPreference (on for the desktop app) or Host's
 /// enableGreenscreenVideoEffectPreference.
 pub fn green_screen_pref() -> bool {
-    let host = teams_cli::api::ecs::setting("host", "enableGreenscreenVideoEffectPreference")
-        .is_some_and(|v| {
-            v.as_bool()
-                .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
-        });
+    let host = ecs_host_setting("enableGreenscreenVideoEffectPreference").is_some_and(|v| {
+        v.as_bool()
+            .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
+    });
     host || ecs_flag("enableGreenScreenVideoEffectPreference", true)
 }
 
@@ -987,7 +1126,7 @@ pub fn ecs_loaded() {
     // again with ECS' settings.)
     let stale = tenant_loaded() && !TENANT_WITH_ECS.load(Ordering::SeqCst);
     let read = !tenant_loaded() || stale;
-    if !read || !start_load(true, notify_picker) {
+    if !read || !start_load(true, Box::new(notify_picker)) {
         notify_picker();
     }
 }
@@ -1010,7 +1149,7 @@ static APPLIED_GREEN: AtomicBool = AtomicBool::new(false);
 /// What the organization enforces changed what applies (its backgrounds or
 /// ECS loaded): apply the settings again.
 fn reapply_if_enforcement_changed() {
-    let map = crate::backend::load_settings();
+    let map = current_settings();
     let now = enforce(choice(&map), &Enforcement::current());
     if APPLIED.lock().unwrap().as_ref() != Some(&now)
         || APPLIED_GREEN.load(Ordering::SeqCst) != green_screen_wanted(&map)
@@ -1084,7 +1223,7 @@ fn theme_file(id: &str) -> Option<PathBuf> {
 
 /// Fetch one of your organization's backgrounds (once; kept after).
 async fn download_tenant(e: &TenantEntry) -> anyhow::Result<PathBuf> {
-    let id = e.id.trim_start_matches(TENANT_PREFIX);
+    let id = e.id.strip_prefix(TENANT_PREFIX).unwrap_or(&e.id);
     let path = tenant_file(id, "img").context("Not an organization background")?;
     if path.exists() {
         return Ok(path);
@@ -1303,6 +1442,10 @@ pub fn decode_frame(b: &[u8]) -> Option<ost_vfx::filter::Frame> {
         })
 }
 
+/// Tests: how often the server has asked for the camera's next frame.
+#[cfg(test)]
+static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> {
     use futures::{SinkExt, StreamExt};
     use tokio_tungstenite::tungstenite::Message;
@@ -1316,31 +1459,67 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
     let (mut ws, _busy) = crate::loopback_ws::accept(stream, path, origin_ok, &FILTER_BUSY).await?;
     let mut after = 0u64;
     loop {
-        let frame = tokio::task::spawn_blocking(move || {
+        #[cfg(test)]
+        ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // The page is heard while no frame comes too: once it's gone the
+        // next one can connect, and an answer it sends late is still used.
+        let mut next = tokio::task::spawn_blocking(move || {
             ost_vfx::filter::next_frame(after, Duration::from_millis(500))
-        })
-        .await?;
-        let Some(frame) = frame else { continue };
+        });
+        let frame = loop {
+            tokio::select! {
+                f = &mut next => break f?,
+                m = ws.next() => if !page_said(after, m)? { return Ok(()) },
+            }
+        };
+        let Some(frame) = frame else {
+            // (With the filter off, next_frame doesn't wait.)
+            if !ost_vfx::filter::active() {
+                tokio::time::sleep(crate::loopback_ws::OFF_REST).await;
+            }
+            continue;
+        };
         after = frame.seq;
         ws.send(Message::Binary(encode_frame(&frame).into()))
             .await?;
         // The app's result (or give up on this frame after a second).
-        match tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
-            Ok(Some(Ok(Message::Binary(b)))) => {
-                if let Some(f) = answer_to(frame.seq, &b) {
-                    ost_vfx::filter::put_processed(f);
-                }
-            }
-            Ok(Some(Ok(Message::Close(_)))) | Ok(None) => return Ok(()),
-            Ok(Some(Err(e))) => return Err(e.into()),
-            _ => {}
+        if let Ok(m) = tokio::time::timeout(Duration::from_secs(1), ws.next()).await
+            && !page_said(after, m)?
+        {
+            return Ok(());
         }
+    }
+}
+
+/// Take what the page sent when `sent` was the last frame it was given: a
+/// processed frame goes to the camera, anything else nowhere. Whether the
+/// page is still there.
+fn page_said(
+    sent: u64,
+    m: Option<
+        Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>,
+    >,
+) -> anyhow::Result<bool> {
+    use tokio_tungstenite::tungstenite::Message;
+    match m {
+        Some(Ok(Message::Binary(b))) => {
+            if let Some(f) = answer_to(sent, &b) {
+                ost_vfx::filter::put_processed(f);
+            }
+            Ok(true)
+        }
+        Some(Ok(Message::Close(_))) | None => Ok(false),
+        Some(Ok(_)) => Ok(true),
+        Some(Err(e)) => Err(e.into()),
     }
 }
 
 /// Each apply's number: a background still loading or playing stops when a
 /// newer choice is made.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Held while a choice is applied and while a loaded background is put in
+/// use: a load never puts its picture over a newer choice.
+static APPLYING: Mutex<()> = Mutex::new(());
 /// The [`GENERATION`] whose chosen background is in use now (its picture,
 /// or an animation's first frame, is what the effects put behind you).
 static SHOWN: AtomicU64 = AtomicU64::new(0);
@@ -1387,7 +1566,10 @@ pub fn hex(c: [u8; 3]) -> String {
 /// The colour at (`fx`, `fy`) (0–1 across the picture) of the frame your
 /// preview shows.
 pub fn preview_colour_at(fx: f64, fy: f64) -> Option<[u8; 3]> {
-    let f = teams_cli::calling::frames::latest("self")?;
+    preview_colour_in(&teams_cli::calling::frames::latest("self")?, fx, fy)
+}
+
+fn preview_colour_in(f: &teams_cli::calling::frames::Frame, fx: f64, fy: f64) -> Option<[u8; 3]> {
     let (w, h) = (f.width as usize, f.height as usize);
     if w == 0 || h == 0 {
         return None;
@@ -1421,6 +1603,7 @@ pub fn choice(map: &serde_json::Map<String, serde_json::Value>) -> Choice {
 
 /// Apply the effects chosen in `map`.
 pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
+    let _applying = APPLYING.lock().unwrap();
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     *FAILED.lock().unwrap() = None;
     APPLIED_GREEN.store(green_screen_wanted(map), Ordering::SeqCst);
@@ -1468,21 +1651,22 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
             let required = Enforcement::current().required.as_deref() == Some(id.as_str());
             s.background = while_loading(s.background, required);
             ost_vfx::set(s.clone());
-            crate::backend::runtime().spawn(async move {
+            spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
                     tracing::warn!("background {id}: {e:#}");
-                    if GENERATION.load(Ordering::SeqCst) == generation {
-                        *FAILED.lock().unwrap() = Some(id.clone());
+                    // Only while no newer choice was made, the same
+                    // background again included: that one's own load says
+                    // how it went.
+                    let _applying = APPLYING.lock().unwrap();
+                    if GENERATION.load(Ordering::SeqCst) != generation {
+                        return;
                     }
+                    *FAILED.lock().unwrap() = Some(id.clone());
                     // Not applied: the next refresh of what the
                     // organization enforces tries it again.
-                    let mut applied = APPLIED.lock().unwrap();
-                    if applied.as_ref() == Some(&Choice::Catalog(id.clone())) {
-                        *applied = None;
-                    }
-                    drop(applied);
+                    *APPLIED.lock().unwrap() = None;
                     if required {
-                        retry_required(generation);
+                        retry_required(&id, generation);
                     }
                 }
             });
@@ -1538,6 +1722,7 @@ async fn load_background(id: &str, generation: u64) -> anyhow::Result<()> {
 }
 
 fn set_background(b: Background, generation: u64) -> bool {
+    let _applying = APPLYING.lock().unwrap();
     if GENERATION.load(Ordering::SeqCst) != generation {
         return false;
     }
@@ -1545,6 +1730,7 @@ fn set_background(b: Background, generation: u64) -> bool {
     s.background = b;
     ost_vfx::set(s);
     SHOWN.store(generation, Ordering::SeqCst);
+    *TRIES.lock().unwrap() = Default::default();
     true
 }
 
@@ -1924,50 +2110,113 @@ mod tests {
         (addr, asked)
     }
 
-    /// With `http_proxy` set, FFmpeg reads OST's own loopback server (where
-    /// town hall streams and recap audio come from) itself, given the
-    /// `no_proxy` that `main` sets. (A process of its own, since FFmpeg
-    /// reads the process's environment.)
+    /// A 16 x 16 grey MPEG-2 picture as a stream's MPEG-TS segment.
+    fn ts_segment() -> Vec<u8> {
+        // A packet of 188 bytes: `head`, filled up, `tail`.
+        let packet = |head: &[u8], tail: &[u8]| {
+            let mut p = head.to_vec();
+            p.resize(188 - tail.len(), 0xff);
+            p.extend(tail);
+            p
+        };
+        // The tables: program 1, its video (stream type 2) in PID 0x100.
+        let mut ts = packet(
+            b"\x47\x40\0\x10\0\0\xb0\x0d\0\x01\xc1\0\0\0\x01\xf0\0\x2a\xb1\x04\xb2",
+            &[],
+        );
+        ts.extend(packet(
+            b"\x47\x50\0\x10\0\x02\xb0\x12\0\x01\xc1\0\0\xe1\0\xf0\0\x02\xe1\0\xf0\0\x9e\x8b\x23\xd1",
+            &[],
+        ));
+        ts.extend(packet(
+            b"\x47\x41\0\x30\x71\x50\0\0\x7b\x0c\x7e\0",
+            b"\0\0\x01\xe0\0\0\x80\x80\x05\x21\0\x07\xd8\x61\
+              \0\0\x01\xb3\x01\0\x10\x13\xff\xff\xe0\x18\
+              \0\0\x01\xb5\x14\x8a\0\x01\0\0\
+              \0\0\x01\xb8\0\x08\0\x40\
+              \0\0\x01\0\0\x0f\xff\xf8\
+              \0\0\x01\xb5\x8f\xff\xf3\x41\x80\
+              \0\0\x01\x01\xfb\x5a\x52\x91\x10",
+        ));
+        // (Empty packets: FFmpeg reads 8 KiB to tell a packet's size.)
+        for _ in 0..48 {
+            ts.extend(packet(b"\x47\x1f\xff\x10", &[]));
+        }
+        ts
+    }
+
+    /// With `http_proxy` set, FFmpeg reads a town hall's stream from OST's
+    /// own server on this device itself, given the `no_proxy` that `main`
+    /// sets; without it, the proxy is asked. (A process of its own, since
+    /// FFmpeg reads the process's environment.)
     #[test]
     fn a_loopback_address_is_read_without_the_proxy() {
-        let mut picture = b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\nP5\n16 16\n255\n".to_vec();
-        picture.extend([0x5a; 256]);
-        let (own, asked) = answering(picture);
         let (proxy, asked_the_proxy) =
             answering(b"HTTP/1.1 502 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec());
         let proxy = format!("http://{proxy}");
+        // Whether it played, what the player's process said and what the
+        // proxy was asked.
+        let play = |no_proxy: Option<String>| {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "video_effects::tests::own_server_player_child",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env_remove("no_proxy")
+                .env_remove("NO_PROXY")
+                .env("http_proxy", &proxy);
+            if let Some(list) = no_proxy {
+                child.env("no_proxy", list);
+            }
+            let out = child.output().unwrap();
+            let said = [out.stdout, out.stderr].concat();
+            (
+                out.status.success(),
+                String::from_utf8_lossy(&said).into_owned(),
+                asked_the_proxy.try_iter().collect::<Vec<_>>(),
+            )
+        };
         let env = |k: &str| (k == "http_proxy").then(|| proxy.clone());
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-        child
-            .args([
-                "--exact",
-                "video_effects::tests::loopback_player_child",
-                "--ignored",
-                "--nocapture",
-            ])
-            .env_remove("no_proxy")
-            .env_remove("NO_PROXY")
-            .env("http_proxy", &proxy)
-            .env("OST_TEST_URL", format!("http://{own}/picture"));
-        if let Some(list) = crate::player_proxy::no_proxy_with_loopback(env) {
-            child.env("no_proxy", list);
-        }
-        let out = child.output().unwrap();
-        let through: Vec<_> = asked_the_proxy.try_iter().collect();
+        let (played, said, through) = play(crate::player_proxy::no_proxy_with_loopback(env));
         assert!(through.is_empty(), "the proxy was asked: {through:?}");
-        let said = String::from_utf8_lossy(&out.stdout);
-        assert!(out.status.success(), "{said}");
-        assert_eq!(
-            asked.try_iter().next().as_deref(),
-            Some("GET /picture HTTP/1.1")
+        assert!(played, "{said}");
+        let (played, said, through) = play(None);
+        assert!(!played, "{said}");
+        assert!(
+            through
+                .iter()
+                .any(|l| l.starts_with("GET http://127.0.0.1:")),
+            "the stand-in proxy is one FFmpeg asks: {through:?}, {said}"
         );
     }
 
     #[test]
     #[ignore = "run by a_loopback_address_is_read_without_the_proxy, in a child process"]
-    fn loopback_player_child() {
-        let url = std::env::var("OST_TEST_URL").unwrap();
-        let mut p = Player::open(std::path::Path::new(&url)).expect("it opens");
+    fn own_server_player_child() {
+        use teams_cli::calling::live_stream::{StreamChoice, StreamDetail, StreamProxy};
+        use teams_cli::test_support::{MockServer, Reply};
+        let teams = MockServer::start();
+        let playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nhall1.ts\n#EXT-X-ENDLIST\n";
+        teams.on("GET", "https://live.example/hall.m3u8", move |_| {
+            Reply::bytes(200, "application/vnd.apple.mpegurl", playlist.into())
+        });
+        teams.on("GET", "https://live.example/hall1.ts", |_| {
+            Reply::bytes(200, "video/mp2t", ts_segment())
+        });
+        let hall = StreamChoice {
+            stream: Some(StreamDetail {
+                urls: vec!["https://live.example/hall.m3u8".into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let own = rt.block_on(StreamProxy::start(&hall)).unwrap();
+        assert!(own.url.starts_with("http://127.0.0.1:"), "{}", own.url);
+        let mut p = Player::open(std::path::Path::new(&own.url)).expect("it opens");
         assert!(p.next().is_some(), "it plays");
     }
 
@@ -2235,3 +2484,11 @@ mod more_tests;
 #[cfg(test)]
 #[path = "video_effects_files_tests.rs"]
 mod files_tests;
+
+#[cfg(test)]
+#[path = "video_effects_policy_tests.rs"]
+mod policy_tests;
+
+#[cfg(test)]
+#[path = "video_effects_media_tests.rs"]
+mod media_tests;

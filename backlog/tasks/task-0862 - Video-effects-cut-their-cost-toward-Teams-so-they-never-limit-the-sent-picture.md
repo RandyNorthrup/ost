@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T04:48:00Z'
-updated_date: '2026-12-26T01:09:00Z'
+updated_date: '2026-12-27T18:27:00Z'
 labels:
   - video-effects
   - calls
@@ -24,8 +24,8 @@ The calls agent's #652 run (OST sending to Teams on the web, release build) put 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Where the 60 ms per mask on the #652 run's machine comes from is found and written down (against the 7 ms on testpc2)
-- [ ] #2 Effects (segmentation plus compositing) cost per frame is measured before and after, with camera_replay and camera_bench --live, on the #652 machine and on a weaker two-core setting
-- [ ] #3 With a background effect on, the effects take no more than about a third of a 30 fps frame's time on the #652 machine, so the overuse step isn't what keeps the camera at 360p
+- [ ] #2 Effects (segmentation plus compositing) cost per frame is measured before and after, with camera_replay and camera_bench --live, on testpc2 or winpc and on a weaker two-core setting
+- [ ] #3 With a background effect on, the effects take no more than about a third of a 30 fps frame's time on testpc2 or winpc, so the overuse step isn't what keeps the camera at 360p
 - [ ] #4 Mask quality stays as #650 measured it: no staircase, no ghosting beyond one frame; checked against Teams on the CC0 clip
 - [ ] #5 The overuse step budgets the effects' size-independent cost apart from the size-dependent one (or the follow-up on #651 that does is linked)
 <!-- AC:END -->
@@ -55,4 +55,6 @@ Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 already ticked. #
 Task check 2026-12-25: status was To Do with #1 ticked. Its two commits on main are backlog notes only (8599ace55, c8a8c5aba), and #650's code is on main. Work is under way (#1 met, r845 measured), so In Progress. #2 to #5 stay open, as the closing pass above says.
 
 Back to To Do, no assignee (callbar's ask, 2026-12-25): no branch, local or on GitHub, and no code toward #2-#5; what is left is measurement: #2 camera_replay and camera_bench --live before and after on testpc1 and a two-core setting; #4 #650's quality check against Teams on the CC0 clip; #5 the overuse split. #1 stays ticked (r845, 12-17); #3's numbers in the notes were taken with #650, merged 12-19.
+
+Place changed 2026-12-27: the #652 run's machine was testpc1, which is no longer a test machine. #2 and #3 are measured on testpc2 or winpc instead (in WSL; no account for #2), before and after on the same one, and the result names it. testpc1 was the slow one (60 ms per mask against 7 ms on testpc2), so the two-core setting is what shows the difference now.
 <!-- SECTION:NOTES:END -->

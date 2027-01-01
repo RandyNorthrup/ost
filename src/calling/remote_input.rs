@@ -38,9 +38,10 @@ pub struct Injector {
 /// Whether the desktop can let us take input (a RemoteDesktop portal
 /// with a pointer and a keyboard).
 pub async fn available() -> bool {
-    // OST named to the portal first (TASK-0819).
-    super::global_shortcuts::register_host_app().await;
-    match RemoteDesktop::new().await {
+    let Ok(bus) = super::portal_bus::connection().await else {
+        return false;
+    };
+    match RemoteDesktop::with_connection(bus).await {
         Ok(p) => p
             .available_device_types()
             .await
@@ -57,10 +58,12 @@ impl Injector {
     /// Ask the desktop (its portal dialog) to allow control of what we
     /// share: `kind` offers the same choice as the share did.
     pub async fn start(kind: Source) -> Result<Self> {
-        let proxy = RemoteDesktop::new()
+        let gone = "The desktop's remote control portal isn't available";
+        let bus = super::portal_bus::connection().await.context(gone)?;
+        let proxy = RemoteDesktop::with_connection(bus.clone())
             .await
-            .context("The desktop's remote control portal isn't available")?;
-        let screencast = Screencast::new().await?;
+            .context(gone)?;
+        let screencast = Screencast::with_connection(bus).await?;
         let session = proxy.create_session(Default::default()).await?;
         proxy
             .select_devices(

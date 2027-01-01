@@ -42,6 +42,8 @@ Item {
         property var called: []
         property var stores: []
         property var statuses: []
+        property var went: []
+        onOpenPerson: (oid, name) => went = went.concat([name])
         onSetStatusUntil: (status, duration) => statuses = statuses.concat([status])
         onSearchSubmitted: (text, filters) => searched = searched.concat([text])
         onStartCallWith: (mri, name) => called = called.concat([name])
@@ -53,16 +55,14 @@ Item {
         when: windowShown
 
         function init() {
-            // (The status line's badge reads the app's Presence singleton, which
-            // the test module hasn't: its warning isn't this test's.)
-            failOnWarning(/^(?!.*PresenceBadge\.qml).*(TypeError|ReferenceError|is not a function)/)
+            failOnWarning(/TypeError|ReferenceError|is not a function/)
             bar.leaveSlash()
             bar.gotoOn = false
             bar.setSearchText("")
             bar.searchFieldItem.focus = false
             bar.slashApps = []
             bar.topPeople = []
-            bar.searched = []; bar.called = []; bar.stores = []; bar.statuses = []
+            bar.searched = []; bar.called = []; bar.stores = []; bar.statuses = []; bar.went = []
             chatBackend.suggestJson = ""
             filesBackend.mockCalls = []
         }
@@ -195,6 +195,34 @@ Item {
             compare(bar.statuses, ["BeRightBack"])
         }
 
+        // Go-to: your top people come in late, another one first.
+        function goTo() {
+            bar.topPeople = [topPerson("Dee"), topPerson("Dev")]
+            bar.gotoMode()
+            keyClick("d")
+            tryVerify(() => suggest().visible, 2000)
+            keyClick(Qt.Key_Down)
+            compare(lit(), "Dev")
+        }
+        function topPerson(n) { return { name: n, plain_name: n, mri: "8:orgid:" + n.toLowerCase(), oid: n.toLowerCase() } }
+        function test_goto_opens_the_one_marked() {
+            goTo()
+            bar.topPeople = [topPerson("Dev"), topPerson("Dan")]
+            compare(lit(), "Dev", "the mark went along")
+            keyClick(Qt.Key_Return)
+            compare(bar.went, ["Dev"])
+        }
+        function test_goto_marked_one_gone_enter_only_marks_the_first() {
+            goTo()
+            bar.topPeople = [topPerson("Dan"), topPerson("Don")]
+            compare(lit(), "", "gone: nothing marked")
+            keyClick(Qt.Key_Return)
+            compare(bar.went, [], "opened somebody else than Dev")
+            compare(lit(), "Dan", "it marks the first")
+            keyClick(Qt.Key_Return)
+            compare(bar.went, ["Dan"])
+        }
+
         function test_call_rings_the_person_marked() {
             typed("/")
             keyClick("c"); keyClick("a")
@@ -210,6 +238,19 @@ Item {
             compare(lit(), "Dev", "the mark went along")
             keyClick(Qt.Key_Return)
             compare(bar.called, ["Dev"])
+        }
+        function test_call_gone_only_marks_the_first() {
+            typed("/")
+            keyClick("c"); keyClick("a")
+            keyClick(Qt.Key_Return)
+            bar.topPeople = [topPerson("Dee"), topPerson("Dev")]
+            keyClick(Qt.Key_Down)
+            bar.topPeople = [topPerson("Dan"), topPerson("Dee")]
+            keyClick(Qt.Key_Return)
+            compare(bar.called, [], "Enter calls nobody")
+            compare(lit(), "Dan", "it marks the first")
+            keyClick(Qt.Key_Return)
+            compare(bar.called, ["Dan"])
         }
     }
 }

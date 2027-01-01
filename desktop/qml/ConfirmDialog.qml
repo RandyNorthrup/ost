@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import "key_press.mjs" as KeyPress
 
 // Teams' confirmation dialog (Fluent Dialog), as measured on winpc: radius
 // 8, padding 24, over a 40 % black backdrop. A 20/28 semibold title (with
@@ -16,6 +17,10 @@ import QtQuick.Controls
 // - "Disable mic for attendees?": 410 x 204.67, "Disable mics" on two lines.
 // - `stacked` (Teams' RTT dialog, 320 x 204): the buttons fill the width,
 //   Cancel above the primary action, 8 apart.
+// By keyboard (TASK-0857): it opens with the focus in it, but on none of its
+// buttons, also when it is opened again: an Enter typed as it comes up by
+// itself (a call's question) answers nothing. Tab goes to Close, the checkbox
+// or the leading button, Cancel, the primary action; Esc closes.
 Popup {
     id: root
     /// The window's theme, typed (one context lookup for the whole file). Not
@@ -32,7 +37,14 @@ Popup {
     /// again"; `checked` holds it.
     property string checkText: ""
     property bool checked: false
-    onAboutToShow: { checked = false; inside.active = true }
+    onAboutToShow: {
+        checked = false; inside.active = true; contentItem.focus = true
+        // What has the focus is the question: a screen reader says it as it
+        // comes up (without a name only "dialog"). All of it is the name: as
+        // a description Orca says the text twice.
+        contentItem.Accessible.role = Accessible.Dialog
+        contentItem.Accessible.name = Qt.binding(() => root.bodyless || !root.body ? root.title : root.title + " " + root.body)
+    }
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.fluentTheme.surface }
@@ -68,6 +80,16 @@ Popup {
     property string leadingIcon: ""
     signal leading()
     function confirm() { root.close(); root.confirmed() }
+    function cancel() { root.close(); root.cancelled() }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.fluentTheme.focusRing(over)
+    }
     // Where the buttons end (the dialog's height follows them).
     property real buttonsBottom: 0
     // What the dialog shows, made when it first opens (TASK-0492): closed,
@@ -82,21 +104,6 @@ Popup {
                 width: root.availableWidth; height: root.availableHeight
                 Binding { target: root; property: "buttonsBottom"; value: buttons.y + buttons.height }
                 Rectangle {
-                    id: leadBtn
-                    visible: root.leadingText.length > 0 && root.checkText.length === 0
-                    x: 24.67; width: leadRow.implicitWidth + 10; height: 23.3; radius: 4
-                    y: buttons.y
-                    color: leadHover.hovered ? root.fluentTheme.menuHover : "transparent"
-                    Row { id: leadRow; x: 5; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: root.fluentTheme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.text; anchors.verticalCenter: parent.verticalCenter } }
-                    HoverHandler { id: leadHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.leading() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: root.leadingText
-                }
-
-                Rectangle {
                     id: hcFill1
                     visible: root.closeButton
                     x: root.width - 24.67 - 32; y: 24.67; width: 32; height: 31.33; radius: 4
@@ -104,8 +111,35 @@ Popup {
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.fluentTheme.onFill(hcFill1, root.fluentTheme.textStrong) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.close() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.close() }
+                    FocusOutline {}
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close")
+                    Accessible.onPressAction: root.close()
+                }
+
+                Rectangle {
+                    id: leadBtn
+                    visible: root.leadingText.length > 0 && root.checkText.length === 0
+                    x: 24.67; width: leadRow.implicitWidth + 10; height: 23.3; radius: 4
+                    y: buttons.y
+                    color: leadHover.hovered ? root.fluentTheme.menuHover : "transparent"
+                    Row { id: leadRow; x: 5; anchors.verticalCenter: parent.verticalCenter; spacing: 4
+                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: root.fluentTheme.onFill(leadBtn, root.fluentTheme.textStrong); anchors.verticalCenter: parent.verticalCenter }
+                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.onFill(leadBtn, root.fluentTheme.text); anchors.verticalCenter: parent.verticalCenter } }
+                    HoverHandler { id: leadHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.leading() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.leading() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.leading() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.leading() }
+                    FocusOutline {}
+                    Accessible.role: Accessible.Button
+                    Accessible.name: root.leadingText
+                    Accessible.onPressAction: root.leading()
                 }
 
                 FluentIcon {
@@ -138,6 +172,8 @@ Popup {
                 // The checkbox: a 16 px square 8 in, its label at 36 (secondary text,
                 // primary once ticked), centred on the buttons.
                 Item {
+                    id: check
+                    function toggle() { root.checked = !root.checked }
                     visible: root.checkText.length > 0
                     x: 24.67 - 8; width: checkLabel.implicitWidth + 36 + 8; height: 32
                     y: buttons.y + (Math.min(buttons.height, 31.33) - height) / 2
@@ -157,10 +193,17 @@ Popup {
                         color: root.checked ? root.fluentTheme.text : root.fluentTheme.textSecondary
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.checked = !root.checked }
+                    TapHandler { onTapped: check.toggle() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) check.toggle() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) check.toggle() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) check.toggle() }
+                    FocusOutline {}
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: root.checkText
                     Accessible.checked: root.checked
+                    Accessible.onPressAction: check.toggle()
+                    Accessible.onToggleAction: check.toggle()
                 }
                 TextMetrics { id: confirmMetrics; font.family: root.fluentTheme.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: root.confirmText }
                 Grid {
@@ -202,19 +245,25 @@ Popup {
                         }
                         HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: db.clicked() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) db.clicked() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) db.clicked() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) db.clicked() }
+                        FocusOutline {}
                         Accessible.role: Accessible.Button
                         Accessible.name: db.label
+                        Accessible.onPressAction: db.clicked()
                     }
                     DialogButton {
                         label: root.cancelText
                         height: Math.max(31.33, confirmButton.height)
-                        onClicked: { root.close(); root.cancelled() }
+                        onClicked: root.cancel()
                     }
                     DialogButton {
                         id: confirmButton
                         label: root.confirmText
                         primary: true
-                        onClicked: { root.close(); root.confirmed() }
+                        onClicked: root.confirm()
                     }
                 }
             }

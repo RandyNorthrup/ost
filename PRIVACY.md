@@ -126,14 +126,15 @@ When it was your only account, OST restarts and deletes it before the web
 profile opens again; when other accounts stay signed in, the account's
 window closes and its web profile is deleted as it quits (an added
 account's whole profile folder goes with it). The account's drafts,
-unsent messages, chat request answers and kept timelines go too. It
-leaves the other caches, the list of downloads, the account switcher's
-recent chats, Teams' "top people" list, the log, support and feedback
-folders, and the temporary files listed below; delete them to remove
-them. Call backgrounds you added or saved from Decorate are kept per
-device, not per account, as in Teams, so signing out doesn't remove
-them. Signing out with `teams-cli logout` (the terminal client) deletes
-the tokens, the drafts, unsent messages, chat request answers and kept
+unsent messages, changes and deletes still on their way, chat request
+answers and kept timelines go too. It leaves the other caches, the list
+of downloads, the account switcher's recent chats, Teams' "top people"
+list, the log, support and feedback folders, and the temporary files
+listed below; delete them to remove them. Call backgrounds you added or
+saved from Decorate are kept per device, not per account, as in Teams,
+so signing out doesn't remove them. Signing out with `teams-cli logout`
+(the terminal client) deletes the tokens, the drafts, unsent messages,
+changes and deletes still on their way, chat request answers and kept
 timelines at once, and the web profile when the desktop app next starts.
 
 ## What OST stores on your computer
@@ -143,11 +144,14 @@ readable only by you; the exceptions are listed after the table.
 
 | Where | What |
 | --- | --- |
-| `~/.config/teams-cli/` | `config.toml` (your tenant, name, sign-in address, service endpoints and licenses; the tokens only if you chose **Stay signed in without a keyring**), `accounts.json` (your signed-in accounts), `hub.json` and `hub-pins.json` (each account's unread counts and recent chats, for the account switcher), `topn-people.json` (Teams' list of the people you work with most), `chat-list.json` (the chat list as last shown: chats' names, last-message previews and unread marks, shown at the next start until the service's list is in) and `chat-names.json` (group chats' member IDs and those people's names, for the chats' generated names), both owner-only and deleted when you sign out, `calling-endpoint-id` (a random ID for this device's calls), `tokens.sealed` (Flatpak only). Other accounts are in `profiles/<name>/`. |
+| `~/.config/teams-cli/` | `config.toml` (your tenant, name, sign-in address, service endpoints and licenses; the tokens only if you chose **Stay signed in without a keyring**), `accounts.json` (your signed-in accounts), `hub.json` and `hub-pins.json` (each account's unread counts and recent chats, for the account switcher), `topn-people.json` (Teams' list of the people you work with most), `chat-list.json` (the chat list as last shown: chats' names, last-message previews and unread marks, and how many saved messages, followed threads, unread mentions and due reminders you had, shown at the next start until the service's answers are in) and `chat-names.json` (group chats' member IDs and those people's names, for the chats' generated names), both owner-only and deleted when you sign out, `calling-endpoint-id` (a random ID for this device's calls), `tokens.sealed` (Flatpak only). Other accounts are in `profiles/<name>/`. |
 | `~/.config/ost/` | `desktop.json` (OST's settings), `ddv.json` (Diagnostic Data Viewer). |
 | `~/.config/autostart/ost-desktop.desktop` | Only while **Auto-start OST** is on. |
-| `~/.local/state/ost/` | The log (`ost-desktop.log`), unsent drafts and messages (`drafts.json`, `outbox.json`), your answers to chat requests (`chat-requests.json`), and the list of files you downloaded with OST (`downloads.json`, the last 200). |
-| `~/.cache/ost/timelines[-<profile>]/` | The newest 100 messages of the last 64 chats, channels and post threads you opened (`<hash>.json`, readable only by you), so they show at once the next time while they load again, as Teams keeps messages in its own store. Only the account that wrote them and the same OST build read them. Deleted when you sign out or remove the account. |
+| `~/.local/state/ost/event-forms.json` | A webinar or town hall form that wasn't saved when your sign-in ended, with what you had typed and picked. It is given back once when you sign in again, and deleted when you sign out or another account signs in. |
+| `~/.local/state/ost/` | The log (`ost-desktop.log`), unsent drafts and messages (`drafts.json`, `outbox.json`), the ids of synced drafts you sent or cleared that Teams hasn't deleted yet (`draft-deletes.json`, with a checksum of their text, not the text), your answers to chat requests (`chat-requests.json`), and the list of files you downloaded with OST (`downloads.json`, the last 200). |
+| `~/.cache/ost/timelines[-<profile>]/` | The newest 100 messages of the last 64 chats, channels and post threads you opened, and with a chat its members' IDs, its settings (its name, its meeting with the link, its tabs, what is pinned) and which messages you saved, follow or set a reminder for (`<hash>.json`, readable only by you), so they show at once the next time while OST asks what changed, as Teams keeps them in its own store. Only the account that wrote them and the same OST build read them. Deleted when you sign out or remove the account. When your sign-in ends by itself they wait beside it (`timelines[-<profile>].aside/`) for you to sign in again, for 15 minutes; another account's sign-in deletes them. |
+| `~/.local/state/ost/user-actions.json` | Your own changes in chats (a reaction, an edit, a pin and so on) while they wait out a "too many requests" pause of the chat service: which change, the chat and its name, the message, and for an edit what you typed and the edit as it will be sent (its text, quote, and the people it mentions). Each is taken out once it's saved or refused. What is left when OST closes goes at your next start: an edit, a delete, an undone delete or a reaction is sent then, up to 48 hours after you made it, unless its message was changed or deleted elsewhere since. What isn't sent is told you once, with an edit's text back in its box. Also here: scheduled messages you deleted, while the deletion waits in the same way (the message as the list shows it, its chat and time, and an edit of it you hadn't saved), each taken out once the service has answered. An earlier version kept those in `scheduled-cancels.json`; the first start moves them here and removes that file. Deleted when you sign out or another account signs in. |
+| `~/.local/state/ost/held.json` | Messages you pressed Send on that hadn't gone yet, with where their files are. After a restart they wait for you to send them. Deleted once they're sent or you delete them, and when you sign out or another account signs in. |
 | `~/.cache/ost/` | Message images, profile pictures, card pictures, video clips, recordings, file thumbnails and previews, copies of files you opened in a desktop app, meeting attachments you previewed, emoji, Teams' translated strings and feature settings, call backgrounds, downloaded models, and feedback reports. Nothing is deleted automatically. Safe to delete; OST fetches what it needs again. |
 | `~/.local/share/ost/backgrounds/uploads/` | Call backgrounds you added, and the ones you saved from Decorate (`<id>.jpeg`, `<id>_thumb.jpeg` and `<id>.json` with the theme; readable only by you). Like Teams', they are kept per device, not per account, so signing out doesn't remove them; remove one from its tile's menu. |
 | `~/.local/share/ost/hfp-calls/` | Only after the Bluetooth headset setup: what it changed, for `--uninstall`. |

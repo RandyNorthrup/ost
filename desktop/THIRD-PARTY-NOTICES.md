@@ -279,7 +279,7 @@ Every crate compiled into ost-desktop:
 | keyring-core | 1.0.1 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-core.git |
 | ksni | 0.3.7 | Unlicense | https://github.com/jmortlock/ksni |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
-| libc | 0.2.191 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
+| libc | 0.2.192 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | libm | 0.2.16 | MIT | https://github.com/rust-lang/compiler-builtins |
 | libspa | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
 | libspa-sys | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
@@ -302,7 +302,7 @@ Every crate compiled into ost-desktop:
 | mime | 0.3.18 | MIT OR Apache-2.0 | https://github.com/hyperium/mime |
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
-| mio | 1.2.4 | MIT | https://github.com/tokio-rs/mio |
+| mio | 1.2.6 | MIT | https://github.com/tokio-rs/mio |
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/multiversion_no_op |
 | native-tls | 0.2.18 | MIT OR Apache-2.0 | https://github.com/rust-native-tls/rust-native-tls |
 | ndarray | 0.17.2 | MIT OR Apache-2.0 | https://github.com/rust-ndarray/ndarray |
@@ -322,10 +322,10 @@ Every crate compiled into ost-desktop:
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | https://github.com/matklad/once_cell |
 | openh264 | 0.9.10 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
 | openh264-sys2 | 0.9.10 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
-| openssl | 0.10.82 | Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
-| openssl-macros | 0.1.1 | MIT OR Apache-2.0 | https://crates.io/crates/openssl-macros |
+| openssl | 0.10.83 | Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
+| openssl-macros | 0.1.2 | MIT OR Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
 | openssl-probe | 0.2.2 | MIT OR Apache-2.0 | https://github.com/rustls/openssl-probe |
-| openssl-sys | 0.9.118 | MIT | https://github.com/rust-openssl/rust-openssl |
+| openssl-sys | 0.9.119 | MIT | https://github.com/rust-openssl/rust-openssl |
 | option-ext | 0.2.0 | MPL-2.0 | https://github.com/soc/option-ext.git |
 | opus | 0.4.0 | MIT OR Apache-2.0 | https://github.com/SpaceManiac/opus-rs |
 | opusic-sys | 0.7.7 | BSD-3-Clause | https://github.com/DoumanAsh/opusic-sys |
@@ -430,7 +430,7 @@ Every crate compiled into ost-desktop:
 | time-core | 0.1.9 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | tinystr | 0.8.5 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/tinyvec |
-| tokio | 1.54.2 | MIT | https://github.com/tokio-rs/tokio |
+| tokio | 1.55.0 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-macros | 2.7.2 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-native-tls | 0.3.1 | MIT | https://github.com/tokio-rs/tls |
 | tokio-stream | 0.1.19 | MIT | https://github.com/tokio-rs/tokio |
@@ -449,15 +449,15 @@ Every crate compiled into ost-desktop:
 | tracing-core | 0.1.36 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-log | 0.2.0 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-subscriber | 0.3.24 | MIT | https://github.com/tokio-rs/tracing |
-| tract-core | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-data | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-extra | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-hir | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-linalg | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-nnef | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-onnx | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-onnx-opl | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-transformers | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-core | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-data | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-extra | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-hir | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-linalg | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-nnef | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-onnx | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-onnx-opl | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-transformers | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | transpose | 0.2.3 | MIT OR Apache-2.0 | https://github.com/ejmahler/transpose |
 | try-lock | 0.2.5 | MIT | https://github.com/seanmonstar/try-lock |
 | tungstenite | 0.30.0 | MIT OR Apache-2.0 | https://github.com/snapview/tungstenite-rs |
@@ -477,7 +477,7 @@ Every crate compiled into ost-desktop:
 | uuid | 1.29.3 | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
 | v4l | 0.14.0 | MIT | https://github.com/raymanfx/libv4l-rs |
 | v4l2-sys-mit | 0.3.0 | MIT | https://crates.io/crates/v4l2-sys-mit |
-| walkdir | 2.5.0 | Unlicense OR MIT | https://github.com/BurntSushi/walkdir |
+| walkdir | 3.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/walkdir |
 | want | 0.3.2 | MIT | https://github.com/seanmonstar/want |
 | web_atoms | 0.3.0 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
 | wide | 1.7.1 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/wide |
@@ -486,10 +486,10 @@ Every crate compiled into ost-desktop:
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.9.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.12.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
-| zbus_macros | 6.9.0 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus_utils | 6.2.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_macros | 6.12.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_utils | 6.3.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -501,8 +501,9 @@ Every crate compiled into ost-desktop:
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
-| zocket | 0.2.2 | MIT | https://github.com/z-galaxy/zocket |
+| zocket | 0.3.0 | MIT | https://github.com/z-galaxy/zocket |
 | zruntime | 0.2.5 | MIT | https://github.com/z-galaxy/zruntime |
+| zruntime | 0.3.1 | MIT | https://github.com/z-galaxy/zruntime |
 | zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
 | zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
@@ -726,7 +727,7 @@ text; its authors, from its Cargo.toml, are named with it.
 
 #### Apache License 2.0 (Apache-2.0)
 
-- openssl 0.10.82 (by Steven Fackler)
+- openssl 0.10.83 (by Steven Fackler)
 
 ````text
                                  Apache License
@@ -3691,13 +3692,13 @@ https://datatracker.ietf.org/ipr/1526/
 - thiserror 2.0.21 (by David Tolnay)
 - thiserror-impl 1.0.69 (by David Tolnay)
 - thiserror-impl 2.0.21 (by David Tolnay)
-- tract-core 0.23.11 (by Mathieu Poumeyrol)
-- tract-data 0.23.11 (by Mathieu Poumeyrol)
-- tract-hir 0.23.11 (by Mathieu Poumeyrol)
-- tract-linalg 0.23.11 (by Mathieu Poumeyrol)
-- tract-nnef 0.23.11 (by Mathieu Poumeyrol)
-- tract-onnx 0.23.11 (by Mathieu Poumeyrol)
-- tract-onnx-opl 0.23.11 (by Mathieu Poumeyrol)
+- tract-core 0.23.12 (by Mathieu Poumeyrol)
+- tract-data 0.23.12 (by Mathieu Poumeyrol)
+- tract-hir 0.23.12 (by Mathieu Poumeyrol)
+- tract-linalg 0.23.12 (by Mathieu Poumeyrol)
+- tract-nnef 0.23.12 (by Mathieu Poumeyrol)
+- tract-onnx 0.23.12 (by Mathieu Poumeyrol)
+- tract-onnx-opl 0.23.12 (by Mathieu Poumeyrol)
 - typeid 1.0.3 (by David Tolnay)
 - unicode-ident 1.0.27 (by David Tolnay)
 - zmij 1.0.23 (by David Tolnay)
@@ -3769,7 +3770,7 @@ DEALINGS IN THE SOFTWARE.
 - jiff-core 1.1.1 (by Andrew Gallant)
 - memchr 2.8.3 (by Andrew Gallant, bluss)
 - termcolor 1.4.1 (by Andrew Gallant)
-- walkdir 2.5.0 (by Andrew Gallant)
+- walkdir 3.1.1 (by Andrew Gallant)
 
 ````text
 The MIT License (MIT)
@@ -3933,8 +3934,8 @@ SOFTWARE.
 - libm 0.2.16 (by Alex Crichton, Amanieu d'Antras, Jorge Aparicio, Trevor Gross)
 - nom-language 0.1.0 (by contact@geoffroycouprie.com)
 - rquickjs-core 0.15.0 (by Mees Delzenne, K.)
-- tract-extra 0.23.11 (by Mathieu Poumeyrol)
-- tract-transformers 0.23.11 (by Mathieu Poumeyrol, Louis Chouraki)
+- tract-extra 0.23.12 (by Mathieu Poumeyrol)
+- tract-transformers 0.23.12 (by Mathieu Poumeyrol, Louis Chouraki)
 - v4l2-sys-mit 0.3.0 (by Christopher N. Hesse)
 
 These crates ship no licence file; the standard text applies, with the authors above as the copyright holders.
@@ -4326,7 +4327,7 @@ DEALINGS IN THE SOFTWARE.
 - cfg-if 1.0.5 (by Alex Crichton)
 - filetime 0.2.29 (by Alex Crichton)
 - openssl-probe 0.2.2 (by Alex Crichton)
-- openssl-sys 0.9.118 (by Alex Crichton, Steven Fackler)
+- openssl-sys 0.9.119 (by Alex Crichton, Steven Fackler)
 - socket2 0.6.5 (by Alex Crichton, Thomas de Zeeuw)
 
 ````text
@@ -6298,7 +6299,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- libc 0.2.191
+- libc 0.2.192
 
 ````text
 Copyright (c) The Rust Project Developers
@@ -6730,7 +6731,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- mio 1.2.4 (by Carl Lerche, Thomas de Zeeuw, Tokio Contributors)
+- mio 1.2.6 (by Carl Lerche, Thomas de Zeeuw, Tokio Contributors)
 
 ````text
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -6956,7 +6957,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- openssl-macros 0.1.1
+- openssl-macros 0.1.2
 
 ````text
 Copyright (c) 2022 Steven Fackler
@@ -8299,7 +8300,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 #### MIT License (MIT)
 
-- tokio 1.54.2 (by Tokio Contributors)
+- tokio 1.55.0 (by Tokio Contributors)
 - tokio-stream 0.1.19 (by Tokio Contributors)
 - tokio-util 0.7.20 (by Tokio Contributors)
 
@@ -8888,9 +8889,9 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.9.0 (by Zeeshan Ali Khan)
-- zbus_macros 6.9.0 (by Marc-André Lureau, Zeeshan Ali Khan)
-- zbus_utils 6.2.0 (by Zeeshan Ali Khan, turbocooler)
+- zbus 6.12.0 (by Zeeshan Ali Khan)
+- zbus_macros 6.12.0 (by Marc-André Lureau, Zeeshan Ali Khan)
+- zbus_utils 6.3.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -9019,7 +9020,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zocket 0.2.2 (by Zeeshan Ali Khan)
+- zocket 0.3.0 (by Zeeshan Ali Khan)
 
 ````text
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
@@ -9083,6 +9084,45 @@ DEALINGS IN THE SOFTWARE.
 The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
 benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 (https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+
+Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
+````
+
+#### MIT License (MIT)
+
+- zruntime 0.3.1 (by Zeeshan Ali Khan)
+
+````text
+Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ````
@@ -10003,7 +10043,7 @@ packages' own files. The packages fluid-loader.js is bundled from:
 - typed-array-buffer 1.0.3 (MIT)
 - uuid 11.1.1 (MIT)
 - which-typed-array 1.1.24 (MIT)
-- ws 8.23.0 (MIT)
+- ws 8.23.4 (MIT)
 - xmlhttprequest-ssl 2.1.2 (see below)
 
 ### @fluid-internal/client-utils 2.118.1 (MIT), @fluidframework/container-definitions 2.118.1 (MIT), @fluidframework/container-loader 2.118.1 (MIT), @fluidframework/core-interfaces 2.118.1 (MIT), @fluidframework/core-utils 2.118.1 (MIT), @fluidframework/driver-base 2.118.1 (MIT), @fluidframework/driver-definitions 2.118.1 (MIT), @fluidframework/driver-utils 2.118.1 (MIT), @fluidframework/odsp-doclib-utils 2.118.1 (MIT), @fluidframework/odsp-driver 2.118.1 (MIT), @fluidframework/odsp-driver-definitions 2.118.1 (MIT), @fluidframework/synthesize 2.118.1 (MIT), @fluidframework/telemetry-utils 2.118.1 (MIT)
@@ -10867,7 +10907,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
-### ws 8.23.0 (MIT)
+### ws 8.23.4 (MIT)
 
 ````text
 Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>
@@ -10943,7 +10983,7 @@ Paths are relative to desktop/assets.
 | `icons/window-pop-in-20.svg` | The Pop in glyph of Teams' popped-out live captions window, copied from the Teams client so the window looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `lobby/guest-*.svg` | The eight avatars Teams gives a guest its join shield flagged, copied from the Teams web client so the lobby looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `dialogs/meeting-lock*.svg`, `dialogs/meeting-unlock.svg` | The illustration of Teams' "Lock the meeting?" / "Unlock the meeting" dialog, copied from the Teams client so the dialog looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
-| `fonts/OSTSans-*.ttf` | OST Sans 1.1, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled; a missing-glyph box drawn for OST: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
+| `fonts/OSTSans-*.ttf` | OST Sans 1.2, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled; a missing-glyph box drawn for OST; two bounding boxes corrected: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
 | `fonts/CascadiaMono-Regular.ttf` | [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.24 (the code font Teams uses) | SIL Open Font License 1.1, see `fonts/CASCADIA-LICENSE.txt` |
 | `../src/meeting_palette.rs` (code, not an asset) | The adaptive colour recipes of [FAST](https://github.com/microsoft/fast) (its RGB palette, accent fill, accent foreground and foreground-on-accent recipes), ported to Rust so a meeting theme's shades come out as Teams 26304 makes them with FAST. Copyright (c) Microsoft Corporation | MIT, see `LICENSE-fast` |
 | `logo.svg`, `logo.png`, `../packaging/io.github.RandyNorthrup.ost.png`, `../../docs/logo_ost.png` | The OST app icon: a wide, centred "OST" plate in front of three people (one at each side, one in the middle), shaded with soft gradients in Fluent UI's brand purples, the people in pale lavender; drawn for this project by `make_logo.py` (the wordmark is Selawik Bold, outlined). It is OST's own mark, not Microsoft's: no Teams logo artwork, letterform or exact logo colours are used | MIT, as the rest of OST |
@@ -10956,7 +10996,8 @@ Paths are relative to desktop/assets.
 | `illustrations/empty-calendar-l.svg`, `illustrations/empty-calendar-d.svg` | Outlook's empty-calendar illustration (light and dark; a calendar page with coloured dots and a check), shown at the top of the work plan's "Where are you in on office days?" page, copied from Outlook's illustration CDN (res.public.onecdn.static.microsoft, mail/illustrations/emptyCalendar/v1) so the page looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/pending-requests.svg` | Teams' empty Pending requests illustration (a door and two people), copied from the Teams client so Manage team's Pending requests tab looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/no-invites.svg` | Teams' empty Pending invites illustration (a bird and a service bell, its No_request_01 with the CSS classes written out as fills), copied from the Teams client so Your teams and channels ▸ Pending invites looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
-| `illustrations/no-matches.svg` | Teams' "We didn't find any matches" illustration (its tag_not_found), copied from the Teams client so Your teams and channels' empty search looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/no-matches.svg` | Teams' "We didn't find any matches" illustration (its tag_not_found), copied from the Teams client so Your teams and channels' empty search and a tag that no longer exists look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `illustrations/tags-failed.svg` | Teams' picture for a tag that can't be read (a speech bubble with an exclamation mark over two cog wheels), copied from the Teams client so Manage team ▸ Tags' error page looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/shared-empty.svg` | Teams' empty Shared picture (a folder), copied from the Teams client so a chat's Shared tab with nothing shared looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/channel-apps-empty.svg` | Teams' "Apps are not available yet" picture, copied from Teams web so a private channel's Manage channel ▸ Apps with no apps looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/settings-search-no-results.svg` | Teams' Find in Settings "We didn't find any matches." illustration (pages under a magnifier, settings-app module 545306), copied from the Teams client so Settings' empty search looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -10993,7 +11034,7 @@ Paths are relative to desktop/assets.
 | `illustrations/person-toggle-on-*-standard.png`, `illustrations/person-hint-*-standard.png` | Teams free's People pictures ("Bring your contacts with you", "No active contacts at this time"), light and dark, from Teams' public evergreen assets so the People app's empty views look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `sounds/*.mp3` | Teams' notification sounds and ringtones (Settings ▸ Notifications ▸ Sound, Settings ▸ Calls ▸ Choose a ringtone for you), copied from Teams' public evergreen assets (and its package for teams_notification and teams_meet_up_reminder) so OST sounds as Teams does. Not covered by an open-source licence; the user chose to use them (2026-11-15); review before redistributing | Microsoft |
 | `biometric/*` | Teams' face-capture guide pictures (face_forward, face_left_side, face_right_side) and its "all set" illustration for Settings ▸ Recognition, copied from Teams' web bundle and public evergreen assets so the capture looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
-| `settings/*.svg` | The pictures on Teams' Settings choices (opening content, chat density, chat landing, combined or separate view, notification position and size; light, dark and high contrast), copied from Teams' public evergreen assets so Settings looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
+| `settings/*.svg` | The pictures on Teams' Settings choices (opening content, chat density, chat landing, combined or separate view, notification position and size; light, dark and high contrast) and its six skin tone swatches, copied from Teams' public evergreen assets so Settings looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/breakout-rooms-empty.svg` | The picture of a meeting chat's Breakout Rooms tab before any rooms (four people), copied from the Teams client so the tab looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `icons/loop-page-20.svg`, `icons/lists-new-20.svg` | The glyphs of a channel's Add a tab menu (New page, New list), copied from the Teams client so they look the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `illustrations/meeting-notes-*-standard.svg`, `illustrations/tag-*-standard.svg`, `illustrations/warning-*-standard.svg`, `illustrations/workspace-*-standard.svg` | The pictures of a chat's Notes and Recap tabs (empty recap, no AI notes, mentions, notes loading and error; light and dark), copied from the Teams client so those tabs look the same. Not covered by an open-source licence; review before redistributing. |
@@ -11062,6 +11103,7 @@ icons/animal-dog-20-filled.svg: 1.1.347 assets/Animal Dog/SVG/ic_fluent_animal_d
 icons/animal-dog-20.svg: 1.1.347 assets/Animal Dog/SVG/ic_fluent_animal_dog_20_regular.svg
 icons/apl-check-20.svg: 1.1.347 assets/Checkmark/SVG/ic_fluent_checkmark_20_filled.svg
 icons/app-folder-20.svg: 1.1.347 assets/App Folder/SVG/ic_fluent_app_folder_20_regular.svg
+icons/app-generic-20.svg: 1.1.347 assets/App Generic/SVG/ic_fluent_app_generic_20_regular.svg
 icons/apps-20-filled.svg: 1.1.347 assets/Apps/SVG/ic_fluent_apps_20_filled.svg
 icons/apps-20.svg: 1.1.347 assets/Apps/SVG/ic_fluent_apps_20_regular.svg
 icons/apps-add.svg: 1.1.347 assets/Apps Add In/SVG/ic_fluent_apps_add_in_24_regular.svg
@@ -11072,6 +11114,7 @@ icons/app-title-20.svg: 1.1.347 assets/App Title/SVG/ic_fluent_app_title_20_regu
 icons/archive-20.svg: 1.1.347 assets/Archive/SVG/ic_fluent_archive_20_regular.svg
 icons/archive-arrow-back-20.svg: 1.1.347 assets/Archive Arrow Back/SVG/ic_fluent_archive_arrow_back_20_regular.svg
 icons/arrow-autofit-height-20.svg: 1.1.347 assets/Arrow Autofit Height/SVG/ic_fluent_arrow_autofit_height_20_regular.svg
+icons/arrow-circle-left-20.svg: 1.1.347 assets/Arrow Circle Left/SVG/ic_fluent_arrow_circle_left_20_regular.svg
 icons/arrow-clockwise-16.svg: 1.1.347 assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_16_regular.svg
 icons/arrow-clockwise-20-filled.svg: 1.1.347 assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_20_filled.svg
 icons/arrow-clockwise-20.svg: 1.1.347 assets/Arrow Clockwise/SVG/ic_fluent_arrow_clockwise_20_regular.svg
@@ -11086,6 +11129,7 @@ icons/arrow-down-left-16.svg: 1.1.347 assets/Arrow Down Left/SVG/ic_fluent_arrow
 icons/arrow-download-16.svg: 1.1.347 assets/Arrow Download/SVG/ic_fluent_arrow_download_16_regular.svg
 icons/arrow-download-20.svg: 1.1.347 assets/Arrow Download/SVG/ic_fluent_arrow_download_20_regular.svg
 icons/arrow-enter-20.svg: 1.1.347 assets/Arrow Enter/SVG/ic_fluent_arrow_enter_20_regular.svg
+icons/arrow-enter-left-20.svg: 1.1.347 assets/Arrow Enter Left/SVG/ic_fluent_arrow_enter_left_20_regular.svg
 icons/arrow-exit-20-filled.svg: 1.1.272 assets/Arrow Exit/SVG/ic_fluent_arrow_exit_20_filled.svg
 icons/arrow-forward-16.svg: 1.1.347 assets/Arrow Forward/SVG/ic_fluent_arrow_forward_16_regular.svg
 icons/arrow-forward-20.svg: 1.1.347 assets/Arrow Forward/SVG/ic_fluent_arrow_forward_20_regular.svg
@@ -11144,6 +11188,7 @@ icons/board-20-filled.svg: 1.1.347 assets/Board/SVG/ic_fluent_board_20_filled.sv
 icons/board-20.svg: 1.1.347 assets/Board/SVG/ic_fluent_board_20_regular.svg
 icons/board-person-20.svg: 1.1.347 assets/Chart Person/SVG/ic_fluent_chart_person_20_regular.svg
 icons/book-add-20.svg: 1.1.347 assets/Book Add/SVG/ic_fluent_book_add_20_regular.svg
+icons/book-contacts-20.svg: 1.1.347 assets/Book Contacts/SVG/ic_fluent_book_contacts_20_regular.svg
 icons/book-contacts-32.svg: 1.1.347 assets/Book Contacts/SVG/ic_fluent_book_contacts_32_regular.svg
 icons/bookmark-16-filled.svg: 1.1.347 assets/Bookmark/SVG/ic_fluent_bookmark_20_filled.svg
 icons/bookmark-20-filled.svg: 1.1.347 assets/Bookmark/SVG/ic_fluent_bookmark_20_filled.svg
@@ -11288,6 +11333,7 @@ icons/chat-filled.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_24_filled.svg
 icons/chat-multiple-20-filled.svg: 1.1.347 assets/Chat Multiple/SVG/ic_fluent_chat_multiple_20_filled.svg
 icons/chat-multiple-20.svg: 1.1.347 assets/Chat Multiple/SVG/ic_fluent_chat_multiple_20_regular.svg
 icons/chat-multiple-checkmark-20-filled.svg: 1.1.347 assets/Chat Multiple Checkmark/SVG/ic_fluent_chat_multiple_checkmark_20_filled.svg
+icons/chat-multiple-checkmark-20.svg: 1.1.347 assets/Chat Multiple Checkmark/SVG/ic_fluent_chat_multiple_checkmark_20_regular.svg
 icons/chat-multiple-minus-20.svg: 1.1.347 assets/Chat Multiple Minus/SVG/ic_fluent_chat_multiple_minus_20_regular.svg
 icons/chat-sparkle-20.svg: 1.1.347 assets/Chat Sparkle/SVG/ic_fluent_chat_sparkle_20_regular.svg
 icons/chat.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_24_regular.svg
@@ -11529,6 +11575,7 @@ icons/guest-20.svg: 1.1.347 assets/Guest/SVG/ic_fluent_guest_20_regular.svg
 icons/hand-left-24.svg: 1.1.347 assets/Hand Left/SVG/ic_fluent_hand_left_24_regular.svg
 icons/hand-multiple-16-filled.svg: 1.1.347 assets/Hand Multiple/SVG/ic_fluent_hand_multiple_16_filled.svg
 icons/hand-multiple-stack-20-filled.svg: 1.1.347 assets/Hand Multiple Stack/SVG/ic_fluent_hand_multiple_stack_20_filled.svg
+icons/hand-multiple-stack-20.svg: 1.1.347 assets/Hand Multiple Stack/SVG/ic_fluent_hand_multiple_stack_20_regular.svg
 icons/hand-point-20.svg: 1.1.347 assets/Hand Point/SVG/ic_fluent_hand_point_20_regular.svg
 icons/hand-right-20-filled.svg: 1.1.347 assets/Hand Right/SVG/ic_fluent_hand_right_20_filled.svg
 icons/hand-right-20.svg: 1.1.347 assets/Hand Right/SVG/ic_fluent_hand_right_20_regular.svg
@@ -11572,6 +11619,7 @@ icons/keyboard-20.svg: 1.1.347 assets/Keyboard/SVG/ic_fluent_keyboard_20_regular
 icons/laptop-20.svg: 1.1.347 assets/Laptop/SVG/ic_fluent_laptop_20_regular.svg
 icons/layer-diagonal-add-20-filled.svg: 1.1.347 assets/Layer Diagonal Add/SVG/ic_fluent_layer_diagonal_add_20_filled.svg
 icons/layer-diagonal-add-20.svg: 1.1.347 assets/Layer Diagonal Add/SVG/ic_fluent_layer_diagonal_add_20_regular.svg
+icons/leaf-one-20.svg: 1.1.347 assets/Leaf One/SVG/ic_fluent_leaf_one_20_regular.svg
 icons/library-20.svg: 1.1.347 assets/Library/SVG/ic_fluent_library_20_regular.svg
 icons/lightbulb-20-filled.svg: 1.1.347 assets/Lightbulb/SVG/ic_fluent_lightbulb_20_filled.svg
 icons/lightbulb-20.svg: 1.1.347 assets/Lightbulb/SVG/ic_fluent_lightbulb_20_regular.svg
@@ -11863,6 +11911,7 @@ icons/radio-on-20.svg: 1.1.347 assets/Radio Button/SVG/ic_fluent_radio_button_20
 icons/read-aloud-20.svg: 1.1.347 assets/Read Aloud/SVG/ic_fluent_read_aloud_20_regular.svg
 icons/read-receipt-20.svg: 1.1.347 assets/Eye/SVG/ic_fluent_eye_20_regular.svg
 icons/real-time-text-20.svg: 1.1.347 assets/Slide Text Call/SVG/ic_fluent_slide_text_call_20_regular.svg
+icons/receipt-20.svg: 1.1.347 assets/Receipt/SVG/ic_fluent_receipt_20_regular.svg
 icons/record-20-filled.svg: 1.1.347 assets/Record/SVG/ic_fluent_record_20_filled.svg
 icons/record-20.svg: 1.1.347 assets/Record/SVG/ic_fluent_record_20_regular.svg
 icons/record-stop-20.svg: 1.1.347 assets/Record Stop/SVG/ic_fluent_record_stop_20_regular.svg
@@ -12069,6 +12118,7 @@ icons/video-person-20-filled.svg: 1.1.347 assets/Video Person/SVG/ic_fluent_vide
 icons/video-person-20.svg: 1.1.347 assets/Video Person/SVG/ic_fluent_video_person_20_regular.svg
 icons/video-person-call-20.svg: 1.1.347 assets/Video Person Call/SVG/ic_fluent_video_person_call_20_regular.svg
 icons/video-person-off-20.svg: 1.1.347 assets/Video Person Off/SVG/ic_fluent_video_person_off_20_regular.svg
+icons/video-person-sparkle-20.svg: 1.1.347 assets/Video Person Sparkle/SVG/ic_fluent_video_person_sparkle_20_regular.svg
 icons/video-prohibited-20-filled.svg: 1.1.347 assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_filled.svg
 icons/video-prohibited-20.svg: 1.1.310 assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_regular.svg
 icons/video.svg: 1.1.347 assets/Video/SVG/ic_fluent_video_24_regular.svg
@@ -12317,6 +12367,12 @@ Changes from Selawik 1.01 (TASK-0727)
   modified Font Software, under the OFL like the rest. The build no longer
   recalculates bounding boxes or maxp, so every other glyph's bytes stay
   upstream's.
+- The bounding boxes stored with the low quotation mark (U+201E) and the
+  ellipsis (U+2026) are corrected in every file (OST Sans 1.2). Each of the
+  two is made of the same shape two or three times, and Selawik's box covers
+  only one of them. A renderer places a glyph by that box, so the quotation
+  mark was drawn 0.12 to 0.22 em too far left, on the word before it.
+  Nothing else in the two glyphs changes.
 - Every other table is as upstream. Regular, Bold, Semilight and Light keep
   Selawik's advance widths byte for byte (tools/fonts/test_ost_sans.py checks
   this).
@@ -12333,6 +12389,8 @@ head.modified kept as upstream's.
 1.0 (2026-12-12): first release.
 1.1 (2026-12-22): a visible missing-glyph box (.notdef); name ID 5 says
 "OST Sans 1.1".
+1.2 (2026-12-28): the bounding boxes of U+201E and U+2026; name ID 5 says
+"OST Sans 1.2".
 ````
 
 ### Cascadia Code (fonts/CASCADIA-LICENSE.txt)

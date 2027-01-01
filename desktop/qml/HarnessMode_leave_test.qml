@@ -41,7 +41,7 @@ QtObject {
             }
             else if (st === 2) {
                 log("members", JSON.stringify((chatBackend.chatMembersJson ? JSON.parse(chatBackend.chatMembersJson) : []).map(m => m.name)))
-                if (Qt.application.arguments.indexOf("--leave-remove-others") >= 0) for (const m of others()) { log("remove", m.name); chatBackend.removeChatMember(m.mri) }
+                if (Qt.application.arguments.indexOf("--leave-remove-others") >= 0) for (const m of others()) { log("remove", m.name); chatBackend.removeChatMember(chat.id, m.mri) }
             }
             else if (st === 5) { log("left with", JSON.stringify(others().map(m => m.name))); chatList.openRowMenuForTest(chat.id); const r = chatList.rowsForTest[chat.id]; log("menu", r ? JSON.stringify(r.menuItemsForTest().map(i => i.label || "-")) : "no row") }
             else if (st === 6) shot("menu")

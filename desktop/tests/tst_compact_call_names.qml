@@ -27,7 +27,7 @@ Item {
         property bool sharing: false
         property string shareKind: ""
         property bool handRaised: false
-        property bool darkStage: false
+        function stageGlow(who) { return [] }
         property bool showMonitorSuggestion: false
         property string side: ""
         property string peer: "OST Test 5"

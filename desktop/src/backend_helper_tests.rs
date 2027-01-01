@@ -213,23 +213,79 @@ fn a_one_to_one_calls_peer_comes_from_its_chat_when_it_has_no_id() {
     assert_eq!(one_to_one_peer("", &["", "19:g@thread.v2"], me), "");
 }
 
-/// Only group chats (`@thread.v2`) of the chat list, in order.
+/// Only group chats of the chat list, in order: one made in Skype as well
+/// (TASK-1352), no channel with the same suffix and no meeting's chat.
 #[test]
-fn group_chat_ids_are_the_thread_v2_chats() {
+fn group_chat_ids_are_the_group_chats() {
+    const SKYPE: &str = "19:1352forwardgroup@thread.skype";
+    teams_cli::test_support::chat_list_names_skype_group(SKYPE);
     let chats = json!([
         {"id": "19:a@thread.v2"},
         {"id": "19:b@unq.gbl.spaces"},
         {"id": "19:c@thread.tacv2"},
         {"name": "no id"},
         {"id": 5},
+        {"id": SKYPE},
+        {"id": "19:1352oldchannel@thread.skype"},
+        {"id": "19:meeting_1352@thread.v2"},
         {"id": "19:d@thread.v2"},
     ]);
     assert_eq!(
         group_chat_ids(&chats.to_string()),
-        ["19:a@thread.v2", "19:d@thread.v2"]
+        ["19:a@thread.v2", SKYPE, "19:d@thread.v2"]
     );
     assert!(group_chat_ids("not json").is_empty());
     assert!(group_chat_ids("{}").is_empty());
+}
+
+/// What a chat no row tells of yet is shown as, by its id: a group made in
+/// Skype is one once the chat list named it (TASK-1375); an old channel, a
+/// one-to-one chat, a bot's and your own chat never are.
+#[test]
+fn a_chat_no_row_tells_of_is_a_groups_by_its_id() {
+    const SKYPE: &str = "19:1375shown@thread.skype";
+    assert!(!is_group_thread(SKYPE), "not named yet");
+    teams_cli::test_support::chat_list_names_skype_group(SKYPE);
+    for (id, group) in [
+        (SKYPE, true),
+        ("19:a@thread.v2", true),
+        ("19:meeting_1375@thread.v2", true),
+        ("19:1375oldchannel@thread.skype", false),
+        ("19:a@thread.tacv2", false),
+        ("19:a_b@unq.gbl.spaces", false),
+        ("48:notes", false),
+        ("28:bot", false),
+        ("", false),
+    ] {
+        assert_eq!(is_group_thread(id), group, "{id}");
+    }
+}
+
+/// The chats a one-to-one call can go on in when someone is added: group
+/// chats without a name of their own, one made in Skype as well (TASK-1352).
+#[test]
+fn a_call_goes_on_in_an_unnamed_group_chat() {
+    const SKYPE: &str = "19:1352callgroup@thread.skype";
+    const NAMED: &str = "19:1352callnamed@thread.skype";
+    for id in [SKYPE, NAMED] {
+        teams_cli::test_support::chat_list_names_skype_group(id);
+    }
+    let chat = |id: &str, is_group, named| api::ChatInfo {
+        id: id.into(),
+        is_group,
+        named,
+        ..Default::default()
+    };
+    let chats = [
+        chat("19:a@thread.v2", true, false),
+        chat("19:b@thread.v2", true, true),
+        chat("19:uni01_c@thread.v2", false, false),
+        chat("19:meeting_1352@thread.v2", true, false),
+        chat("19:1352oldchannel@thread.skype", true, false),
+        chat(NAMED, true, true),
+        chat(SKYPE, true, false),
+    ];
+    assert_eq!(unnamed_group_chats(&chats), ["19:a@thread.v2", SKYPE]);
 }
 
 #[test]
@@ -959,6 +1015,17 @@ fn delegation_changes_are_shown_at_once() {
 
     let same = delegation_change(&d, &json!({"op": "unknown"}));
     assert_eq!(same, d);
+
+    // A permission the service didn't name isn't shown as given.
+    let some = json!({"userMri": "8:orgid:c", "allowedActions": {"receiveCalls": true}});
+    let d = delegation_change(
+        &json!({"userDelegates": {"delegates": [some]}}),
+        &json!({"op": "action", "mri": "8:orgid:c", "action": "joinActiveCalls", "on": true}),
+    );
+    assert_eq!(
+        d["userDelegates"]["delegates"][0]["allowedActions"],
+        json!({"receiveCalls": true, "joinActiveCalls": true})
+    );
 }
 
 /// Editor's critique options and autocorrect languages are kept as JSON
@@ -1954,6 +2021,8 @@ fn sign_out_removes_only_this_profiles_state_files() {
         "outbox-test2.json",
         "drafts-test2.json",
         "chat-requests-test2.json",
+        "held.json",
+        "held-test2.json",
         "desktop.json",
     ];
     for n in names {
@@ -1971,6 +2040,7 @@ fn sign_out_removes_only_this_profiles_state_files() {
             "chat-requests-test2.json",
             "desktop.json",
             "drafts-test2.json",
+            "held-test2.json",
             "outbox-test2.json"
         ]
     );
@@ -1979,6 +2049,22 @@ fn sign_out_removes_only_this_profiles_state_files() {
     remove_state_files_in(&dir, Some("test2"));
     let left = std::fs::read_dir(&dir).unwrap().count();
     assert_eq!(left, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// So does an event's form it kept over a refused sign-in (TASK-1245).
+#[test]
+fn sign_out_removes_only_this_profiles_event_forms() {
+    let dir = std::env::temp_dir().join(format!("ost-event-form-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let forms = ["event-forms.json", "event-forms-test2.json"].map(|n| dir.join(n));
+    for f in &forms {
+        std::fs::write(f, b"[]").unwrap();
+    }
+    remove_state_files_in(&dir, None);
+    assert_eq!(forms.each_ref().map(|f| f.exists()), [false, true]);
+    remove_state_files_in(&dir, Some("test2"));
+    assert_eq!(forms.each_ref().map(|f| f.exists()), [false, false]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2051,6 +2137,81 @@ fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
         DraftsSaved::Written,
     );
     assert!(path.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Signed out, the account's held messages (TASK-1083) are neither read nor
+/// written again: the window's last change after the file went (the queue
+/// emptied, a box leaving its chat) leaves none of their text behind.
+#[test]
+fn after_a_sign_out_no_held_message_is_written() {
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    // (Dropped before the turn, a failed assert included: the seal left on
+    // would redden the tests after it.)
+    struct Unseal;
+    impl Drop for Unseal {
+        fn drop(&mut self) {
+            unseal_drafts(&mut None);
+        }
+    }
+    let _unseal = Unseal;
+    let dir = std::env::temp_dir().join(format!("ost-held-sealed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("held.json");
+    let item = r#"[{"id":"1","message":{"text":"not sent yet"}}]"#;
+    assert_eq!(held_json_at(&path, &[]), "[]");
+    assert!(set_held_at(&path, item));
+    assert!(held_json_at(&path, &[]).contains("not sent yet"));
+    // Sign out: the state files go, then the seal.
+    remove_state_files_in(&dir, None);
+    assert!(!path.exists(), "left by the sign-out");
+    let mut drafts = None;
+    seal_drafts(&mut drafts);
+    assert!(!set_held_at(&path, item), "kept after the sign-out");
+    assert!(!path.exists(), "written after the sign-out");
+    assert_eq!(held_json_at(&path, &[]), "[]");
+    // The next sign-in keeps its own again.
+    unseal_drafts(&mut drafts);
+    assert!(set_held_at(&path, item));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A held message's file whose path leads to another file by then (a link
+/// put in its place) counts as gone at the restart, and doesn't stand right
+/// before its upload when it's swapped later; the item keeps its name.
+#[test]
+fn a_held_messages_swapped_file_is_found_at_the_restart_and_at_its_upload() {
+    let _turn = seal_turn();
+    let dir = std::env::temp_dir().join(format!("ost-held-swapped-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |f: &str| dir.join(f).to_string_lossy().into_owned();
+    for f in ["a.pdf", "b.pdf", "secret"] {
+        std::fs::write(dir.join(f), f).unwrap();
+    }
+    let swap = |f: &str| {
+        std::fs::remove_file(dir.join(f)).unwrap();
+        std::os::unix::fs::symlink(dir.join("secret"), dir.join(f)).unwrap();
+    };
+    let files = [at("a.pdf"), at("b.pdf")];
+    let path = dir.join("held.json");
+    let item = json!([{ "id": "held-swapped", "message": { "text": "hi", "files": files } }]);
+    assert!(set_held_at(&path, &item.to_string()));
+    swap("a.pdf");
+    // OST started again.
+    let read = held_json_at(&path, &[]);
+    assert!(read.contains("a.pdf"), "the item lost its file's name");
+    assert_eq!(held_files_missing("held-swapped", &files), [at("a.pdf")]);
+    // (As the box writes it on a change: a.pdf's own place isn't the new one.)
+    assert!(set_held_at(&path, &read));
+    assert!(!held_file_stands("held-swapped", &at("a.pdf")));
+    assert!(held_file_stands("held-swapped", &at("b.pdf")));
+    assert!(held_file_opened("held-swapped", &at("a.pdf")).is_err());
+    assert!(held_file_opened("held-swapped", &at("b.pdf")).is_ok());
+    swap("b.pdf");
+    assert!(!held_file_stands("held-swapped", &at("b.pdf")));
+    assert!(held_file_opened("held-swapped", &at("b.pdf")).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2216,6 +2377,9 @@ fn a_refused_accounts_drafts_never_reach_the_next_account() {
         save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap(),
         DraftsSaved::Written
     );
+    // (And an event's form it closed, TASK-1245.)
+    let form = dir.join("event-forms.json");
+    crate::event_forms_kept::keep(&form, "8:orgid:a", "webinar", "A's form").unwrap();
     // The refusal seals; B's load seals again: still sealed, A's file as it was.
     seal_drafts(&mut drafts);
     seal_drafts(&mut drafts);
@@ -2224,6 +2388,7 @@ fn a_refused_accounts_drafts_never_reach_the_next_account() {
     // A's kept state goes, then B's own drafts are opened.
     assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
     assert!(!path.exists(), "A's drafts file went");
+    assert!(!form.exists(), "and A's event form");
     assert!(unseal_drafts(&mut drafts));
     assert!(drafts.is_none(), "read again from B's own file");
     assert!(
@@ -2266,7 +2431,12 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
     let a = AccountIdentity::work(a_oid, Some("t".into()), None, None);
     let b = AccountIdentity::work(b_oid, Some("t".into()), None, None);
     let keep = |dir: &std::path::Path| {
-        for n in ["outbox.json", "drafts.json", "chat-requests.json"] {
+        for n in [
+            "outbox.json",
+            "drafts.json",
+            "held.json",
+            "chat-requests.json",
+        ] {
             std::fs::write(
                 dir.join(n),
                 b"{\"19:x@thread.v2\":{\"text\":\"A's\",\"time\":1}}",
@@ -2287,6 +2457,7 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
         "account.json",
         "chat-requests.json",
         "drafts.json",
+        "held.json",
         "outbox.json",
     ];
     // A signed in (state from before 0.6.1: no account recorded, A's queue).
@@ -2339,7 +2510,12 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
     ));
     assert_eq!(
         kept(&dir),
-        ["chat-requests.json", "drafts.json", "outbox.json"],
+        [
+            "chat-requests.json",
+            "drafts.json",
+            "held.json",
+            "outbox.json"
+        ],
         "kept, unrecorded"
     );
     // A personal account: its queue under its Skype ID while this sign-in
@@ -2496,6 +2672,229 @@ fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
     assert!(!note_camera_start(g, true));
 }
 
+/// TASK-0967: what a run holds of its account goes at once from memory and
+/// from the disk, at a sign-out and when another account takes its place:
+/// queued sends, an unsaved edit, a cancel on its way, an action waiting out
+/// a hold (TASK-1179), an answered chat request, a chat read back after a
+/// message loss, a call's tag, the kept timelines and listings, the
+/// organization's backgrounds. A listing or a timeline read for it that
+/// comes in later isn't kept.
+#[test]
+fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
+    use crate::{draft_deletes, edit_drafts, scheduled_cancels, timeline_cache, user_actions};
+    let _opens = KEPT_OPEN_TURN.blocking_lock();
+    let _actions = user_actions::TEST_LOCK.blocking_lock();
+    let turn = |lock: &'static std::sync::Mutex<()>| lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _account = turn(&beyond_latest_tests::ACCOUNT_TURN);
+    let _edits = turn(&edit_drafts::TEST_LOCK);
+    let _deletes = turn(&draft_deletes::TEST_LOCK);
+    let effects = crate::video_effects::test_roots::held();
+    let dir = std::env::temp_dir().join(format!("ost-account-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let a = "8:orgid:0a0a0a0a-0000-4000-8000-00000000000a";
+    let chat = "19:held-0967@thread.v2";
+    let queue = dir.join("outbox.json");
+    std::fs::write(
+        &queue,
+        json!([{
+            "conversation_id": chat, "client_message_id": "967", "content": "<p>A's</p>",
+            "display_name": "A", "sender_mri": a, "compose_time": "2026-12-25T10:00:00.000Z",
+            "arrival_ms": 1_798_200_000_000_i64, "created_ms": 4_102_444_800_000_i64,
+            "state": "Retrying", "pipeline_status": null, "failures": 1, "queued": true,
+            "server_id": null,
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let outbox = api::outbox::Outbox::open(Some(queue.clone()));
+    // (The cancels and the actions are kept in one file, TASK-1204.)
+    let actions = dir.join("user-actions.json");
+    scheduled_cancels::reset_for_test(Some(actions.clone()));
+    scheduled_cancels::add(scheduled_cancels::Pending {
+        id: "cancel-0967".into(),
+        conversation: chat.into(),
+        send_at_ms: 4_102_444_800_000,
+        account: a.into(),
+        row: json!({ "id": "cancel-0967" }),
+        edit: None,
+    });
+    let edit = user_actions::Waiting::new(user_actions::Kind::Edit, chat, "A's chat", a);
+    user_actions::persist(user_actions::begin(edit.on_message("1")));
+    let deletes = dir.join("draft-deletes.json");
+    draft_deletes::open(Some(deletes.clone()), 0);
+    draft_deletes::add(draft_deletes::Kept {
+        id: "1381".into(),
+        chat: chat.into(),
+        account: a.into(),
+        ..Default::default()
+    });
+    edit_drafts::keep(chat, "1", edit_drafts::EditBack::default());
+    let missed = dir.join("missed-channels.json");
+    let kept = api::cross_post::Missed {
+        channel: chat.into(),
+        post: "1".into(),
+        edit: false,
+        channels: vec!["19:other-0967@thread.tacv2".into()],
+        taken_out: vec![],
+        can_retry: true,
+        retrying: false,
+    };
+    std::fs::write(&missed, json!({ "cp0967": kept }).to_string()).unwrap();
+    api::cross_post::open(Some(missed.clone()));
+    answered_requests()
+        .lock()
+        .unwrap()
+        .insert(chat.into(), "Accepted".into());
+    unread_check_beyond_latest()
+        .lock()
+        .unwrap()
+        .insert(chat.into());
+    let tag = teams_cli::calling::outgoing::new_call_tag();
+    effects.tenant_loads();
+    let timelines = dir.join("timelines");
+    *timeline_cache::TEST_DIR.lock().unwrap() = Some(timelines.clone());
+    let timeline = [api::messages::MessageView {
+        id: "1".into(),
+        text: "A's".into(),
+        ..Default::default()
+    }];
+    let begun = timeline_cache::generation();
+    let keep_timeline =
+        || timeline_cache::save(begun, timeline_cache::snapshot(), chat, a, &timeline);
+    keep_timeline();
+    let listings = [
+        ("d", drive_kept()),
+        ("c", channel_files_kept()),
+        ("p", picker_kept()),
+        ("s", share_info_kept()),
+    ];
+    let key = format!("{a}|root");
+    let epochs = listings.map(|(_, kept)| kept.lock().unwrap().epoch());
+    let keep_listings = || {
+        for ((kind, kept), epoch) in listings.iter().zip(epochs) {
+            kept_put(kept, kind, epoch, &key, "A's files");
+        }
+    };
+    keep_listings();
+
+    // Which of them are still held, by name.
+    let held = || {
+        let mut v: Vec<String> = [
+            ("a queued send", !outbox.for_conversation(chat).is_empty()),
+            (
+                "the queue's file",
+                std::fs::read_to_string(&queue).is_ok_and(|t| t.contains("A's")),
+            ),
+            (
+                "a cancel on its way",
+                !scheduled_cancels::pending_of(a).is_empty(),
+            ),
+            (
+                "an action waiting out a hold",
+                !user_actions::waiting().is_empty(),
+            ),
+            ("the waiting actions' file", actions.exists()),
+            ("a draft to delete", !draft_deletes::kept().is_empty()),
+            ("its file", deletes.exists()),
+            ("an unsaved edit", edit_drafts::draft(chat, "1").is_some()),
+            (
+                "the channels a post missed",
+                api::cross_post::all().contains_key("cp0967"),
+            ),
+            ("their file", missed.exists()),
+            ("an answered request", request_listed(chat, true)),
+            (
+                "a chat read back",
+                unread_check_beyond_latest().lock().unwrap().contains(chat),
+            ),
+            (
+                "a call's tag",
+                teams_cli::calling::outgoing::call_tag_issued(&tag),
+            ),
+            (
+                "the organization's backgrounds",
+                crate::video_effects::tenant_loaded(),
+            ),
+            ("a timeline", timeline_cache::load(chat, a).is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, there)| *there)
+        .map(|(what, _)| what.to_string())
+        .collect();
+        for (kind, kept) in listings {
+            if kept.lock().unwrap().get(&key).is_some() {
+                v.push(format!("listing {kind}"));
+            }
+            if listings_disk()
+                .unwrap()
+                .get(&format!("{kind}:{key}"))
+                .is_some()
+            {
+                v.push(format!("listing {kind} on disk"));
+            }
+        }
+        v
+    };
+    // (By name, not a count: two branches that each add one can't agree on a
+    // wrong number.)
+    let all = [
+        "a queued send",
+        "the queue's file",
+        "a cancel on its way",
+        "an action waiting out a hold",
+        "the waiting actions' file",
+        "a draft to delete",
+        "its file",
+        "an unsaved edit",
+        "the channels a post missed",
+        "their file",
+        "an answered request",
+        "a chat read back",
+        "a call's tag",
+        "the organization's backgrounds",
+        "a timeline",
+        "listing d",
+        "listing d on disk",
+        "listing c",
+        "listing c on disk",
+        "listing p",
+        "listing p on disk",
+        "listing s",
+        "listing s on disk",
+    ];
+    assert_eq!(held(), all, "all of it to begin with");
+    let ended = forget_what_is_held(&outbox);
+    let ended: Vec<_> = ended.iter().map(|w| w.message.as_str()).collect();
+    assert_eq!(ended, ["1"], "what was waiting is handed back, to say so");
+    assert_eq!(held(), [""; 0], "still held");
+    // What was being read for the account comes in only now.
+    keep_timeline();
+    keep_listings();
+    assert_eq!(held(), [""; 0], "kept after it went");
+
+    scheduled_cancels::reset_for_test(None);
+    draft_deletes::open(None, 0);
+    *timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(listings_dir().unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `teams-cli logout` removes the same state files as a sign-out here: the
+/// engine names them itself, so each of this list must be in its own. (What
+/// waited out a hold, an edit's text with it, stayed on disk until OST's
+/// next start; TASK-1179.)
+#[test]
+fn teams_cli_logout_removes_every_state_file_a_sign_out_does() {
+    let engine = include_str!("../../src/auth/oauth.rs");
+    let at = engine.find("\nfn remove_desktop_account_files(").unwrap();
+    let body = &engine[at..at + engine[at..].find("\n}\n").unwrap()];
+    for stem in PROFILE_STATE_STEMS {
+        assert!(body.contains(&format!("\"{stem}\",")), "{stem}: {body}");
+    }
+}
+
 // backend.rs' network helpers against the engine's test server.
 #[path = "backend_net_tests.rs"]
 mod net_tests;
@@ -2505,9 +2904,11 @@ mod net_tests;
 /// min".
 #[test]
 fn urgent_repeats_are_claimed_once_for_twenty_minutes() {
-    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
-    assert!(!chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
-    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:2"));
+    assert!(chat::claim_urgent_repeats(1, "19:urgent-test@thread.v2:1"));
+    assert!(!chat::claim_urgent_repeats(1, "19:urgent-test@thread.v2:1"));
+    assert!(chat::claim_urgent_repeats(1, "19:urgent-test@thread.v2:2"));
+    // The next sign-in's own reminders of the same message (TASK-1069).
+    assert!(chat::claim_urgent_repeats(2, "19:urgent-test@thread.v2:1"));
     assert_eq!(chat::URGENT_REPEAT_EVERY.as_secs(), 120);
     assert_eq!(
         chat::URGENT_REPEAT_EVERY.as_secs() * u64::from(chat::URGENT_REPEATS),
@@ -2708,13 +3109,20 @@ fn a_woken_meeting_chat_is_shown_unmuted_and_listed_again() {
 /// loading in Qt's default profile, without the person's sign-in, and load
 /// again after. The recap window and an event's highlights both load that
 /// page by its address (Qt WebEngine only once a page shows, TASK-0492),
-/// neither has a web view of its own (TASK-1207).
+/// neither has a web view of its own (TASK-1207). On SharePoint the address
+/// also waits for OST's own sign-in there (issue #402).
 #[test]
 fn a_player_page_gets_its_profile_before_its_address() {
     let page: String = include_str!("../qml/PinnedPlayerWeb.qml")
         .split_whitespace()
         .collect();
-    assert!(page.contains("Component.onCompleted:{profile=view.webProfile.shared();ready=true}"));
+    assert!(page.contains(
+        "Component.onCompleted:{profile=view.webProfile.shared()sso=view.webProfile.ssoObject()openPlayer()}"
+    ));
+    assert!(page.contains(
+        "functionopenPlayer(){if(!SignInSso.waitsForSharePoint(view.sso,view.player))view.ready=true}"
+    ));
+    assert_eq!(page.matches("ready=true").count(), 1, "only there");
     assert!(page.contains("url:ready?player:\"\""));
     assert!(!page.contains("url:player"));
     for (name, qml) in [

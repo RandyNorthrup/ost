@@ -11,7 +11,8 @@
 /// it names no value, and while it is picked nothing is sent, so the
 /// meeting keeps whatever the organization's policy gives it. Teams'
 /// own form reads the made meeting's options and shows those; this pane
-/// has no meeting yet to read, so it claims no value (TASK-1091).
+/// has no meeting to read before More options makes it, so until then it
+/// claims no value (TASK-1091, TASK-1094).
 export const ORG_DEFAULT = "Organization default";
 
 const LOBBY = {
@@ -19,7 +20,15 @@ const LOBBY = {
     "People who were invited": "InvitedUsers",
     "People in my org": "EveryoneInCompanyExcludingGuests",
     "People in my org and guests": "EveryoneInCompany",
+    "People in my org, trusted orgs, and guests": "EveryoneInSameAndFederatedCompany",
     "Everyone": "Everyone",
+};
+
+const RECORD = {
+    "Record and transcribe": "AutoRecordingAndTranscription",
+    "Transcribe only": "AutoTranscriptionOnly",
+    "Record only": "AutoRecordingOnly",
+    "Off": "Off",
 };
 
 /// "Who can bypass the lobby?"'s pick as AutoAdmittedUsers' value; ""
@@ -29,14 +38,36 @@ export function lobbyValue(label) {
 }
 
 /// "Record and transcribe automatically"'s pick as
-/// AutoRecordAndTranscribeMode's value (Teams' own Apply sends
-/// AutoRecordingAndTranscription for Record and transcribe, measured
-/// 2026-12-24); "" (nothing to send) for the organization's default. "Off"
-/// is a pick like any other and is sent.
+/// AutoRecordAndTranscribeMode's value; "" (nothing to send) for the
+/// organization's default. "Off" is a pick like any other and is sent.
 export function recordValue(label) {
-    if (label === "On") return "AutoRecordingAndTranscription";
-    if (label === "Off") return "Off";
-    return "";
+    return RECORD[label] || "";
+}
+
+const labelOf = (list, value) =>
+    Object.keys(list).find((k) => list[k] === value) || value || ORG_DEFAULT;
+
+/// The two lists' entry for a value: the organization's default for none,
+/// a value neither list has as the service names it.
+export function lobbyLabel(value) {
+    return labelOf(LOBBY, value);
+}
+export function recordLabel(value) {
+    return labelOf(RECORD, value);
+}
+
+/// A meeting option's value: whom a people picker names, as its Apply sends
+/// them, else its `currentValue`.
+export function optionValue(o) {
+    if (o.type !== "PeopleSelection" && o.type !== "PresenterSelection") return o.currentValue;
+    return (o.selectedPeople || []).map((p) => ({ mri: p.mri, upn: p.upn, objectId: p.objectId, tenantId: p.tenantId }));
+}
+
+/// Whether two values of an option are the same: people by who they are, in
+/// any order.
+export function sameValue(a, b) {
+    const who = (people) => people.map((p) => String(p.mri).toLowerCase()).sort().join();
+    return Array.isArray(a) && Array.isArray(b) ? who(a) === who(b) : a === b;
 }
 
 /// The options' names as the pane shows them, `tr` the translator

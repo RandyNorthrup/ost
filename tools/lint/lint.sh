@@ -8,9 +8,11 @@
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
-#        keyboard, nested-tap and sub-pixel line baselines (qml_keyboard.py,
-#        qml_nested_taps.py, qml_hairlines.py) and three checks without one
-#        (asi_paren.py, qml_format_date.py, qml_checkable.py)
+#        keyboard, nested-tap, checked-assign, sub-pixel line and High contrast
+#        ink baselines (qml_keyboard.py, qml_nested_taps.py,
+#        qml_checked_assign.py, qml_hairlines.py, qml_ink.py) and four checks
+#        without one (asi_paren.py, qml_format_date.py, qml_checkable.py,
+#        qml_accumulator.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -90,6 +92,12 @@ lint_qml() {
   echo "== sub-pixel lines"
   python3 -m unittest tools/lint/test_qml_hairlines.py || return 1
   python3 tools/lint/qml_hairlines.py || return 1
+  # In High contrast what is under the pointer, picked or checked is light: an
+  # icon or a text on it asks Theme.onFill for its colour, or it stays white
+  # there; the count per file may only shrink (TASK-1305).
+  echo "== icons and texts on High contrast's light fills"
+  python3 -m unittest tools/lint/test_qml_ink.py || return 1
+  python3 tools/lint/qml_ink.py || return 1
   # A line starting with "(", "[" or a backtick joins the line before it:
   # `copilotSent = true` then `(host.item as WebApp).send(...)` calls
   # true(...), with no qmllint finding (Codex on #929; TASK-1106; tools/lint/asi_paren.py,
@@ -119,6 +127,19 @@ lint_qml() {
   echo "== nested TapHandlers that act twice"
   python3 -m unittest tools/lint/test_qml_nested_taps.py || return 1
   python3 tools/lint/qml_nested_taps.py || return 1
+  # Compiled JavaScript in Qt before 6.12 can crash where a block with a
+  # variable a closure uses follows a property set (QTBUG-151325; TASK-1372;
+  # tools/lint/qml_accumulator.py, its tests first, reads qmlcachegen's
+  # bytecode of every file: about half a minute). Goes with Qt 6.12.
+  echo "== no block Qt before 6.12 can crash in"
+  python3 -m unittest tools/lint/test_qml_accumulator.py || return 1
+  python3 tools/lint/qml_accumulator.py || return 1
+  # A bound hand-made switch or check control that assigns its own checked/on
+  # property ends the caller's binding, so reopening leaves it stuck on the
+  # unsaved flip (TASK-1265; tools/lint/qml_checked_assign.py, its tests first).
+  echo "== bound switches and check controls don't assign their own checked"
+  python3 -m unittest tools/lint/test_qml_checked_assign.py || return 1
+  python3 tools/lint/qml_checked_assign.py || return 1
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
@@ -218,6 +239,11 @@ lint_py() {
   python3 desktop/third_party_notices.py --check-icons || return 1
   # l10n.py's reading of OST's strings (Rust's \u{…} escapes, the tree's own strings).
   python3 -m unittest desktop/i18n/test_l10n.py || return 1
+  # Every text OST shows is in ids.json (a Teams string id) or untranslated.txt; one in neither
+  # stays English in every app language. The texts missing in TASK-1346 are named in a baseline
+  # that may only shrink (tools/lint/text_ids.py, its tests first).
+  python3 -m unittest tools/lint/test_text_ids.py || return 1
+  python3 tools/lint/text_ids.py || return 1
   # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
   python3 -m unittest tools/ci/test_prune_runs.py || return 1
   # A merge-back's check that the release's tests and fixes are on main (TASK-1218); the

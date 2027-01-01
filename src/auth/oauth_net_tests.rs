@@ -17,13 +17,14 @@ use serde_json::json;
 pub(crate) static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) const WORK_TOKEN: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
-const WEB_TOKEN: &str = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token";
-const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
-const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
-const AUTHZ_PERSONAL: &str = "https://teams.live.com/api/auth/v2.0/authz/consumer";
+pub(crate) const WEB_TOKEN: &str =
+    "https://login.microsoftonline.com/organizations/oauth2/v2.0/token";
+pub(crate) const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+pub(crate) const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
+pub(crate) const AUTHZ_PERSONAL: &str = "https://teams.live.com/api/auth/v2.0/authz/consumer";
 
 /// A form body's fields.
-fn form(r: &crate::test_support::Request) -> std::collections::HashMap<String, String> {
+pub(super) fn form(r: &crate::test_support::Request) -> std::collections::HashMap<String, String> {
     url::form_urlencoded::parse(&r.body).into_owned().collect()
 }
 
@@ -570,7 +571,7 @@ async fn a_browser_sign_in_redeems_its_code_from_teams_origin() {
     server.sign_in();
     token_endpoint(&server, WEB_TOKEN);
     authz(&server);
-    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"), false);
+    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"));
     let missing = finish_browser_sign_in(&pending, "the-code").await.unwrap();
     assert!(missing.is_empty(), "{missing:?}");
 
@@ -616,7 +617,7 @@ async fn a_browser_sign_in_redeems_its_code_from_teams_origin() {
 }
 
 /// An unsigned JWT with `claims` (the sign-in code reads claims only).
-fn jwt(claims: serde_json::Value) -> String {
+pub(crate) fn jwt(claims: serde_json::Value) -> String {
     use base64::Engine;
     let b = |v: &serde_json::Value| {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
@@ -653,7 +654,7 @@ async fn a_personal_browser_sign_in_takes_the_account_from_its_openid_token() {
         200,
         json!({"skypeToken": {"skypetoken": "p-skype", "expiresIn": 28799}}),
     );
-    let pending = crate::auth::spa::BrowserSignIn::personal(None, false);
+    let pending = crate::auth::spa::BrowserSignIn::personal(None);
     let missing = finish_browser_sign_in(&pending, "code").await.unwrap();
     assert!(missing.is_empty());
 
@@ -689,7 +690,7 @@ async fn a_sign_in_without_a_personal_account_in_its_openid_token_is_refused() {
         200,
         json!({"access_token": "x", "refresh_token": "r", "id_token": jwt(json!({"oid": "not-a-guid"}))}),
     );
-    let pending = crate::auth::spa::BrowserSignIn::personal(None, false);
+    let pending = crate::auth::spa::BrowserSignIn::personal(None);
     let e = finish_browser_sign_in(&pending, "code").await.unwrap_err();
     assert!(format!("{e}").contains("personal Microsoft account"), "{e}");
     // Nothing was stored over the existing sign-in.
@@ -794,6 +795,37 @@ async fn another_tests_sign_out_keeps_this_tests_minted_tokens() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// The Activity feed's kept page holds the beginnings of messages: it goes
+/// from memory when the account signs out and when another sign-in is stored.
+#[tokio::test]
+async fn the_activity_feeds_page_goes_with_the_sign_in() {
+    use crate::api::activity::feed_read;
+    let _one = ONE_AT_A_TIME.lock().await;
+    crate::api::user_props::keep_in_this_test();
+    let server = MockServer::start();
+    let feed = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages";
+    server.json("GET", feed, 200, json!({"messages": []}));
+    let client = server.sign_in();
+    feed_read::newest(&client, feed).await.unwrap();
+    assert_eq!(feed_read::held(), 1);
+    // A sign-out: only the step that forgets what's in memory is run here,
+    // the whole would clear the keyring entry of whoever runs the tests.
+    forget_session_tokens();
+    assert_eq!(feed_read::held(), 0);
+    let src = include_str!("oauth.rs");
+    let body = &src[src.find("fn clear_tokens() -> Result<()> {").unwrap()..];
+    assert!(body[..body.find("\n}\n").unwrap()].contains("    forget_session_tokens();"));
+
+    let client = server.sign_in();
+    feed_read::newest(&client, feed).await.unwrap();
+    assert_eq!(feed_read::held(), 1);
+    token_endpoint(&server, WEB_TOKEN);
+    authz(&server);
+    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"));
+    finish_browser_sign_in(&pending, "the-code").await.unwrap();
+    assert_eq!(feed_read::held(), 0);
+}
+
 /// Licence details fetched apart from a refresh are kept over the stored
 /// sign-in as it is when they're saved (a refresh token rotated meanwhile
 /// stays), and not at all once the account signed out or in again.
@@ -823,4 +855,80 @@ async fn licence_details_are_kept_over_the_current_sign_in_only() {
     );
     let saved = server.saved_config().unwrap();
     assert_eq!(saved.get_license_details().unwrap()["isFreemium"], true);
+}
+
+/// TASK-1069: a sign-in goes on over the silent renewal of the same
+/// account's (a new session), and ends with a sign-in as another account or
+/// one after a sign-out.
+#[tokio::test]
+async fn a_renewal_is_a_new_session_of_the_same_sign_in() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let account = |oid: &str| {
+        let mut c = signed_in_config();
+        c.set_identity(crate::identity::AccountIdentity::work(
+            oid,
+            Some(crate::test_support::TENANT.into()),
+            Some("Some User".into()),
+            Some("some.user@example.test".into()),
+        ));
+        c
+    };
+    let (first, other) = (
+        account("99999999-0000-0000-0000-000000001069"),
+        account("99999999-0000-0000-0000-000000001070"),
+    );
+    let mut signed_out = first.clone();
+    signed_out.refresh_token = None;
+    assert!(renews(&first, &first));
+    assert!(!renews(&first, &other), "another account");
+    assert!(!renews(&signed_out, &first), "after a sign-out");
+    assert!(!renews(&Config::default(), &first), "the first sign-in");
+
+    // How far saving `now` over `before` moves the session and the sign-in.
+    let own = Session::new();
+    let moved = |before: &Config, now: &Config| {
+        server.sign_in_with(before.clone());
+        let was = (own.current(), own.sign_in());
+        save_sign_in(&own, now).unwrap();
+        assert_eq!(server.saved_config().unwrap().self_mri(), now.self_mri());
+        (own.current() - was.0, own.sign_in() - was.1)
+    };
+    assert_eq!(moved(&first, &first), (1, 0), "a renewal ended the sign-in");
+    assert_eq!(moved(&first, &other), (1, 1), "another account");
+    assert_eq!(moved(&signed_out, &first), (1, 1), "after a sign-out");
+    assert_eq!(moved(&Config::default(), &first), (1, 1), "the first");
+
+    // The app's own sign-in goes this way.
+    server.sign_in_with(first.clone());
+    let was = sign_in();
+    commit_sign_in(&other).unwrap();
+    assert_ne!(sign_in(), was, "another account's sign-in is the same one");
+}
+
+/// TASK-1069: whether a sign-in only renews is decided, and its tokens are
+/// saved, under the lock both numbers are read under, so nobody sees the new
+/// session with the sign-in before it.
+#[test]
+fn a_sign_in_is_decided_and_saved_under_the_sessions_lock() {
+    let session = Session::new();
+    let locked = || session.0.try_lock().is_err();
+    for renewal in [true, false] {
+        let mut saved = false;
+        session
+            .signed_in(
+                || {
+                    assert!(locked(), "decided before the lock");
+                    renewal
+                },
+                || {
+                    assert!(locked(), "saved after the lock");
+                    saved = true;
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert!(saved);
+    }
+    assert_eq!((session.current(), session.sign_in()), (2, 1));
 }

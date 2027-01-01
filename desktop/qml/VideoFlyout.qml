@@ -40,7 +40,6 @@ Popup {
     /// "More avatar settings": the pane on its Avatars tab.
     signal moreAvatarSettings()
     signal turnOnVideo()
-    signal turnOffVideo()
     /// The Avatars app host, typed (one context lookup for the whole file).
     readonly property AvatarHost avatars: avatarHost
     readonly property bool avatarsOffered: !!root.avatars.app.url
@@ -63,15 +62,15 @@ Popup {
     property bool previewing: false
     onOpened: {
         const d = JSON.parse(Backends.call.videoDevices())
-        // Teams opens on Avatars when your avatar is your video, or when
-        // there's no camera to show.
-        tab = avatarsOffered && ((root.fx.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
+        // Teams opens on Avatars when your avatar is your video (one that
+        // is starting too), or when there's no camera to show.
+        tab = avatarsOffered && ((root.fx.avatarCamera && videoGoesOn()) || (d.devices || []).length === 0) ? "avatars" : "effects"
         cameras = d.devices || []
         current = d.current || ""
         root.blocked = root.cameras.length ? "" : d.blocked || ""
         root.fx.load()
         // Teams previews the camera in the flyout while video is off.
-        previewing = !cameraOn && (cameras.length > 0 || root.fx.avatarCamera) && Backends.call.setCameraPreview(true)
+        previewing = !videoGoesOn() && (cameras.length > 0 || root.fx.avatarCamera) && Backends.call.setCameraPreview(true)
         if (tab === "avatars") enterAvatars()
     }
     onClosed: if (previewing) { previewing = false; Backends.call.setCameraPreview(false) }
@@ -79,15 +78,17 @@ Popup {
     onAvatarsShownChanged: root.fx.avatarViews += avatarsShown ? 1 : -1
     // Teams: the Avatars tab with your video off makes the avatar the
     // camera (the preview is then your avatar); the Effects tab with your
-    // video off brings your camera back.
+    // video off brings your camera back. Not while your video is starting
+    // (not shown on yet): it starts as you turned it on.
+    function videoGoesOn() { return cameraOn || Backends.call.cameraStarting() }
     function enterAvatars() {
-        if (cameraOn || root.fx.avatarCamera) return
+        if (videoGoesOn() || root.fx.avatarCamera) return
         if (previewing) Backends.call.setCameraPreview(false)
         root.fx.setAvatarCamera(true)
         previewing = Backends.call.setCameraPreview(true)
     }
     function enterEffects() {
-        if (cameraOn || !root.fx.avatarCamera) return
+        if (videoGoesOn() || !root.fx.avatarCamera) return
         if (previewing) Backends.call.setCameraPreview(false)
         root.fx.setAvatarCamera(false)
         previewing = cameras.length > 0 && Backends.call.setCameraPreview(true)
@@ -110,7 +111,7 @@ Popup {
                 Text { id: offText; anchors.centerIn: parent; text: qsTr("Turn off Avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(offButton, root.th.text) }
                 HoverHandler { id: offHover; cursorShape: Qt.PointingHandCursor }
                 // Teams: your video off, then your camera back.
-                TapHandler { onTapped: { root.turnOffVideo(); root.fx.setAvatarCamera(false); root.close() } }
+                TapHandler { onTapped: { root.fx.turnOffAvatar(); root.close() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Turn off Avatars")
             }
@@ -406,7 +407,7 @@ Popup {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (fs.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: fs.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
+                color: fs.checked ? root.th.hc("white", "#000000") : root.th.textSecondary
             }
             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: fs.toggled() }

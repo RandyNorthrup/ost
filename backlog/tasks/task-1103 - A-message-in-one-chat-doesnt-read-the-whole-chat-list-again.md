@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-24T14:55:00Z'
-updated_date: '2026-12-27T15:43:00Z'
+updated_date: '2026-12-28T02:53:00Z'
 labels:
   - performance
   - parity
@@ -49,4 +49,11 @@ Teams desktop, live capture 2026-12-27 15:27-15:33 UTC (@coverage-agent's slot r
 - Own delete (B1 and B2, the same): only the DELETE itself (200); nothing after it. About 1 s before it, as the message's menu opened, one GET of that chat's consumption horizons.
 - Both messages read deleted in Teams after two restarts.
 - Not measured: the push frames. The watch heard none in that run, because it took only sockets it had seen being opened and Teams had opened its push socket before. The counts above don't depend on it. What Teams does when somebody else sends or deletes is the next capture (s1103cd, 2026-12-28 02:20 UTC), with that repaired.
+
+Teams desktop, somebody else's message, live capture 2026-12-28 02:21-02:25 UTC (@coverage-agent's slot runner s1103cd, winpc, Teams 26334.1708.5530.6563 as OST Test 1 with the three-member fixture chat open; OST Test 3 sent and deleted from OST on linuxlt; counted as in the capture before, now with the push frames): Teams reads no chat list for these pushes either.
+- Idle for 60 s: no request, no push frame of that chat.
+- Somebody else sends (C1): the push for the new message came 2.2 s after the send began, and two more for that chat followed (a second NewMessage after 0.7 s, a ConversationUpdate after 1.1 s; the second NewMessage named no message id). 0.8 s after the first came one PUT to that chat's own properties (200; which property wasn't recorded). Nothing else in 60 s: no list read, no other chat.
+- Somebody else deletes (D1): one push, the message's update with its delete time, 1.5 s after the delete began. No request in 60 s.
+- The message was read gone in OST by a new read, and in Teams after a restart.
+- So Teams' side of #3 is known for own and others' messages in the chat that is open. Not measured: a chat that isn't open, and what the second POST of Teams' own send is. OST's side (#1, #2, #4) is still to do.
 <!-- SECTION:NOTES:END -->

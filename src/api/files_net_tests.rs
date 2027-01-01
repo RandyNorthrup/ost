@@ -73,7 +73,15 @@ async fn a_small_file_is_uploaded_shared_with_the_chat_and_recorded_as_teams_doe
                                    "listItemUniqueId": "ABCDEF01-0000-0000-0000-000000000001" } }),
     );
     let chat = format!("19:{ME_OID}_{OTHER}@unq.gbl.spaces");
-    let rec = upload_for_chat(&client, &chat, &path).await.unwrap();
+    let mut recs = [upload_for_chat(&client, &chat, &path).await.unwrap()];
+    // Attached: it's up, and nobody has it (TASK-1373).
+    assert_eq!(recs[0]["fileInfo"]["shareUrl"], "");
+    assert!(server.requests_to(&format!("{GRAPH}/$batch")).is_empty());
+    // Send shares it, once: a second try finds its link.
+    for _ in 0..2 {
+        share_with_chat(&client, &chat, &mut recs).await.unwrap();
+    }
+    let [rec] = recs;
 
     let put = server.requests_to(&format!("{GRAPH}/me/drive/root:/"));
     assert_eq!(put.len(), 1);
@@ -102,6 +110,7 @@ async fn a_small_file_is_uploaded_shared_with_the_chat_and_recorded_as_teams_doe
         format!("/users/{OTHER}?$select=mail,userPrincipalName")
     );
     let invite = server.requests_to(&format!("{GRAPH}/me/drive/items/ITEM1/invite"));
+    assert_eq!(invite.len(), 1);
     assert_eq!(
         invite[0].json(),
         json!({ "recipients": [{ "email": "other@example.test" }], "roles": ["write"],
@@ -143,7 +152,7 @@ async fn a_small_file_is_uploaded_shared_with_the_chat_and_recorded_as_teams_doe
 }
 
 #[tokio::test]
-async fn a_group_chats_upload_keeps_the_files_own_address_when_no_one_can_be_shared_with() {
+async fn a_file_whose_chats_members_cant_be_read_isnt_shared_and_says_so() {
     let dir = scratch("group");
     let path = dir.join("report.pdf");
     std::fs::write(&path, b"%PDF-1.4").unwrap();
@@ -156,7 +165,7 @@ async fn a_group_chats_upload_keeps_the_files_own_address_when_no_one_can_be_sha
         json!({ "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": format!("8:orgid:{OTHER}") },
                             { "id": "28:bot-id" }] }),
     );
-    // Graph's batch fails: the file is still sent, unshared.
+    // Graph's batch fails: who the file is for isn't known.
     server.json(
         "POST",
         &format!("{GRAPH}/$batch"),
@@ -176,9 +185,19 @@ async fn a_group_chats_upload_keeps_the_files_own_address_when_no_one_can_be_sha
         200,
         json!({ "id": "ITEM2", "name": "report 1.pdf", "webUrl": web }),
     );
-    let rec = upload_for_chat(&client, "19:group-chat-1@thread.v2", &path)
-        .await
-        .unwrap();
+    let chat = "19:group-chat-1@thread.v2";
+    let mut recs = [upload_for_chat(&client, chat, &path).await.unwrap()];
+    assert!(
+        server
+            .requests_to(&format!("{CHAT}/v1/threads/"))
+            .is_empty()
+    );
+    let e = share_with_chat(&client, chat, &mut recs).await.unwrap_err();
+    assert!(e.is::<NotShared>(), "{e:#}");
+    assert_eq!(
+        recs[0]["fileInfo"]["shareUrl"], "",
+        "it waits for the next try"
+    );
     let thread = server.requests_to(&format!("{CHAT}/v1/threads/"));
     assert_eq!(thread.len(), 1);
     assert_eq!(
@@ -190,6 +209,23 @@ async fn a_group_chats_upload_keeps_the_files_own_address_when_no_one_can_be_sha
         thread[0].header("authentication"),
         Some("skypetoken=test-skype")
     );
+    // Throttled for one member only: the same, and known as a throttle.
+    let answer = |status: u16| json!({ "responses": [{ "id": "0", "status": status, "body": { "error": {} } }] });
+    server.json("POST", &format!("{GRAPH}/$batch"), 200, answer(429));
+    let e = share_with_chat(&client, chat, &mut recs).await.unwrap_err();
+    assert!(e.is::<NotShared>(), "{e:#}");
+    assert!(crate::api::client::is_throttled(&e), "{e:#}");
+    // The directory may not be read (a guest): the same.
+    server.json("POST", &format!("{GRAPH}/$batch"), 200, answer(403));
+    let e = share_with_chat(&client, chat, &mut recs).await.unwrap_err();
+    assert!(e.is::<NotShared>(), "{e:#}");
+    // Nobody in the chat but you and a bot: the file goes by its own address.
+    let threads = format!("{CHAT}/v1/threads/");
+    let alone =
+        json!({ "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": "28:bot-id" }] });
+    server.json("GET", &threads, 200, alone);
+    share_with_chat(&client, chat, &mut recs).await.unwrap();
+    let [rec] = recs;
     assert!(server.requests().iter().all(|r| !r.url.contains("/invite")));
     // OneDrive renamed it; the record names it so.
     assert_eq!(rec["fileName"], "report 1.pdf");
@@ -236,9 +272,13 @@ async fn a_large_file_goes_up_in_chunks_through_an_upload_session() {
         200,
         json!({ "id": "BIG1", "name": "big.bin", "webUrl": "https://contoso-my.sharepoint.com/personal/x/Documents/big.bin" }),
     );
-    let rec = upload_for_chat(&client, "19:large-1@thread.v2", &path)
+    let mut recs = [upload_for_chat(&client, "19:large-1@thread.v2", &path)
+        .await
+        .unwrap()];
+    share_with_chat(&client, "19:large-1@thread.v2", &mut recs)
         .await
         .unwrap();
+    let [rec] = recs;
     let session = server.requests_to(&format!("{GRAPH}/me/drive/root:/"));
     assert_eq!(session.len(), 1);
     assert_eq!(
@@ -264,8 +304,272 @@ async fn a_large_file_goes_up_in_chunks_through_an_upload_session() {
     assert_eq!(chunks[0].body.len(), CHUNK);
     assert_eq!(chunks[1].body, data[CHUNK..]);
     assert_eq!(rec["fileInfo"]["itemId"], "BIG1");
+    assert_eq!(rec["fileInfo"]["shareUrl"], rec["objectUrl"]);
     // No one else in the chat: no lookups, no invitation.
     assert!(server.requests_to(&format!("{GRAPH}/$batch")).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-1373: attaching uploads and shares with nobody. Whoever attaches a
+/// file and never sends it has given nobody access; before, the upload
+/// itself invited the chat's members.
+#[tokio::test]
+async fn a_file_attached_and_not_sent_is_shared_with_nobody() {
+    let dir = scratch("attached");
+    let path = dir.join("draft.txt");
+    std::fs::write(&path, b"not yet").unwrap();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json(
+        "PUT",
+        &format!("{GRAPH}/me/drive/root:/"),
+        201,
+        json!({ "id": "ITEM3", "name": "draft.txt" }),
+    );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/drive/items/ITEM3?"),
+        200,
+        json!({ "id": "ITEM3", "name": "draft.txt",
+                "webUrl": "https://contoso-my.sharepoint.com/personal/x/Documents/draft.txt" }),
+    );
+    // Everything sharing needs would answer.
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/threads/"),
+        200,
+        json!({ "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": format!("8:orgid:{OTHER}") }] }),
+    );
+    server.json(
+        "POST",
+        &format!("{GRAPH}/$batch"),
+        200,
+        json!({ "responses": [{ "id": "0", "status": 200, "body": { "mail": "other@example.test" } }] }),
+    );
+    server.json(
+        "POST",
+        &format!("{GRAPH}/me/drive/items/ITEM3/"),
+        200,
+        json!({ "value": [{ "link": { "webUrl": "https://contoso-my.sharepoint.com/:t:/g/personal/x/abc" } }] }),
+    );
+    for chat in [
+        "19:attached-1@thread.v2".to_string(),
+        format!("19:{ME_OID}_{OTHER}@unq.gbl.spaces"),
+    ] {
+        upload_for_chat(&client, &chat, &path).await.unwrap();
+    }
+    assert_eq!(
+        server
+            .requests_to(&format!("{GRAPH}/me/drive/root:/"))
+            .len(),
+        2
+    );
+    let shared: Vec<String> = server
+        .requests()
+        .iter()
+        .filter(|r| r.url.contains("/invite") || r.url.contains("/createLink"))
+        .map(|r| r.url.clone())
+        .collect();
+    assert_eq!(shared, Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// People in the chat, and an address for none of them: nothing goes. One
+/// address is enough, those Graph has no record of are left out as in Teams;
+/// but not one it wouldn't tell of.
+#[tokio::test]
+async fn a_file_nobody_in_the_chat_could_open_stops_the_send() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let batch = format!("{GRAPH}/$batch");
+    let known = json!({ "id": "0", "status": 200, "body": { "mail": "amy@example.test" } });
+    let refused =
+        |id: &str, status: u16| json!({ "id": id, "status": status, "body": { "error": {} } });
+    let gone = |id: &str| refused(id, 404);
+    let work = [
+        format!("8:orgid:{OTHER}"),
+        "8:orgid:00000000-0000-0000-0000-000000000001".to_string(),
+    ];
+    let personal = "8:live:.cid.0123456789abcdef".to_string();
+    let invite = format!("{GRAPH}/me/drive/items/ONE/invite");
+    server.json("POST", &invite, 200, json!({ "value": [] }));
+    let record = json!({ "objectUrl": "https://o/ONE",
+        "fileInfo": { "itemId": "ONE", "shareUrl": "", "shareId": "" } });
+    // (Who else is in the chat, what Graph says of them, is it shared.)
+    let cases = [
+        (vec![work[0].clone()], vec![gone("0")], false),
+        (work.to_vec(), vec![gone("0"), gone("1")], false),
+        (vec![personal.clone()], vec![], false),
+        (work.to_vec(), vec![known.clone(), refused("1", 403)], false),
+        (
+            vec![work[0].clone(), work[1].clone(), personal],
+            vec![known, gone("1")],
+            true,
+        ),
+    ];
+    for (n, (people, answers, shared)) in cases.into_iter().enumerate() {
+        let members: Vec<Value> = people.iter().map(|m| json!({ "id": m })).collect();
+        server.json(
+            "GET",
+            &format!("{CHAT}/v1/threads/"),
+            200,
+            json!({ "members": members }),
+        );
+        server.json("POST", &batch, 200, json!({ "responses": answers }));
+        let mut recs = [record.clone()];
+        let r = share_with_chat(&client, &format!("19:nobody-{n}@thread.v2"), &mut recs).await;
+        assert_eq!(r.is_ok(), shared, "{people:?}: {r:?}");
+        if let Err(e) = r {
+            assert!(e.is::<NotShared>(), "{e:#}");
+            assert_eq!(recs[0]["fileInfo"]["shareUrl"], "", "{people:?}");
+        }
+        let sent = server.requests_to(&invite);
+        assert_eq!(sent.len(), usize::from(shared), "{people:?}");
+        if shared {
+            let to = sent[0].json()["recipients"].clone();
+            assert_eq!(to, json!([{ "email": "amy@example.test" }]));
+        }
+    }
+}
+
+/// Several files: one that can't be shared stops the message, those shared
+/// before it keep their link and aren't shared again on the next try. A
+/// chat's first 100 members are invited, as in Teams.
+#[tokio::test]
+async fn a_refused_invite_stops_the_send_and_keeps_what_was_shared() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let mut members = vec![json!({ "id": format!("8:orgid:{ME_OID}") })];
+    members.extend(
+        (0..130).map(|i| json!({ "id": format!("8:orgid:00000000-0000-0000-0000-{i:012}") })),
+    );
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/threads/"),
+        200,
+        json!({ "members": members }),
+    );
+    server.on("POST", &format!("{GRAPH}/$batch"), |req| {
+        let body = req.json();
+        let responses: Vec<Value> = body["requests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                let oid = r["url"].as_str().unwrap()["/users/".len()..][..36].to_string();
+                json!({ "id": r["id"], "status": 200, "body": { "mail": format!("{oid}@example.test") } })
+            })
+            .collect();
+        Reply::json(200, json!({ "responses": responses }))
+    });
+    let invite = |id: &str| format!("{GRAPH}/me/drive/items/{id}/invite");
+    server.json(
+        "POST",
+        &invite("ONE"),
+        200,
+        json!({ "value": [{ "link": { "webUrl": "https://l/one" } }] }),
+    );
+    server.json("POST", &invite("TWO"), 403, json!({ "error": {} }));
+    let record = |id: &str| {
+        json!({ "objectUrl": format!("https://o/{id}"),
+                "fileInfo": { "itemId": id, "shareUrl": "", "shareId": "" } })
+    };
+    // (A gap: a cloud file, shared another way.)
+    let mut recs = [record("ONE"), Value::Null, record("TWO")];
+    let chat = "19:refused-1@thread.v2";
+    let e = share_with_chat(&client, chat, &mut recs).await.unwrap_err();
+    assert!(e.is::<NotShared>(), "{e:#}");
+    assert_eq!(recs[0]["fileInfo"]["shareUrl"], "https://l/one");
+    assert_eq!(recs[1], Value::Null);
+    assert_eq!(recs[2]["fileInfo"]["shareUrl"], "");
+    let sent = server.requests_to(&invite("ONE"));
+    let people = sent[0].json()["recipients"].clone();
+    assert_eq!(people.as_array().unwrap().len(), 100);
+    assert_eq!(
+        people[99]["email"],
+        "00000000-0000-0000-0000-000000000099@example.test"
+    );
+
+    // The next Send: only the second is shared, and by its own address when
+    // the answer has no link.
+    server.json("POST", &invite("TWO"), 200, json!({ "value": [] }));
+    share_with_chat(&client, chat, &mut recs).await.unwrap();
+    assert_eq!(server.requests_to(&invite("ONE")).len(), 1);
+    assert_eq!(server.requests_to(&invite("TWO")).len(), 2);
+    assert_eq!(recs[2]["fileInfo"]["shareUrl"], "https://o/TWO");
+
+    // Your notes to yourself have nobody else: nothing is asked, the file
+    // goes by its own address.
+    let before = server.requests().len();
+    let mut notes = [record("THREE")];
+    share_with_chat(&client, "48:notes", &mut notes)
+        .await
+        .unwrap();
+    assert_eq!(notes[0]["fileInfo"]["shareUrl"], "https://o/THREE");
+
+    // A channel's files are its members' already: nobody is asked for.
+    let mut channel = [json!({ "fileInfo": { "itemId": null, "shareUrl": null } })];
+    share_with_chat(&client, "19:chan1@thread.tacv2", &mut channel)
+        .await
+        .unwrap();
+    assert_eq!(server.requests().len(), before);
+    assert_eq!(channel[0]["fileInfo"]["shareUrl"], Value::Null);
+}
+
+// A file its sender has opened (a held message's, TASK-1083) is what goes
+// up, whole or in chunks, whatever its path leads to by then. Its size is
+// its own too; its name is the path's.
+#[tokio::test]
+async fn an_open_file_goes_up_whatever_its_path_leads_to_by_then() {
+    let dir = scratch("opened");
+    let secret = dir.join("secret");
+    std::fs::write(&secret, b"another file").unwrap();
+    let opened = |name: &str, data: &[u8]| {
+        let path = dir.join(name);
+        std::fs::write(&path, data).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(&secret, &path).unwrap();
+        (path, Some(file))
+    };
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let root = format!("{GRAPH}/me/drive/root:/");
+    let item = json!({ "id": "S1", "name": "S1" });
+    server.json("PUT", &root, 201, item.clone());
+    server.json("GET", &format!("{GRAPH}/me/drive/items/"), 200, item);
+    let chat = "19:opened-1@thread.v2";
+
+    let (path, file) = opened("small.txt", b"its own");
+    let rec = upload_opened_for_chat(&client, chat, &path, file)
+        .await
+        .unwrap();
+    let put = server.requests_to(&root);
+    assert!(put[0].path().ends_with("/small.txt:/content"));
+    assert_eq!(put[0].body, b"its own");
+    assert_eq!(rec["fileInfo"]["itemId"], "S1");
+
+    let upload = "https://contoso-my.sharepoint.com/personal/x/_api/v2.0/uploadSession/open";
+    server.json("POST", &root, 200, json!({ "uploadUrl": upload }));
+    server.on("PUT", upload, |_| Reply::json(201, json!({ "id": "S1" })));
+    let data = vec![7; CHUNK + 1];
+    let (path, file) = opened("large.bin", &data);
+    upload_opened_for_chat(&client, chat, &path, file)
+        .await
+        .unwrap();
+    let sent: Vec<u8> = server
+        .requests_to(upload)
+        .iter()
+        .flat_map(|r| r.body.clone())
+        .collect();
+    assert!(sent == data, "{} bytes went up", sent.len());
+
+    // (By its path alone, the file it leads to is read, as ever.)
+    let path = dir.join("small.txt");
+    upload_for_chat(&client, chat, &path).await.unwrap();
+    let put = server.requests_to(&root);
+    let last = put.iter().rfind(|r| r.method == "PUT").unwrap();
+    assert_eq!(last.body, b"another file");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -454,6 +758,32 @@ async fn group_calls_ring_the_chats_members_read_now_when_none_are_kept() {
     let again = call_member_mris(&client, &thread).await.unwrap();
     assert_eq!(again, got);
     assert_eq!(server.requests_to(&format!("{CHAT}/v1/threads/")).len(), 1);
+}
+
+/// A text of several lines keeps them with files, as it does without
+/// (TASK-1365): with and without a delivery option.
+#[tokio::test]
+async fn a_text_of_several_lines_keeps_them_with_files() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let prefix = format!("{CHAT}/v1/users/ME/conversations/");
+    server.json("POST", &prefix, 201, json!({ "OriginalArrivalTime": 1 }));
+    let (to, file) = ("19:lines@thread.v2", json!({ "fileName": "a.txt" }));
+    let text = "one\ntwo <2>\n\nfour";
+    send_with_files(&client, to, text, vec![file.clone()])
+        .await
+        .unwrap();
+    send_with_files_marked(&client, to, text, vec![file], "high")
+        .await
+        .unwrap();
+    let sent = server.requests_to(&prefix);
+    assert_eq!(sent.len(), 2);
+    for (r, importance) in sent.iter().zip(["", "high"]) {
+        let b = r.json();
+        assert_eq!(b["content"], "<p>one<br>two &lt;2&gt;<br><br>four</p>");
+        assert_eq!(b["content"], crate::api::outbox::plain_html(text));
+        assert_eq!(b["properties"]["importance"], importance);
+    }
 }
 
 #[tokio::test]

@@ -35,6 +35,7 @@
 #include <QtQuick/QQuickTextDocument>
 #include <QtQuick/QQuickWindow>
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
@@ -945,6 +946,11 @@ void styleTable(QTextTable *t)
         }
 }
 
+bool numberedList(const QTextList *l)
+{
+    return l->format().style() <= QTextListFormat::ListDecimal;
+}
+
 // Lists as Teams' editor writes them (TASK-1171): a list inside a list item
 // is inside that <li>, one QTextList is one <ul>/<ol>, and an <ol> keeps its
 // numbering (its start; one taken up again after a paragraph goes on from
@@ -960,7 +966,7 @@ struct ListWriter
     };
     QList<Open> open;
 
-    static bool numbered(QTextList *l) { return l->format().style() <= QTextListFormat::ListDecimal; }
+    static bool numbered(QTextList *l) { return numberedList(l); }
     void closeTop()
     {
         out += numbered(open.last().list) ? QStringLiteral("</li></ol>") : QStringLiteral("</li></ul>");
@@ -984,8 +990,10 @@ struct ListWriter
             if (!numbered(list)) {
                 out += QStringLiteral("<ul>");
             } else {
-                const int n = qMax(1, list->format().start()) + qMax(0, list->itemNumber(block));
-                out += n > 1 ? QStringLiteral("<ol start=\"%1\">").arg(n) : QStringLiteral("<ol>");
+                // (0 is a start of its own; Qt's formats have 1 when none was given.)
+                const int first = list->format().start();
+                const int n = (first < 0 ? 1 : first) + qMax(0, list->itemNumber(block));
+                out += n != 1 ? QStringLiteral("<ol start=\"%1\">").arg(n) : QStringLiteral("<ol>");
             }
             open.append({list, depth});
         }
@@ -1226,8 +1234,8 @@ struct Importer
                                         : depth == 2 ? QTextListFormat::ListCircle
                                         : depth >= 3 ? QTextListFormat::ListSquare
                                                      : QTextListFormat::ListDisc);
-                    if (ol && b.value(QStringLiteral("start")).toInt() > 1)
-                        lf.setStart(b.value(QStringLiteral("start")).toInt());
+                    if (ol)
+                        lf.setStart(b.value(QStringLiteral("start")).toInt(1));
                     lists.insert(id, cur.createList(lf));
                 }
             } else if (kind == u"h" && level >= 1 && level <= 3) {
@@ -1271,15 +1279,12 @@ struct Importer
 // at the end of the document or of a cell, where it is the only place to
 // type. Only that block has no text at all and follows a table directly; an
 // empty line of the message holds a no-break space, as Teams sends it, and
-// one that was in the box already starts at b. One undo takes this back
-// with the import.
-void dropTableGaps(QTextDocument *doc, int a, int b)
+// one that was in the box already starts at b.
+void dropTableGaps(QTextCursor &c, QTextDocument *doc, int a, int b)
 {
     // Qt marks a table's end with U+FDD1, and with U+FDD0 where another
     // table or cell begins.
     const QChar tableEnd(0xfdd1);
-    QTextCursor c(doc);
-    c.joinPreviousEditBlock();
     for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
         const int at = blk.position();
         const QTextBlock next = blk.next();
@@ -1294,7 +1299,203 @@ void dropTableGaps(QTextDocument *doc, int a, int b)
         --b;
         blk = c.block();
     }
+}
+
+// Qt's HTML import keeps a <blockquote> as its first block's quote level
+// (QTextFormat::BlockQuoteLevel) and as the margins of every block in it
+// (40 px each side a level; the level isn't on the second paragraph on), but
+// the box's quote is its own mark, which its export and its quote look go
+// by: an edited message went out without its quotes (TASK-1255). Each block
+// put in at a..b with a quote level becomes the box's quote, as the Quote
+// button makes one, and so do the blocks right after it with the margins of
+// a quote level met since (both sides, as no other block Qt makes has them).
+// The box has one quote level: a quote inside one becomes part of it, and
+// quotes right after each other become one, as a draft's do. True if there
+// was one.
+bool markImportedQuotes(QTextCursor &c, QTextDocument *doc, int a, int b)
+{
+    bool any = false;
+    // The margins of the quote levels met since this run of quoted blocks
+    // began (a quote inside a quote has its own; a line of the outer one
+    // after it has the outer one's again).
+    QList<QPair<qreal, qreal>> run;
+    for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
+        QTextBlockFormat bf = blk.blockFormat();
+        const QPair<qreal, qreal> margins(bf.leftMargin(), bf.rightMargin());
+        if (bf.intProperty(QTextFormat::BlockQuoteLevel) > 0) {
+            if (margins.first > 0 && margins.second > 0 && !run.contains(margins))
+                run.append(margins);
+        } else if (!run.contains(margins)) {
+            run.clear();
+            continue;
+        }
+        bf.clearProperty(QTextFormat::BlockQuoteLevel);
+        bf.setProperty(QuoteBlock, true);
+        c.setPosition(blk.position());
+        c.setBlockFormat(bf);
+        any = true;
+    }
+    return any;
+}
+
+// HTML Qt's import just put in at a..b, as the box's own: its quotes the
+// box's (with the quote look's margins for Qt's 40 px; no position moves),
+// then the empty lines Qt adds after tables gone. One undo takes this back
+// with the import.
+void fixImported(QTextDocument *doc, int a, int b)
+{
+    QTextCursor c(doc);
+    c.joinPreviousEditBlock();
+    if (markImportedQuotes(c, doc, a, b))
+        normalize(doc);
+    dropTableGaps(c, doc, a, b);
     c.endEditBlock();
+}
+
+// List items one by one (TASK-1173), as Teams' editor (CKEditor) moves them.
+// Whether two paragraphs stand in the same stretch of list items: both in a
+// list, both in the same table cell (or outside any) and in the same quote.
+bool sameListRun(const QTextBlock &a, const QTextBlock &b)
+{
+    if (!a.isValid() || !b.isValid() || !a.textList() || !b.textList())
+        return false;
+    if (a.blockFormat().boolProperty(QuoteBlock) != b.blockFormat().boolProperty(QuoteBlock))
+        return false;
+    QTextTable *t = QTextCursor(a).currentTable();
+    return t == QTextCursor(b).currentTable() && (!t || t->cellAt(a.position()) == t->cellAt(b.position()));
+}
+
+int listDepth(const QTextBlock &block)
+{
+    const QTextList *l = block.textList();
+    return l ? qMax(1, l->format().indent()) : 0;
+}
+
+// Whether an item has one before it that it can be nested under: at its own
+// level (deeper ones between don't count) and of its kind.
+bool hasItemBefore(const QTextBlock &block)
+{
+    const int depth = listDepth(block);
+    if (!depth)
+        return false;
+    for (QTextBlock b = block.previous(); sameListRun(b, block); b = b.previous()) {
+        const int d = listDepth(b);
+        if (d == depth)
+            return numberedList(b.textList()) == numberedList(block.textList());
+        if (d < depth)
+            break;
+    }
+    return false;
+}
+
+// The items from..to (and the ones nested under them) one level in or out;
+// out of the top level an item becomes a plain paragraph. A moved item joins
+// the list before it at its new level and takes that one's kind; the lists
+// nested under it only go along: each stays a list of its own, with its kind,
+// its numbering and its start. The items after the moved ones stay in their
+// list too, unless the move cut them off from it: they go on with the list now
+// before them, if it is of their kind, or start one of their own.
+void moveItems(const QTextBlock &from, const QTextBlock &to, int by)
+{
+    if (by > 0 && !hasItemBefore(from))
+        return;
+    QTextBlock first = from;
+    while (sameListRun(first.previous(), from))
+        first = first.previous();
+    // The moved ones reach to the end of the last one's nested items.
+    int under = listDepth(to);
+    for (QTextBlock b = from; b != to; b = b.next())
+        under = qMin(under, listDepth(b));
+    QTextBlock end = to;
+    while (sameListRun(end.next(), to) && listDepth(end.next()) > under)
+        end = end.next();
+    enum Part : std::uint8_t {
+        Before,
+        Moved,
+        GoesAlong, // (nested under a moved one)
+        After,
+    };
+    struct Item
+    {
+        QTextBlock block;
+        QTextList *own; // the list it was in
+        int depth;      // the one it gets (0 or less: a paragraph)
+        Part part;
+    };
+    QList<Item> items;
+    QList<QTextList *> cut; // the lists that a moved item leaves
+    int above = 0;          // the depth of the item before
+    int movedAt = 0;        // the level of the moved item we are under, 0: none
+    for (QTextBlock b = first; b == first || sameListRun(b, first); b = b.next()) {
+        const int was = listDepth(b);
+        Part part = b.position() < from.position() ? Before : b.position() > end.position() ? After : GoesAlong;
+        if (part == GoesAlong && (!movedAt || was <= movedAt)) {
+            part = Moved;
+            movedAt = was;
+            cut.append(b.textList());
+        }
+        // No item ends up more than one level under the one before it.
+        const int depth = part == Before ? was : qMin(was + (part == After ? 0 : by), above + 1);
+        items.append({b, b.textList(), depth, part});
+        above = qMax(0, depth);
+    }
+    // Whether all of a list's items end up at one depth: none is left behind.
+    const auto whole = [&items](const QTextList *l, int depth) {
+        qsizetype there = 0;
+        for (const Item &it : items)
+            there += it.own == l && it.depth == depth;
+        return there == l->count();
+    };
+    struct Open
+    {
+        QTextList *list; // what the item is in now
+        QTextList *was;  // and the one it was in
+        int depth;
+    };
+    QList<Open> open;
+    QList<QTextList *> used; // the lists that have an item in place already
+    for (const Item &it : std::as_const(items)) {
+        const QTextBlock &blk = it.block;
+        if (it.depth <= 0) {
+            blk.textList()->remove(blk);
+            QTextBlockFormat bf = blk.blockFormat();
+            bf.setIndent(0);
+            QTextCursor(blk).setBlockFormat(bf);
+            open.clear();
+            continue;
+        }
+        while (!open.isEmpty() && open.last().depth > it.depth)
+            open.removeLast();
+        QTextList *own = it.own;
+        const bool numbered = numberedList(own);
+        const bool elsewhere = listDepth(blk) != it.depth;
+        if (!open.isEmpty() && open.last().depth == it.depth) {
+            const Open &o = open.last();
+            const bool joins = o.list == own || it.part == Moved || (it.part == GoesAlong && o.was == own)
+                    || (it.part == After && numberedList(o.list) == numbered
+                        && (elsewhere || used.contains(own) || cut.contains(own)));
+            if (joins) {
+                if (o.list != own)
+                    o.list->add(blk);
+                continue;
+            }
+            open.removeLast();
+        }
+        QTextList *list = own;
+        if (it.part != Before && (elsewhere || used.contains(own))) {
+            QTextListFormat lf;
+            if (!used.contains(own) && whole(own, it.depth))
+                lf = own->format();
+            lf.setIndent(it.depth);
+            lf.setStyle(numbered                ? QTextListFormat::ListDecimal
+                                : it.depth == 1 ? QTextListFormat::ListDisc
+                                : it.depth == 2 ? QTextListFormat::ListCircle
+                                                : QTextListFormat::ListSquare);
+            list = QTextCursor(blk).createList(lf);
+        }
+        used.append(list);
+        open.append({list, own, it.depth});
+    }
 }
 
 // Apply one of the formatting bar's commands to a..b. a and b are QML's
@@ -1308,7 +1509,7 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
     b = qBound(0, b, last);
     if (op == u"imported") {
         // (Before the edit block and the block formats the commands set.)
-        dropTableGaps(doc, a, b);
+        fixImported(doc, a, b);
         return;
     }
     QTextCursor c = selection(doc, a, b);
@@ -1398,19 +1599,19 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
         QTextBlock blk = doc->findBlock(blocks.selectionStart());
         const QTextBlock last = doc->findBlock(blocks.selectionEnd());
         while (blk.isValid()) {
-            QTextCursor bc(blk);
-            if (QTextList *list = blk.textList()) {
-                QTextListFormat lf = list->format();
-                lf.setIndent(qMax(1, lf.indent() + d));
-                list->setFormat(lf);
+            QTextBlock to = blk;
+            if (blk.textList()) {
+                while (to != last && sameListRun(to.next(), blk))
+                    to = to.next();
+                moveItems(blk, to, d);
             } else {
                 QTextBlockFormat bf = blk.blockFormat();
                 bf.setIndent(qMax(0, bf.indent() + d));
-                bc.setBlockFormat(bf);
+                QTextCursor(blk).setBlockFormat(bf);
             }
-            if (blk == last)
+            if (to == last)
                 break;
-            blk = blk.next();
+            blk = to.next();
         }
     } else if (op == u"table") {
         // Insert table's grid: "{columns}x{rows}".
@@ -1882,6 +2083,10 @@ extern "C" char *ost_rich_state(void *helper, int pos) noexcept
     const QString lang = code ? blk.blockFormat().stringProperty(BlockLang) : QString();
     o.insert(QStringLiteral("lang"), lang.isEmpty() ? lang : codeLanguage(lang));
     o.insert(QStringLiteral("list"), list);
+    // How deep the item is (0 outside a list) and whether it can be nested
+    // under the one before it, for Tab and Shift+Tab (TASK-1173).
+    o.insert(QStringLiteral("listDepth"), listDepth(blk));
+    o.insert(QStringLiteral("listPrev"), hasItemBefore(blk));
     return dup(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
 }
 
@@ -2277,6 +2482,64 @@ extern "C" char *ost_rich_test_prepend_html(const char *html_utf8) noexcept
     QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
     applyOp(&doc, 0, doc.characterCount() - before, QStringLiteral("imported"), QString());
     return dup(documentHtml(&doc));
+}
+
+// For src/rich_text.rs's tests: `html` put in as an edit puts a message in
+// the box (Qt's HTML import, then "imported", as ComposeBox's setHtml), then
+// `steps` (';' between them) done as the box does them, and the document
+// read: JSON {html (exported as the message's HTML), empty}. A step:
+// "start" or "end" (the cursor), "enter" (Enter as ComposeBox's: on an
+// empty quote line it leaves the quote, else a new line in the block's
+// format), "type:<text>", "quote" (the Quote button at the cursor),
+// "undo" or "redo" (TASK-1255); "at:<text>" (the cursor at the end of the
+// first paragraph that reads so), "to:<text>" (the selection on from there to
+// the end of that one), "indent" or "outdent" there (TASK-1173). Also read:
+// depth and prev, the cursor's item as ost_rich_state tells them.
+extern "C" char *ost_rich_test_edit_steps(const char *html_utf8, const char *steps_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount(), QStringLiteral("imported"), QString());
+    QTextCursor cur(&doc);
+    cur.movePosition(QTextCursor::End);
+    const QString steps = QString::fromUtf8(steps_utf8);
+    for (const QString &step : steps.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        if (step == u"start") {
+            cur.movePosition(QTextCursor::Start);
+        } else if (step == u"end") {
+            cur.movePosition(QTextCursor::End);
+        } else if (step == u"enter") {
+            if (cur.block().blockFormat().boolProperty(QuoteBlock) && cur.block().length() <= 1)
+                applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+            else
+                cur.insertBlock();
+        } else if (step.startsWith(u"type:")) {
+            cur.insertText(step.mid(5));
+        } else if (step == u"quote") {
+            applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+        } else if (step.startsWith(u"at:") || step.startsWith(u"to:")) {
+            for (QTextBlock b = doc.begin(); b.isValid(); b = b.next()) {
+                if (b.text() != step.mid(3))
+                    continue;
+                cur.setPosition(b.position() + b.length() - 1,
+                                step.startsWith(u"at:") ? QTextCursor::MoveAnchor : QTextCursor::KeepAnchor);
+                break;
+            }
+        } else if (step == u"indent" || step == u"outdent") {
+            applyOp(&doc, cur.anchor(), cur.position(), step, QString());
+        } else if (step == u"undo") {
+            doc.undo();
+        } else if (step == u"redo") {
+            doc.redo();
+        }
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("html"), documentHtml(&doc));
+    o.insert(QStringLiteral("empty"), doc.isEmpty());
+    o.insert(QStringLiteral("depth"), listDepth(cur.block()));
+    o.insert(QStringLiteral("prev"), hasItemBefore(cur.block()));
+    return dup(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
 }
 
 // For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per

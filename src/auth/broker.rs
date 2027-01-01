@@ -265,9 +265,10 @@ pub fn clear() {
     }
 }
 
-/// The signed-in account from OST's stored sign-in (no network).
+/// The signed-in account from OST's stored sign-in (no network); none
+/// while another account's is stored than this window's (TASK-1205).
 pub fn stored_account() -> Option<Account> {
-    let c = Config::load().ok()?;
+    let c = Config::of_window().ok()?;
     let oid = c.object_id()?;
     Some(Account {
         oid,

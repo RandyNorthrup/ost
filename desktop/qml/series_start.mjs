@@ -37,6 +37,16 @@ function addDays(d, n) {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 }
 
+/// The weekdays of a new weekly series once its Start date moves to `to`, as
+/// Outlook's form in Teams 26334 has them (TASK-1260, testpc2, 2026-12-28):
+/// one weekday goes with the Start date, whether the form chose it or a
+/// person did (Tuesday picked, Start moved to a Friday: Fridays); several
+/// stay (Monday to Wednesday did). Only for a series made in the form: what
+/// Teams does with one that was there before isn't measured.
+export function daysAfterMove(days, to) {
+    return days && days.length === 1 ? [to.getDay()] : days;
+}
+
 /// Whole days from `a` to `b` (both at midnight; a clock change in between
 /// doesn't count).
 function daysBetween(a, b) {

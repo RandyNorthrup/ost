@@ -80,7 +80,7 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: root.pageName
-                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textStrong
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(titleButton, root.th.textStrong)
                 }
             }
             HoverHandler { id: titleHover; cursorShape: Qt.PointingHandCursor }

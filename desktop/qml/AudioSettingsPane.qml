@@ -79,6 +79,7 @@ Rectangle {
         spatialCapable = Backends.call.spatialAudioCapable()
         spatialOn = Backends.settings.setting("spatialAudio") === "true"
     }
+    Connections { target: Backends.call; enabled: root.visible; function onAudioDevicesRevChanged() { root.devices = JSON.parse(Backends.call.audioDevices()); root.spatialCapable = Backends.call.spatialAudioCapable() } }
     // Teams' setSpatialAudio: the device setting Settings ▸ Devices and the
     // Mic flyout keep; mid-meeting the call switches at once
     // (calling::spatial).
@@ -151,11 +152,11 @@ Rectangle {
             width: 326
 
             Banner {
-                visible: (root.devices.outputs || []).length === 0
+                visible: root.devices.known !== false && (root.devices.outputs || []).length === 0
                 text: qsTr("Couldn't find a speaker. Connect one, or make sure the driver for an existing device is properly installed.")
             }
             Banner {
-                visible: (root.devices.inputs || []).length === 0
+                visible: root.devices.known !== false && (root.devices.inputs || []).length === 0
                 text: qsTr("No microphone was found, plug one in or enjoy just listening in.")
             }
 
@@ -413,7 +414,7 @@ Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (sr.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: sr.checked ? root.th.hc("white", "#1AEBFF") : sr.usable ? root.th.textSecondary : root.th.disabled
+                color: sr.checked ? root.th.hc("white", "#000000") : sr.usable ? root.th.textSecondary : root.th.disabled
             }
             HoverHandler { id: swHover; enabled: sr.usable; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: sr.usable; onTapped: sr.toggled() }

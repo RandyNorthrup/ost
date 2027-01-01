@@ -28,7 +28,7 @@ Item {
         SettingsParts.Toggle {
             on: tokenStore.st.optIn === true
             accessibleName: qsTr("Stay signed in without a keyring")
-            onToggled: v => { tokenStore.store.setAllowTokenFile(v); on = v; tokenStore.refresh() }
+            onToggled: v => { tokenStore.store.setAllowTokenFile(v); tokenStore.refresh() }
         }
     }
     SettingsParts.Card {

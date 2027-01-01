@@ -24,7 +24,7 @@ QtObject {
         interval: 3000; repeat: true
         property int step: 0
         onTriggered: {
-            if (step === 0 && chatBackend.messagesJson.length > 2) { console.warn("REPLY sent", conversation.replyForTest("OST channel test 3: reply from OST")); step = 1; return }
+            if (step === 0 && chatBackend.messagesJson.length > 2) { console.warn("REPLY sent", conversation.replyForTest("OST channel test 3: reply from OST") === ""); step = 1; return }
             if (step === 1 && chatBackend.messagesJson.indexOf("OST channel test 3") >= 0) {
                 const m = JSON.parse(chatBackend.messagesJson).find(m => m.text.indexOf("OST channel test 3") >= 0)
                 console.warn("REPLY shown, is a reply:", m.root_id !== m.id)

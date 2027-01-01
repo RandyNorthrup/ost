@@ -35,9 +35,8 @@ QtObject {
         const media = box.media || []
         const text = String(box.text || "").trim().length > 0
         // A set schedule is carried on every path, never turned into "now"
-        // here: one a path can't take is refused in go() before anything
-        // goes (files without a clip, a chat's own window: 0.6.4 sent
-        // those at once, without a word).
+        // here (0.6.4 sent files, and a chat's own window's, at once,
+        // without a word).
         const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
         if (box.popout)
             // (Its quote goes with it, measured and checked as the main
@@ -77,29 +76,19 @@ QtObject {
         const set = k => String(p[k] || "").trim().length > 0
         return set("subject") || set("title") || set("theme") || set("image") || set("replyPermission") || (p.crossPost || []).length > 0
     }
-    /// Files can't carry a post's fields yet, nor a clip's message while
-    /// files are attached (the box gives a post's fields only without
-    /// files; a clip alone goes with them): said at Send, before anything
-    /// goes, so a post doesn't go without them unannounced (0.6.4); the box
-    /// keeps it all.
-    readonly property string filesWithPost: qsTr("Files can't go with a post's subject, headline, banner or reply setting yet. Remove the files or clear those, then send.")
-    /// A scheduled message can't carry files yet (a clip's message carries
-    /// none: it keeps its time, and the box keeps the files), and a chat's
-    /// own window can't schedule (its sends take no schedule): said at
-    /// Send, before anything goes; the box keeps it all (0.6.4: sent at
-    /// once, without a word).
-    readonly property string filesWithSchedule: qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send.")
+    /// A Loop component beside files goes after them as a message of its
+    /// own: with a schedule it would go at once, and with a post's fields
+    /// or a Threads subject it would be a second post without them. Said at
+    /// Send, before anything goes; the box keeps it all. (A clip's message
+    /// carries the component, and its files stay in the box.)
+    readonly property string filesWithLoop: qsTr("A Loop component can't go with files in a scheduled message or a post with its own settings yet. Remove the files or the component, then send.")
     /// An app's own card (a poll) can't go with files yet: the files
     /// message can't carry it (0.6.4 showed it and dropped it).
     readonly property string filesWithAppCard: qsTr("An app's card can't go with files yet. Remove the files or the card, then send.")
-    /// A Threads channel's new message with a subject (`post`: the box's
-    /// {threads, subject}) and files: the files message can't carry the
-    /// subject (TASK-1079; a clip's message does), so Send says so before
-    /// anything goes and the box keeps it all.
-    readonly property string filesWithSubject: qsTr("Files can't go with a subject yet. Remove the files or the subject, then send.")
+    /// Whether a Threads channel's new message (`post`: the box's
+    /// {threads, subject}) has a subject.
     function threadsSubject(post) { try { const o = JSON.parse(post || "{}"); return !!o.threads && String(o.subject || "").trim().length > 0 } catch (e) { return false } }
     readonly property string pictureLost: qsTr("A picture in this message can't be sent. Remove it and add it again.")
-    readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
     /// A post for other channels too can't be scheduled, as in Teams 26334
     /// (no schedule once other channels are picked; a scheduled post would
     /// reach this channel alone): said at Send, the box keeps it all, a
@@ -119,12 +108,15 @@ QtObject {
     /// (TASK-0978). "" when kept, or it set none; else what the box says,
     /// for a schedule the draft can't keep.
     function keepOptions(chat, box) {
-        if (!chat || box.popout) return ""
         const quote = box.quoting || null
         const importance = box.importance || ""
         const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
-        // (A channel post's composer fields, TASK-1024.)
-        const post = box.postKept || null
+        // (A chat's own window keeps its options here only with a schedule:
+        // its text is kept, and without its time it would go at once.)
+        if (!chat || (box.popout && !scheduleAt)) return ""
+        // (A channel post's composer fields, TASK-1024; a Threads channel's
+        // subject.)
+        const post = box.postKept || box.threadsKept || null
         if (!quote && !importance && !scheduleAt && !post) return ""
         if (root.chats.keepDraftOptions(chat, JSON.stringify({ quote: quote, importance: importance, scheduleAt: scheduleAt, post: post }))) return ""
         return scheduleAt ? qsTr("Its scheduled time stays only while this chat is open.") : ""
@@ -147,48 +139,54 @@ QtObject {
         // A picture the box shows that lost its picture (Conversation's
         // composeState, ComposeBox.picturesLost): nothing goes.
         if (box.picturesLost) return root.pictureLost
-        if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
-        if (box.popout && box.scheduleAt > 0) return root.windowSchedule
-        if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule
         if (box.hasFiles && !box.clip && box.appCardFromApp && box.appCard) return root.filesWithAppCard
-        if (box.hasFiles && !box.clip && root.threadsSubject(box.post)) return root.filesWithSubject
+        if (box.hasFiles && !box.clip && box.loopJson && (box.scheduleAt > 0 || root.postFieldsSet(box.postKept) || root.threadsSubject(box.post))) return root.filesWithLoop
         if (box.scheduleAt > 0 && root.otherChannels(box.postKept)) return root.channelsSchedule
         const p = root.plan(box)
         const why = root.refusal(p)
         if (why) return why
         const c = root.chats
         // The first link's preview goes with the message (Teams'
-        // properties.links), shown or removed.
-        c.setNextUrlPreview(box.preview || "")
+        // properties.links), shown or removed. None where the chat takes
+        // none (`previewsAllowed`: Optional connected experiences off, the
+        // messaging policy, your notes to self), asked here for every
+        // message, the box's and New chat's beside it (TASK-1071): "fetch"
+        // makes the backend load the page. Not said is not allowed.
+        c.setNextUrlPreview(box.previewsAllowed ? box.preview || "" : "")
         c.setNextAppCard(box.appCard || "")
         c.setNextLoop(box.loopJson || "")
         if (p.path === "window") {
             // A chat window sends to its own chat, with its delivery option
-            // (taken by the window's send).
+            // and schedule (taken by the window's send).
             c.setNextImportance(box.importance || "")
+            c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
+            // (Each says why when it can't send to this conversation, a
+            // channel's: nothing went, and the box keeps its text and files.)
+            let no = ""
             if (box.hasFiles) {
                 // (Its formatting, mentions, pictures and quote go too.)
                 if (root.filesAsHtml(box, String(box.text || "").trim().length > 0))
-                    c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
-                else c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
+                    no = c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                else no = c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
-                if (box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
+                if (!no && box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
             } else if (p.body || box.loop || box.appCardFromApp) {
                 // (A Loop component or an app's card goes even with no
                 // text, as Teams'; 0.6.4 sent nothing for a card alone.)
-                c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                no = c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
             root.clearNext()
-            return ""
+            return no || ""
         }
         c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : "")
         c.setNextImportance(box.importance || "")
-        // A scheduled message goes to Teams' drafts instead (files with one
-        // were refused above; a clip's message keeps it).
+        // A scheduled message goes to Teams' drafts instead, its files too.
         c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
         // A new channel post: Teams' subject, headline and banner colour.
         c.setNextPost(box.post || "")
+        // (Not its chat's box: the chat's own draft stays, TASK-1071.)
+        c.setNextKeepsDraft(!!box.keepsDraft)
         if (p.path === "clip") {
             // (Refused at its send after all, its time passed since the
             // check: nothing went, and the box keeps it.)
@@ -214,9 +212,8 @@ QtObject {
         return ""
     }
     /// What go() set for its message and the send didn't take (a files
-    /// message takes no link preview, app card, Loop component, schedule
-    /// or post fields, a Threads subject among them; a send refused at
-    /// its send takes nothing): cleared, so no later send takes it, in
+    /// message takes no link preview, app card or Loop component; a send
+    /// refused at its send takes nothing): cleared, so no later send takes it, in
     /// this chat or another (0.6.4: a smart reply took a pop-out's).
     function clearNext() {
         const c = root.chats
@@ -227,5 +224,6 @@ QtObject {
         c.setNextImportance("")
         c.setNextSchedule("")
         c.setNextPost("")
+        c.setNextKeepsDraft(false)
     }
 }

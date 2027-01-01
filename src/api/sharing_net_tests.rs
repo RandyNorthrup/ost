@@ -289,6 +289,37 @@ async fn links_are_made_and_deleted() {
     );
 }
 
+#[tokio::test]
+async fn a_link_is_changed_in_place() {
+    use super::super::shared_link::{Change, change};
+    let host = "ostd-share-change.sharepoint.com";
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    mint(&server);
+    let prefix = method_prefix(host, "ShareLink");
+    server.json(
+        "POST",
+        &prefix,
+        200,
+        json!({"d": {"ShareLink": {"sharingLinkInfo": {"Url": "https://l/old", "ShareId": "id-1"}}}}),
+    );
+    // What the dialog sends for "Can view" on a specific people link.
+    let c: Change = serde_json::from_value(
+        json!({"share_id": "id-1", "kind": 6, "scope": 2, "role": 1, "expiration": "", "password": ""}),
+    )
+    .unwrap();
+    change(&item(host), &c).await.unwrap();
+    let sent = server.requests_to(&prefix)[0].json();
+    let settings = &sent["request"]["settings"];
+    assert_eq!(
+        (&settings["shareId"], &settings["role"], &settings["scope"]),
+        (&json!("id-1"), &json!(1), &json!(2))
+    );
+    // Without its id SharePoint would make another link: nothing is sent.
+    assert!(change(&item(host), &Change::default()).await.is_err());
+    assert_eq!(server.requests_to(&prefix).len(), 1);
+}
+
 #[test]
 fn link_bodies_follow_scope_and_role() {
     // No password: an empty one, made at run time rather than a literal.
@@ -296,9 +327,6 @@ fn link_bodies_follow_scope_and_role() {
     assert_eq!(link_kind(0, false), 4);
     assert_eq!(link_kind(1, true), 3);
     assert_eq!(link_kind(2, true), 6);
-    assert_eq!(scope_of(4), 0);
-    assert_eq!(scope_of(2), 1);
-    assert_eq!(scope_of(6), 2);
     let b = share_link_body(4, false, "2027-02-02", &none);
     assert_eq!(b["request"]["settings"]["expiration"], "2027-02-02");
     assert_eq!(b["request"]["settings"]["role"], 1);

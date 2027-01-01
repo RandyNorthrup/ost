@@ -81,6 +81,7 @@ Rectangle {
         onClicked: root.dismissRequested()
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         background: Rectangle {
+            id: dismissFill
             radius: 4
             color: dismiss.hovered ? root.th.hover : "transparent"
             // Fluent's focus ring: 2 px, inside the button's edge.
@@ -92,7 +93,7 @@ Rectangle {
             }
         }
         contentItem: Item {
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.textSecondary }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(dismissFill, root.th.textSecondary) }
         }
     }
 }

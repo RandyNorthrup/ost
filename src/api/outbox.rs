@@ -119,6 +119,11 @@ pub struct Outgoing {
     /// told from a group chat's (`@thread.tacv2` ones need no mark).
     #[serde(default)]
     pub in_channel: bool,
+    /// The files' records (`properties.files`), each as its upload or its
+    /// sharing made it. A message with files is posted once
+    /// ([`post_once`]) or scheduled, never queued here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<serde_json::Value>,
     /// The device's own copies of what the message carries (a clip's
     /// recordings, its pasted pictures): deleted once it has gone, sent or
     /// out of the outbox, and never before (TASK-0995). Only files right
@@ -211,13 +216,13 @@ fn is_channel_post(o: &Outgoing) -> bool {
 /// Teams' announcement banner card (`announcement-card-` and 32 hex): a
 /// colour scheme, or a picture (Teams sends the crop as both images, with
 /// appName "AnnouncementBanner").
-fn banner_card(theme: &str, image: Option<&BannerImage>) -> String {
+fn banner_card(theme: &str, image: Option<&BannerImage>) -> serde_json::Value {
     let mut b = [0u8; 16];
     if getrandom::fill(&mut b).is_err() {
         b = (crate::clock::now_ns() as u128).to_le_bytes();
     }
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    let card = match image.filter(|i| !i.id.is_empty()) {
+    match image.filter(|i| !i.id.is_empty()) {
         Some(i) => {
             let img = serde_json::json!({ "src": i.src, "imageWidth": i.width, "imageHeight": i.height, "imageAltText": "", "id": i.id });
             serde_json::json!({
@@ -234,8 +239,7 @@ fn banner_card(theme: &str, image: Option<&BannerImage>) -> String {
             "contentType": super::messages::ANNOUNCEMENT_BANNER,
             "content": { "colorTheme": theme },
         }),
-    };
-    serde_json::json!([card]).to_string()
+    }
 }
 
 /// offlineActionsManagerDefaultCrossSessionRetries.
@@ -478,6 +482,16 @@ fn iso(ms: i64) -> String {
     crate::clock::iso_ms(crate::clock::from_ms(ms).unwrap_or_default())
 }
 
+/// The media-store ids of the files' previews (Teams free's pictures),
+/// which the message lists in its `amsreferences`.
+pub(super) fn file_preview_refs(files: &[serde_json::Value]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|f| f.pointer("/filePreview/previewUrl")?.as_str())
+        .filter_map(super::personal_files::ams_object_id)
+        .collect()
+}
+
 /// The POST body: the whole lie, as Teams sends it (§7).
 pub fn post_body(o: &Outgoing) -> serde_json::Value {
     let mut body = serde_json::json!({
@@ -511,6 +525,12 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
             "formatVariant": "TEAMS",
         },
     });
+    if !o.files.is_empty() {
+        body["properties"]["files"] = serde_json::Value::Array(o.files.clone()).to_string().into();
+        let mut refs = o.ams_references.clone();
+        refs.extend(file_preview_refs(&o.files));
+        body["amsreferences"] = serde_json::json!(refs);
+    }
     if !o.blur_hash.is_empty() {
         let list: Vec<serde_json::Value> = o
             .blur_hash
@@ -566,10 +586,21 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
             p["replyPermission"] = o.reply_permission.clone().into();
         }
         if let Some(theme) = &o.banner_theme {
-            p["cards"] = banner_card(theme, o.banner_image.as_ref()).into();
+            // (After a Loop component's or an app's, which stay: TASK-1330.)
+            let mut cards: Vec<serde_json::Value> = p["cards"]
+                .as_str()
+                .and_then(|c| serde_json::from_str(c).ok())
+                .unwrap_or_default();
+            cards.push(banner_card(theme, o.banner_image.as_ref()));
+            p["cards"] = serde_json::Value::Array(cards).to_string().into();
         }
-        if let Some(i) = o.banner_image.as_ref().filter(|i| !i.id.is_empty()) {
-            body["amsreferences"] = serde_json::json!([i.id]);
+        // (After the pasted pictures' and the files' previews': the message
+        // lists every picture it uses, TASK-1330.)
+        if let Some(i) = o.banner_image.as_ref().filter(|i| !i.id.is_empty())
+            && let Some(refs) = body["amsreferences"].as_array_mut()
+            && !refs.iter().any(|r| r == i.id.as_str())
+        {
+            refs.push(i.id.clone().into());
         }
         if !o.threads_layout {
             body["postType"] = if o.banner_theme.is_some() {
@@ -664,6 +695,18 @@ pub const NOT_THE_WRITER: &str = "not the signed-in account's message";
 pub const WRITER_NOT_TOLD_YET: &str = "the signed-in account isn't known well enough yet";
 
 impl Outbox {
+    /// The client message ids of every message kept here (queued, failed
+    /// or sent): a held message handed over under its own id is one
+    /// (OST desktop's held messages, TASK-1083).
+    pub fn client_message_ids(&self) -> Vec<String> {
+        self.entries
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|o| o.client_message_id.clone())
+            .collect()
+    }
+
     /// The senders of the messages kept here (queued, failed or sent), for
     /// a sign-in to tell whether they are another account's.
     pub fn senders(&self) -> Vec<String> {
@@ -733,22 +776,8 @@ pub async fn post(o: &Outgoing) -> PostResult {
     let mut wake = super::meeting_wake::SendWake::before(&o.conversation_id)
         .map(|w| w.start_when_dropped(&client));
     let body = post_body(o);
-    // A post for other channels too (captured 2026-11-24, "OST TEST 265
-    // post edit"): Teams' cross-post call with the same message, less its
-    // crossPostChannels; the reply names the post in its channel.
-    if !o.cross_post_channels.is_empty() && is_channel_post(o) {
-        let mut m = body.clone();
-        if let Some(obj) = m.as_object_mut() {
-            obj.remove("crossPostChannels");
-        }
-        return match super::messages::new_cross_post(
-            &client,
-            &m,
-            &o.conversation_id,
-            &o.cross_post_channels,
-        )
-        .await
-        {
+    if is_cross_post(o) {
+        return match cross_post(&client, o, body).await {
             Ok(id) if !id.is_empty() => PostResult::Delivered {
                 id,
                 arrival_ms: o.arrival_ms,
@@ -758,9 +787,10 @@ pub async fn post(o: &Outgoing) -> PostResult {
                 status: Some(500),
                 body: "InvalidResponse".into(),
             },
+            // (Its one line: the error inside holds the whole reply.)
             Err(e) => PostResult::Failed {
                 status: None,
-                body: format!("{e:#}"),
+                body: e.to_string(),
             },
         };
     }
@@ -860,6 +890,45 @@ pub async fn post(o: &Outgoing) -> PostResult {
         }
         attempt += 1;
     }
+}
+
+/// Whether `o` is a new channel post for other channels too.
+fn is_cross_post(o: &Outgoing) -> bool {
+    !o.cross_post_channels.is_empty() && is_channel_post(o)
+}
+
+/// Post `o` (its `body`) in its channel and the others (captured
+/// 2026-11-24, "OST TEST 265 post edit"): Teams' cross-post call with the
+/// same message, less its crossPostChannels; the reply names the post in
+/// its channel.
+async fn cross_post(
+    client: &TeamsClient,
+    o: &Outgoing,
+    mut body: serde_json::Value,
+) -> Result<String> {
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("crossPostChannels");
+    }
+    super::messages::new_cross_post(client, &body, &o.conversation_id, &o.cross_post_channels).await
+}
+
+/// Post `o`, a message with files, once: one that can't go goes back to
+/// its box whole (its error says whether it may have gone), never into the
+/// queue. Only as the account that wrote it.
+pub async fn post_once(client: &TeamsClient, o: &Outgoing) -> Result<()> {
+    anyhow::ensure!(sent_as_writer(client, o) == Some(true), NOT_THE_WRITER);
+    let body = post_body(o);
+    if is_cross_post(o) {
+        cross_post(client, o, body).await?;
+        return Ok(());
+    }
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages",
+        client.chat_service_url(),
+        super::path_segment(&o.conversation_id)
+    );
+    client.chat_post(&url, &body).await?;
+    Ok(())
 }
 
 /// On a replay, whether the message already arrived (worker 68245 `Ko`):
@@ -1464,6 +1533,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         };
         assert!(lie_view(&o).url_preview.is_none());
@@ -1628,6 +1698,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         };
         // An app's link card as Teams sent it (OST TEST 168a), and collapsed
@@ -1738,6 +1809,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
             ..o.clone()
         };
@@ -1809,6 +1881,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         };
         let b = post_body(&o);
@@ -1950,6 +2023,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         }
     }
@@ -2070,6 +2144,25 @@ mod tests {
         assert!(ob.sending());
     }
 
+    /// Every message kept here gives its client message id, queued, failed
+    /// or sent: a held message handed over under its id is let go
+    /// (OST desktop's held messages, TASK-1083).
+    #[test]
+    fn every_kept_message_gives_its_client_message_id() {
+        let ob = Outbox::open(None);
+        assert!(ob.client_message_ids().is_empty());
+        let mut failed = queued("19:b", "2");
+        failed.state = SendState::Error;
+        failed.queued = false;
+        ob.entries
+            .lock()
+            .unwrap()
+            .extend([queued("19:a", "1"), failed]);
+        let mut ids = ob.client_message_ids();
+        ids.sort();
+        assert_eq!(ids, ["1", "2"]);
+    }
+
     /// An expired message fails (Error, out of the queue) rather than
     /// staying Retrying where neither the queue nor Retry would take it.
     #[test]
@@ -2125,3 +2218,7 @@ mod more_tests;
 #[cfg(test)]
 #[path = "outbox_body_tests.rs"]
 mod body_tests;
+
+#[cfg(test)]
+#[path = "outbox_files_tests.rs"]
+mod files_tests;

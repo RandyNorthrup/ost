@@ -31,6 +31,9 @@ pub enum What<'a> {
     /// A chat's members' read horizons, refused (403: "You don't have
     /// access to this"): Teams 26334 didn't ask for them in the same chat.
     ReadHorizons(&'a str),
+    /// A chat's thread (a 1:1 chat has none): not asked for again when the
+    /// chat is opened (`thread_read`), until a push names it.
+    Thread(&'a str),
 }
 
 impl What<'_> {
@@ -39,6 +42,7 @@ impl What<'_> {
             What::Drafts => "drafts".to_string(),
             What::RcMetadata(conv) => format!("rcmetadata {conv}"),
             What::ReadHorizons(conv) => format!("horizons {conv}"),
+            What::Thread(conv) => format!("thread {conv}"),
         }
     }
 }
@@ -55,6 +59,9 @@ struct State {
     /// [`scope`] ([`key_in`]); [`ALL_RC`] and [`ALL`] count the changes
     /// that reach every conversation's rcmetadata, and everything.
     changes: HashMap<String, u64>,
+    /// When a draft was last written here, by [`scope`]: a list read soon
+    /// after may still be from before it ([`drafts_written_within`]).
+    drafts_written: HashMap<String, std::time::Instant>,
 }
 
 /// Every conversation's rcmetadata may have changed (a push to Saved,
@@ -80,7 +87,7 @@ const KEPT_FOR: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 /// Whose reads: the account and, in tests, the test server, so tests that
 /// run at once don't share what's missing.
-fn account_key(client: &TeamsClient) -> String {
+pub(super) fn account_key(client: &TeamsClient) -> String {
     format!("{}{}", client.self_mri().unwrap_or_default(), scope())
 }
 
@@ -89,12 +96,24 @@ fn account_key(client: &TeamsClient) -> String {
 /// test server ("@{addr}#{route number}"), as [`account_key`] keeps its
 /// 404s. (Before, a test's draft write reached every test server's, and a
 /// test run at the same time asked its drafts again: 2026-12-24.)
-fn scope() -> String {
+pub(super) fn scope() -> String {
     #[cfg(any(test, feature = "test-support"))]
     if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
         return format!("@{addr}#{id}");
     }
     String::new()
+}
+
+/// Which state the end of a sign-in reaches: all of it in OST; in tests this
+/// thread's test server's, None with no server (it would be every other
+/// test's).
+pub(super) fn ended_scope() -> Option<String> {
+    let scope = scope();
+    #[cfg(any(test, feature = "test-support"))]
+    if scope.is_empty() && crate::config::test_config::isolated() {
+        return None;
+    }
+    Some(scope)
 }
 
 /// `name`'s change count's key in `scope`.
@@ -117,11 +136,11 @@ fn count(s: &State, scope: &str, name: &str) -> u64 {
     unscoped + s.changes.get(&key_in(scope, name)).copied().unwrap_or(0)
 }
 
-/// The kept 404 `key`'s name ("{account}{scope} {name}"), if it's in
+/// The kept `key`'s name ("{account}{scope} {name}"), if it's in
 /// `scope`: its account part ends with the scope whole (a route number ends
 /// at the space, so route 1 isn't route 11). With no scope (OST), every
 /// key's.
-fn name_in<'k>(key: &'k str, scope: &str) -> Option<&'k str> {
+pub(super) fn name_in<'k>(key: &'k str, scope: &str) -> Option<&'k str> {
     let (account, name) = key.split_once(' ')?;
     account.ends_with(scope).then_some(name)
 }
@@ -135,7 +154,7 @@ fn asked_in(s: &State, scope: &str, what: What<'_>) -> Asked {
     let own = count(s, scope, &what.name());
     let all = match what {
         What::RcMetadata(_) => count(s, scope, ALL_RC),
-        What::Drafts | What::ReadHorizons(_) => 0,
+        What::Drafts | What::ReadHorizons(_) | What::Thread(_) => 0,
     };
     Asked(own, all, count(s, scope, ALL))
 }
@@ -173,6 +192,28 @@ pub fn found_missing(client: &TeamsClient, what: What<'_>, asked_at: Asked) {
 pub fn changed(what: What<'_>) {
     let scope = scope();
     with(|s| changed_in(s, &scope, what));
+}
+
+/// Whether a draft was written here in the last `within`.
+pub(super) fn drafts_written_within(within: std::time::Duration) -> bool {
+    let scope = scope();
+    with(|s| {
+        s.drafts_written
+            .get(&scope)
+            .is_some_and(|at| at.elapsed() < within)
+    })
+}
+
+/// A test's draft last written here `ago`.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(super) fn drafts_written_for_tests(ago: std::time::Duration) {
+    let at = std::time::Instant::now().checked_sub(ago);
+    let scope = scope();
+    with(|s| {
+        s.drafts_written
+            .insert(scope, at.expect("a clock older than that"))
+    });
 }
 
 fn changed_in(s: &mut State, scope: &str, what: What<'_>) {
@@ -221,6 +262,8 @@ pub fn wrote(_client: &TeamsClient, method: &reqwest::Method, url: &str) {
     let path = url.split('?').next().unwrap_or_default();
     if path.contains("/v1/users/ME/drafts") {
         changed(What::Drafts);
+        let scope = scope();
+        with(|s| s.drafts_written.insert(scope, std::time::Instant::now()));
     }
     if path.contains("/rcmetadata")
         && let Some(rest) = path.split("/conversations/").nth(1)

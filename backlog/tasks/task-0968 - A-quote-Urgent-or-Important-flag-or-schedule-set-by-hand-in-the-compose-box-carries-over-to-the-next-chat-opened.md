@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-22T03:02:00Z'
-updated_date: '2026-12-25T22:30:00Z'
+updated_date: '2026-12-27T22:10:00Z'
 labels:
   - compose
   - send
@@ -25,8 +25,16 @@ Found during the 0.6.1 send-path hotfix (#851). Conversation.qml keeps root.quot
 <!-- AC:BEGIN -->
 - [x] #1 A quote, delivery option or schedule set in chat A isn't in the box when chat B opens, and no message in B carries it
 - [ ] #2 Coming back to chat A behaves as Teams does (kept with A's draft, or cleared), confirmed on Teams 26334 and recorded in the task notes
-- [ ] #3 QML test: set each option in A, switch to B, send; B's message has none of them
+- [x] #3 QML test: set each option in A, switch to B, send; B's message has none of them
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Teams on winpc as OST Test 1, in the chat with OST Test 2: a quote, Urgent and a schedule for next week, with text and without; open another chat, come back, read the box; restart Teams and read it again.
+2. The same with a scheduled time that has passed meanwhile.
+3. Write down what Teams does; change OST where it differs. That is #2.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -42,4 +50,8 @@ So OST should keep all three per chat with its draft (setDraftOptions for every 
 Closing sweep 2026-12-24: #1 on main (59dbff5a2): HarnessMode_box_options_test.qml (--box-options-test, ok on 41656b3d0, PR #870). Not proven: #2, only a static read of Teams 26334's bundle, no live run; #3, no test sets each option in one chat, switches and sends in another (the harness checks box state only).
 
 Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #2 LIVE, not done: Teams desktop 26334 on testpc1 as OST Test 1, chat with OST Test 2: quote + Urgent + schedule next week, with and without text; open another chat, back, read quote card / Urgent / 'Select Send to deliver on'; restart Teams, read again; repeat with a passed schedule. Gap seen: options in a box with no text keep no draft (options_into_drafts None => nothing; keepOptions' warning dropped at Conversation.qml:1783). #3 NOT BUILT: no QML test switches chats and sends. #1's HarnessMode_box_options_test has no harness-no-account marker, so CI never runs it.
+
+2026-12-27: #2's live look, planned above with Teams on testpc1, goes to winpc instead: testpc1 isn't a test PC any more. Teams on winpc is OST Test 1 too, so the steps stay the same. Not booked yet.
+
+Built so far: #1 and #3. A quote, a flag or a schedule set in a box without text is now kept beside the drafts while OST runs and comes back only in its own chat, channel or thread. tst_draft_options_stay.qml sets each option, with text and without, goes to another chat, a channel and a thread, and sends there: none goes with it. Drills Q1, Q2, Q3 and Q7 are red at the asserts named beforehand; cloud run of 2026-12-27 on 703604984 (these commits on the pull requests ahead of them). Missing: #2, the look at Teams (winpc, not booked yet).
 <!-- SECTION:NOTES:END -->

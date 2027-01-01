@@ -270,7 +270,7 @@ Rectangle {
     component CapButton: Rectangle {
         id: b
         /// The window's theme, typed: read it as b.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         property string icon
         property string tip
         signal clicked()

@@ -5,9 +5,10 @@
 //! with remote and local pictures, offscreen, against src/netguard.cpp's
 //! guards. Texts, a TextEdit and a Markdown text show `<img>`s, a CSS
 //! `background-image` and a table `background` that name a local server
-//! (by address, over http and https), a host off the allowlist and a file
-//! outside OST's folders (directly and through a link from inside the
-//! cache); an XMLHttpRequest asks the server too. The run passes when the
+//! (by address, over http and https), another host and a file outside
+//! OST's folders (directly and through a link from inside the cache);
+//! XMLHttpRequests and Images ask the server too, also with Qt's schemes
+//! that connect (preconnect-https), and one of Teams' own hosts. The run passes when the
 //! server saw no connection, the guards refused the requests and files,
 //! the picture in OST's cache showed at its size and the others didn't.
 //!
@@ -33,6 +34,9 @@ const STRESS_ROUNDS: usize = 60;
 /// Rich text's refused http(s) pictures outside the stress: the Texts'
 /// three `<img>`s, a background and a table's, and the TextEdit's.
 const PICTURES: u64 = 6;
+/// The requests that are the network guard's to refuse: five
+/// XMLHttpRequests and two Images.
+const REQUESTS: u64 = 7;
 
 /// The test picture's size: shown, a Text is this wide.
 const W: u32 = 40;
@@ -117,12 +121,13 @@ pub fn finish(run: Run, qml_status: i32) -> i32 {
     println!(
         "NETGUARD qml-status={qml_status} server-connections={hits} refused-requests={requests} refused-pictures={pictures} refused-files={files}"
     );
-    // (The XMLHttpRequest is the network manager's to refuse; every picture
-    // is the rich-text guard's, the stress's three per text included.)
+    // (The XMLHttpRequests and Images are the network manager's to refuse;
+    // rich text's pictures the rich-text guard's, the stress's three per
+    // text included.)
     let stress = (STRESS_TEXTS * STRESS_ROUNDS * 3) as u64;
     let ok = qml_status == 0
         && hits == 0
-        && requests >= 1
+        && requests >= REQUESTS
         && pictures >= PICTURES + stress
         && files >= 4;
     println!("NETGUARD {}", if ok { "PASS" } else { "FAIL" });

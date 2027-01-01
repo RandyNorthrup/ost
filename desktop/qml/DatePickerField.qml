@@ -50,6 +50,10 @@ Item {
     /// window's right edge).
     property bool keepInWindow: false
     function openPicker() { popup.open() }
+    /// Open as by the keyboard: the picker takes the focus, its day keys
+    /// work, and closed it gives the focus back (an owner's own field, as
+    /// the recurrence dialog's End date, TASK-0857.01).
+    function openByKey() { popup.keyOpened = true; popup.open() }
     implicitWidth: 277.3; implicitHeight: 32
 
     function dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
@@ -86,7 +90,7 @@ Item {
     // and the focus goes back to the field.
     Keys.onPressed: e => {
         const plain = !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier))
-        if ((e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) || (plain && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter))) { popup.keyOpened = true; popup.open(); e.accepted = true }
+        if ((e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) || (plain && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter))) { root.openByKey(); e.accepted = true }
     }
     Popup {
         id: popup

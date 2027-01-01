@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "cell_rows.mjs" as CellRows
+import "key_press.mjs" as KeyPress
 
 // A video's "Add to playlist" (TASK-0123), as Teams' Files app shows it:
 // OneDrive's file picker in its playlist mode (FilePicker.aspx, scenario
@@ -23,6 +25,10 @@ import QtQuick.Controls.Basic
 //   disabled) and Cancel, 8 apart.
 // New playlist opens the list form (Name "Playlist", Description, Save to
 // My lists, Create / Cancel); Create makes it and adds the video.
+// By keyboard (TASK-0857): the places are one Tab stop, Up and Down along
+// them, Enter or Space opening one (it loads at once); then the search box;
+// the lists, one stop too, Enter or Space picking one or letting it go; and
+// the tray's buttons, a stop each, Done once a list is picked. Esc closes.
 Popup {
     id: pk
     // (No meeting's people: playlists; what is typed in it stays when a
@@ -49,7 +55,7 @@ Popup {
     height: Math.min(720, Overlay.overlay ? Overlay.overlay.height - 32 : 720)
     closePolicy: Popup.CloseOnEscape
     Overlay.modal: Rectangle { color: pk.th.dialogScrim }
-    background: Rectangle { color: pk.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4 }
+    background: Rectangle { color: pk.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4; PopupStart {} }
 
     function openFor(it) {
         target = it; picked = null; query = ""; site = null
@@ -105,6 +111,22 @@ Popup {
         return t.toLocaleDateString(Qt.locale(), "MMMM d")
     }
 
+    // (Opened again it starts over: the scope would keep the stop left.)
+    onAboutToShow: { contentItem.focus = true; places.current = null; places.lastIndex = -1; list.at = ""; list.atIndex = 0 }
+    readonly property var sites: (pk.actions ? pk.actions.quickAccess || [] : []).slice(0, 3)
+    function openSite(s) { place = "site"; lists = []; picked = null; site = s }
+    function openMore() { place = "more"; lists = []; picked = null; site = null }
+    function pick(l) { picked = picked && picked.url === l.url ? null : l }
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: pk.th.focusRing(over)
+    }
     contentItem: Item {
         // Places
         Text {
@@ -114,9 +136,12 @@ Popup {
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
-        Column {
+        RovingColumn {
+            id: places
+            items: [placeRep, siteRep, morePlaces]
             x: 12; y: 74.67; width: 204
             Repeater {
+                id: placeRep
                 model: [["mine", qsTr("My lists"), "folder-16"], ["recent", qsTr("Recent lists"), "history-16"], ["favorites", qsTr("Favorites"), "star-16"]]
                 Rectangle {
                     id: navRow
@@ -124,7 +149,7 @@ Popup {
                     readonly property bool on: pk.place === modelData[0] && !pk.site
                     width: 204; height: 40; radius: 4
                     color: on ? pk.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : nrh.hovered ? pk.th.pick("#F0F0F0", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Rectangle { visible: navRow.on; x: 0; y: 10; width: 3; height: 20; radius: 1.5; color: pk.th.brand }
+                    Rectangle { visible: navRow.on; x: 0; y: 10; width: 3; height: 20; radius: 1.5; color: pk.th.onFill(navRow, pk.th.brand) }
                     FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 16; name: navRow.modelData[2]; color: pk.th.onFill(navRow, pk.ink) }
                     Text {
                         x: 38; anchors.verticalCenter: parent.verticalCenter
@@ -134,9 +159,11 @@ Popup {
                     }
                     HoverHandler { id: nrh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: pk.load(navRow.modelData[0]) }
+                    FocusOutline {}
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData[1]
                     Accessible.checked: on
+                    Accessible.onPressAction: pk.load(navRow.modelData[0])
                 }
             }
             Item { width: 1; height: 32 }
@@ -148,10 +175,14 @@ Popup {
                 Accessible.name: text
             }
             Repeater {
-                model: (pk.actions ? pk.actions.quickAccess || [] : []).slice(0, 3)
+                id: siteRep
+                // (By number: read again, the sites keep their rows and the
+                // keyboard with them.)
+                model: pk.sites.length
                 Rectangle {
                     id: siteRow
-                    required property var modelData
+                    required property int index
+                    readonly property var modelData: pk.sites[index] || ({})
                     readonly property bool on: !!pk.site && pk.site.list_id === modelData.list_id
                     width: 204; height: 40; radius: 4
                     color: on ? pk.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : srh.hovered ? pk.th.pick("#F0F0F0", "#2E2E2E", "#1AEBFF") : "transparent"
@@ -163,19 +194,24 @@ Popup {
                         font.family: pk.th.font; font.pixelSize: 14; color: pk.th.onFill(siteRow, pk.ink)
                     }
                     HoverHandler { id: srh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { pk.place = "site"; pk.lists = []; pk.picked = null; pk.site = siteRow.modelData } }
+                    TapHandler { onTapped: pk.openSite(siteRow.modelData) }
+                    FocusOutline {}
                     Accessible.role: Accessible.Button
-                    Accessible.name: siteRow.modelData.site_title || ""
+                    Accessible.name: siteRow.modelData.site_title || siteRow.modelData.title || ""
+                    Accessible.onPressAction: pk.openSite(siteRow.modelData)
                 }
             }
             Text {
+                id: morePlaces
                 x: 0; height: 44; verticalAlignment: Text.AlignVCenter
                 text: qsTr("More places...")
                 font.family: pk.th.font; font.pixelSize: 14; color: pk.th.pick("#3D3E66", "#ADADAD", "#1AEBFF")
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { pk.place = "more"; pk.lists = []; pk.picked = null; pk.site = null } }
+                TapHandler { onTapped: pk.openMore() }
+                FocusOutline { over: null }
                 Accessible.role: Accessible.Link
                 Accessible.name: text
+                Accessible.onPressAction: pk.openMore()
             }
         }
         // The place
@@ -197,6 +233,7 @@ Popup {
                 id: search
                 x: 36; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter; clip: true
                 font.family: pk.th.font; font.pixelSize: 14; color: pk.ink
+                activeFocusOnTab: true
                 onTextChanged: pk.query = text
                 Text { visible: !search.text; text: qsTr("Search"); font: search.font; color: pk.th.textTertiary }
                 Accessible.role: Accessible.EditableText
@@ -223,9 +260,31 @@ Popup {
                 y: head.height; width: parent.width; height: Math.min(contentHeight, pk.height - 74.67 - head.height - 80)
                 clip: true; interactive: contentHeight > height
                 model: pk.shown
+                // One Tab stop (cell_rows.mjs): the keyboard's list and its place.
+                property string at: ""
+                property int atIndex: 0
+                property int col: 0
+                function keyOf(i) { return pk.shown[i].url }
+                function rowAt(i) {
+                    forceLayout()
+                    // (The current row stays made while it's scrolled away.)
+                    currentIndex = i
+                    positionViewAtIndex(i, ListView.Contain)
+                    return itemAtIndex(i)
+                }
+                function emptied() { search.forceActiveFocus(Qt.OtherFocusReason) }
+                function settle() { CellRows.settled(list, focusedItem) }
+                readonly property Item focusedItem: Window.activeFocusItem
+                onFocusedItemChanged: if (CellRows.unsettled(list, focusedItem)) Qt.callLater(list.settle)
+                activeFocusOnTab: count > 0 || activeFocus
+                keyNavigationEnabled: false
+                highlightMoveDuration: 0
+                // keyboard-group: the arrows go through the lists, Enter and Space pick one
+                Keys.onPressed: e => { e.accepted = CellRows.keyPressed(list, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
                 delegate: Rectangle {
                     id: lrow
                     required property var modelData
+                    readonly property list<Item> cells: [lstop]
                     readonly property bool sel: !!pk.picked && pk.picked.url === modelData.url
                     width: list.width; height: 59
                     color: sel ? pk.th.pick("#E9EAF6", "#2B2C3F", "#000000") : lrh.hovered ? pk.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
@@ -250,11 +309,17 @@ Popup {
                         text: pk.relTime(lrow.modelData.when)
                         font.family: pk.th.font; font.pixelSize: 14; color: pk.th.onFill(lrow, pk.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                     }
-                    HoverHandler { id: lrh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: pk.picked = lrow.sel ? null : lrow.modelData; onDoubleTapped: { pk.picked = lrow.modelData; pk.done() } }
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: modelData.title
-                    Accessible.selected: sel
+                    Item {
+                        id: lstop
+                        anchors.fill: parent
+                        HoverHandler { id: lrh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: pk.pick(lrow.modelData); onDoubleTapped: { pk.picked = lrow.modelData; pk.done() } }
+                        FocusOutline { over: lrow }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: lrow.modelData.title
+                        Accessible.selected: lrow.sel
+                        Accessible.onPressAction: pk.pick(lrow.modelData)
+                    }
                 }
             }
         }
@@ -298,6 +363,12 @@ Popup {
         TapHandler { enabled: tb.on; onTapped: tb.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: label
+        activeFocusOnTab: tb.on || activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, tb.on)) tb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, tb.on)) tb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, tb.on)) tb.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: if (tb.on) tb.clicked()
     }
 
     // New playlist: Microsoft Lists' form for the playlist template ("Name *"
@@ -312,6 +383,7 @@ Popup {
         closePolicy: Popup.CloseOnEscape
         Overlay.modal: Rectangle { color: pk.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: pk.th.surface }
+        function create() { if (!nameBox.text.trim()) return; close(); pk.create(nameBox.text.trim(), descBox.text.trim()) }
         function openNew() { nameBox.text = qsTr("Playlist"); descBox.text = ""; open(); nameBox.selectAll(); nameBox.forceActiveFocus() }
         contentItem: Column {
             spacing: 0
@@ -332,6 +404,12 @@ Popup {
                     TapHandler { onTapped: newList.close() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close")
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) newList.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) newList.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) newList.close() }
+                    FocusOutline {}
+                    Accessible.onPressAction: newList.close()
                 }
             }
             Item {
@@ -341,7 +419,9 @@ Popup {
                     width: parent.width; anchors.verticalCenter: parent.verticalCenter; clip: true
                     font.family: pk.th.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: pk.th.pick("#242424", "#FFFFFF")
                     selectByMouse: true
-                    Keys.onReturnPressed: if (text.trim()) pk.create(text.trim(), descBox.text.trim())
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) newList.create() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) newList.create() }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Name")
                 }
@@ -356,6 +436,7 @@ Popup {
                     width: parent.width; anchors.verticalCenter: parent.verticalCenter; clip: true
                     font.family: pk.th.font; font.pixelSize: 14; color: pk.th.pick("#242424", "#FFFFFF")
                     selectByMouse: true
+                    activeFocusOnTab: true
                     Text { visible: !descBox.text; text: qsTr("What is your list about?"); font: descBox.font; color: pk.th.textTertiary }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Description")
@@ -389,9 +470,15 @@ Popup {
                     color: !on ? pk.th.pick("#F0F0F0", "#3D3D3D", "#000000") : nlcr.hovered ? pk.th.hc("#7A1FEF", "#1AEBFF") : pk.th.hc("#892FFF", "#1AEBFF")
                     Text { anchors.centerIn: parent; text: qsTr("Create"); font.family: pk.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pk.th.onFill(nlCreate, nlCreate.on ? "white" : pk.th.pick("#BDBDBD", "#5C5C5C")) }
                     HoverHandler { id: nlcr; cursorShape: nlCreate.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: nlCreate.on; onTapped: { newList.close(); pk.create(nameBox.text.trim(), descBox.text.trim()) } }
+                    TapHandler { enabled: nlCreate.on; onTapped: newList.create() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Create")
+                    activeFocusOnTab: nlCreate.on || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, nlCreate.on)) newList.create() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, nlCreate.on)) newList.create() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, nlCreate.on)) newList.create() }
+                    FocusOutline {}
+                    Accessible.onPressAction: if (nlCreate.on) newList.create()
                 }
                 Rectangle {
                     id: nlCancel
@@ -403,6 +490,12 @@ Popup {
                     TapHandler { onTapped: newList.close() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cancel")
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) newList.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) newList.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) newList.close() }
+                    FocusOutline {}
+                    Accessible.onPressAction: newList.close()
                 }
             }
         }

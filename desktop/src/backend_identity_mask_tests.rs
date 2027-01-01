@@ -7,7 +7,7 @@ use super::*;
 use serde_json::json;
 
 /// The tests that set the shared masking, one at a time.
-pub(super) static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(in crate::backend) static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 const ME: &str = "8:orgid:00000000-0000-0000-0000-00000000000a";
 const ANN: &str = "8:orgid:00000000-0000-0000-0000-0000000000a1";
@@ -41,6 +41,22 @@ fn hidden() -> Masked {
         name: "Attendee".into(),
         identity_shown: false,
     }
+}
+
+/// Where the plain pass finds the name `word` in `text`, but inside `keep`.
+fn word_hits(text: &str, word: &str, keep: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    let mut seen = HashMap::new();
+    let word = letters_of(word, &mut seen);
+    letter_hits(text, &plain_letters(text, &mut seen), &word, keep)
+}
+
+fn word_spans(text: &str, word: &str) -> Vec<(usize, usize)> {
+    word_hits(text, word, &[])
+}
+
+/// `text` as the plain pass leaves it, `with` for the name `word`.
+fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize)]) -> String {
+    replaced(text, &word_hits(text, word, keep), with)
 }
 
 #[test]
@@ -186,12 +202,15 @@ fn the_roster_keeps_ids_and_captions_lose_them() {
 #[test]
 fn whole_words_only_ignoring_case_and_html_escapes() {
     assert_eq!(
-        replace_word("Ann Lee, ANN LEE; Ann Leeds", "Ann Lee", "X"),
+        replace_word_except("Ann Lee, ANN LEE; Ann Leeds", "Ann Lee", "X", &[]),
         "X, X; Ann Leeds"
     );
-    assert_eq!(replace_word("Zoë Ångström!", "zoë ångström", "X"), "X!");
-    assert_eq!(replace_word("", "Ann", "X"), "");
-    assert_eq!(replace_word("Ann", "", "X"), "Ann");
+    assert_eq!(
+        replace_word_except("Zoë Ångström!", "zoë ångström", "X", &[]),
+        "X!"
+    );
+    assert_eq!(replace_word_except("", "Ann", "X", &[]), "");
+    assert_eq!(replace_word_except("Ann", "", "X", &[]), "Ann");
     let m = mask_of(
         true,
         &[json!({ "id": ANN, "name": "Ann O'Lee", "identity_masked": true })],
@@ -405,6 +424,45 @@ fn one_person_with_their_text() {
     assert_eq!((mri.as_str(), name.as_str()), (ANN, "Ann Lee"));
 }
 
+/// A pushed message's preview text goes through the mask before the banner
+/// or the bubble has it (TASK-1141): a hidden name a line break splits is
+/// masked, a quoted message's words aren't there at all, and the words for
+/// a reply without text stay with previews off.
+#[test]
+fn a_hidden_name_is_masked_in_the_preview_text() {
+    let quote = "<blockquote itemtype=\"http://schema.skype.com/Reply\" itemid=\"1\"><strong itemprop=\"mri\" itemid=\"8:orgid:q\">Ann Lee</strong><p itemprop=\"preview\">Ann Lee was here</p></blockquote>";
+    let shown = |own: &str| {
+        let push = json!({ "resourceType": "NewMessage", "resource": {
+            "id": "2",
+            "messagetype": "RichText/Html",
+            "content": format!("{quote}{own}"),
+            "from": format!("https://chat.example/v1/users/ME/contacts/{ANN}"),
+            "imdisplayname": "Ann Lee",
+            "conversationLink": "https://chat.example/v1/users/ME/conversations/19:meeting_a@thread.v2",
+        }});
+        let msg = teams_cli::event_hub::message_events(&push.to_string()).remove(0);
+        let (_, name, text) = person_with(
+            &mask(true, "attendee"),
+            &msg.sender_mri,
+            &msg.sender_name,
+            &msg.text,
+        );
+        assert_eq!(name, "Attendee");
+        (text, msg.label)
+    };
+    let (text, label) = shown("<p>ask Ann<br>Lee</p>");
+    assert_eq!(text, "ask Attendee");
+    assert_eq!(
+        crate::backend::banner_preview(false, label, &text),
+        "Message preview hidden"
+    );
+    let (text, label) = shown("<p><img src=\"https://chat.example/p.png\"></p>");
+    assert_eq!(
+        crate::backend::banner_preview(false, label, &text),
+        "Sent an image"
+    );
+}
+
 /// A message without text carries Teams' words for it to the banner and
 /// the bubble (TASK-1140): the masked-name path passes them unchanged.
 #[test]
@@ -458,6 +516,36 @@ fn a_bare_name_shows_only_when_the_roster_shows_it() {
     let mut e = json!({ "speaker": "Someone Else" });
     o.bare_name(&mut e, "speaker");
     assert_eq!(e["speaker"], "Someone Else");
+}
+
+/// Report a concern's list of a meeting's chat (TASK-1356): someone hidden
+/// and without a name is "Attendee" under a token there, no part of their
+/// id shown, as the roster has them; the token is their id again for the
+/// report. Someone the meeting shows keeps their id, name or not.
+#[test]
+fn a_hidden_person_without_a_name_is_an_attendee_in_a_reports_list() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let answer = json!({ "op": "meeting-chat-report-info", "ok": true,
+        "data": { "people": [{ "id": ANN, "name": "" }, { "id": PRESENTER, "name": "" }] } });
+    let shown: Value = serde_json::from_str(&scrub_chat_json(THREAD, &answer.to_string())).unwrap();
+    assert_eq!(
+        shown["data"]["people"],
+        json!([{ "id": token(ANN), "name": "Attendee" }, { "id": PRESENTER, "name": "" }])
+    );
+    forget();
+    let members = [ME, ANN, PRESENTER].map(String::from);
+    let chosen = || vec![token(ANN), PRESENTER.to_string()];
+    assert_eq!(
+        people_behind(chosen(), &members),
+        Some(vec![ANN.to_string(), PRESENTER.to_string()])
+    );
+    assert_eq!(
+        people_behind(chosen(), &members[2..]),
+        None,
+        "left the chat"
+    );
 }
 
 #[test]
@@ -1049,6 +1137,78 @@ fn a_meeting_view_reset_drops_the_policy_state_first() {
     assert_eq!(body.matches("reset_meeting_policy_state();").count(), 1);
 }
 
+/// Nobody of a meeting being joined or answered is listed before it has said
+/// whether it hides attendee names (Codex on #1131): the views are empty
+/// from before its chat's members are read, and show who may be shown once
+/// its masking is in force; a call's end, or the next one's start, lets go.
+#[test]
+fn a_meetings_people_wait_for_its_capability() {
+    let src = include_str!("backend_calling.rs");
+    let body = |start: &str, end: &str| {
+        let f = &src[src.find(start).expect(start)..];
+        &f[..f.find(end).unwrap()]
+    };
+    let awaited = "calling::await_capability(true);";
+    for f in ["fn reset_meeting_view(", "fn answer_rung("] {
+        let f = body(f, "\n    }\n");
+        let reset = f.find("reset_meeting_policy_state();").unwrap();
+        let at = f.find(awaited).unwrap();
+        assert!(reset < at && at < f.find("load_call_chat_members();").unwrap());
+        assert_eq!(f.matches(awaited).count(), 1);
+    }
+    assert_eq!(src.matches(awaited).count(), 2);
+    let shown = body("fn show_capability(", "\n    }\n");
+    let masked = shown.find("set_call_identities_masked(").unwrap();
+    assert!(masked < shown.find("calling::await_capability(false);").unwrap());
+    let reset = body("fn reset_meeting_policy_state(", "\n}\n");
+    let forgets = reset.find("calling::forget_awaited();").unwrap();
+    assert!(forgets < reset.find("set_call_identities_masked(false)").unwrap());
+    // A joined one always says it (default: nobody is hidden), before it
+    // shows as connected.
+    let joined = body("fn show_joined(", "\n    }\n");
+    let said = joined
+        .find("\n        self.as_mut().show_capability(v.capability, false);\n")
+        .unwrap();
+    assert!(said < joined.find("calling::set_call_state(").unwrap());
+    assert!(!joined[..said].contains("return"));
+    // An answered meeting that names no capability hides nobody.
+    let answer = body("fn answer_rung(", "\n    }\n");
+    assert!(answer.contains("None => calling::await_capability(false),"));
+    // Every list of the call's people goes through it.
+    for f in [
+        "fn publish_call_people(",
+        "fn set_call_chat_members_json(",
+        "fn set_call_roster_extras_json(",
+        "fn set_call_content_json(",
+    ] {
+        assert!(body(f, "\n}\n").contains("once_said("), "{f}");
+    }
+
+    use crate::backend::{calling, member_names};
+    use cxx_qt_lib::QString;
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    let people = r#"[{"name":"Ada"}]"#;
+    assert_eq!(calling::once_said(people, "[]"), people);
+    calling::await_capability(true);
+    assert_eq!(calling::once_said(people, "[]"), "[]");
+    calling::await_capability(false);
+    assert_eq!(calling::once_said(people, "[]"), people);
+
+    // Over before it said so: what was read of it goes, and a read still
+    // out is no longer wanted. With nothing awaited, it all stays.
+    let invited = r#"{"thread":"19:meeting_a@thread.v2"}"#;
+    for (awaits, kept) in [(false, invited), (true, "{}")] {
+        calling::await_capability(awaits);
+        calling::set_call_roster_extras_json(QString::from(invited));
+        let turn = member_names::CALL.take();
+        calling::forget_awaited();
+        assert_eq!(calling::call_roster_extras_raw(), kept);
+        assert_eq!(member_names::CALL.take() - turn, 1 + u64::from(awaits));
+        assert_eq!(calling::once_said(people, "[]"), people);
+    }
+    calling::set_call_roster_extras_json(QString::from("{}"));
+}
+
 /// Yourself alone is a roster: a hidden-name meeting joined while nobody
 /// else is there keeps its chat masked after the call (Codex).
 #[test]
@@ -1165,7 +1325,7 @@ fn a_url_preview_is_masked_but_its_addresses_kept() {
 
 /// Properties that can name a meeting's people, each with what publishes
 /// it again from republish_people_views.
-const PEOPLE: [(&str, &str); 27] = [
+const PEOPLE: &[(&str, &str)] = &[
     ("messages_json", "show_messages("),
     ("chat_members_json", "show_chat_members("),
     ("calls_json", "shown_calls("),
@@ -1197,13 +1357,15 @@ const PEOPLE: [(&str, &str); 27] = [
 
 /// Masked from its own data (the service marks whom it masks), so it
 /// doesn't change with the masking: the pre-join people.
-const MASKED_BY_ITS_DATA: [&str; 1] = ["prejoin_info_json"];
+const MASKED_BY_ITS_DATA: &[&str] = &["prejoin_info_json"];
 
 /// Identities without names, kept in the call window by design (it acts
 /// on people by id); their photo, card and chat are refused by id
 /// (photo_for, request_profile, load_profile_card), and names come from
 /// the masked roster.
-const IDS_ONLY: [&str; 9] = [
+const IDS_ONLY: &[&str] = &[
+    // (Message ids, each with "edit" or "delete"; TASK-1204.)
+    "failed_actions_json",
     "call_speaker_mri",
     "call_speakers_json",
     "call_speaking_json",
@@ -1221,7 +1383,7 @@ const IDS_ONLY: [&str; 9] = [
 /// attendance views, directory and contact searches (nobody's meeting),
 /// and toasts and status lines (fixed text). The meeting views use none of
 /// the name caches here (`meeting_views_look_up_no_cached_names`).
-const NO_PEOPLE: [&str; 158] = [
+const NO_PEOPLE: &[&str] = &[
     "agent_search_json",
     "agent_store_json",
     "app_about_json",
@@ -1319,6 +1481,8 @@ const NO_PEOPLE: [&str; 158] = [
     "message_action_usage_json",
     "messages_error",
     "mic_device",
+    // Posts' and channels' ids (TASK-1335).
+    "missed_channels_json",
     "my_note_json",
     "my_presence_json",
     "my_status_ends",
@@ -1329,6 +1493,8 @@ const NO_PEOPLE: [&str; 158] = [
     "org_name",
     "other_device_call_json",
     "page_link_json",
+    // A PDF preview's picture address (PdfPages): a number OST counts up.
+    "pages",
     "people_json",
     "people_names_json",
     "people_presence_json",
@@ -1344,6 +1510,7 @@ const NO_PEOPLE: [&str; 158] = [
     "recognition_json",
     "renew_page",
     "report_result",
+    "restart_status",
     "room_meeting_end",
     "room_name",
     "room_qr",
@@ -1383,7 +1550,7 @@ const NO_PEOPLE: [&str; 158] = [
 ];
 
 /// Signals that can name a meeting's people: masked where they're emitted.
-const PEOPLE_SIGNALS: [&str; 10] = [
+const PEOPLE_SIGNALS: &[&str] = &[
     // Suggested replies (one can name someone the meeting hides).
     "smart_replies_ready",
     // An avatar's name looked up by its id (person_name refuses a hidden
@@ -1425,6 +1592,9 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "call_notes_reply",
     "call_switched",
     "camera_off_for_call_limit",
+    // A chat's new name you typed, or that its people changed, or why not:
+    // its id, no person.
+    "chat_changed_here",
     "chat_left",
     "chat_opened",
     "chat_removed",
@@ -1454,7 +1624,12 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "headset_teams_button",
     "headset_transfer_prompt",
     "height_changed",
+    // A held message's own id, and "box", "draft" or "" (TASK-1083).
+    "held_files_back",
+    "held_files_sent",
     "hubble_results",
+    // The meeting that asks something first: its link and title.
+    "join_checks_asked",
     "loop_host_reply",
     "meeting_action_failed",
     "meeting_copilot_ready",
@@ -1494,6 +1669,7 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "setting_failed",
     "setting_saved",
     "share_done",
+    "share_point_signed_in",
     "shared_window_moved",
     "stopped",
     "store_reply",
@@ -1512,6 +1688,7 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "video_tenant_backgrounds_ready",
     "visible_changed",
     "voice_capture_result",
+    "voice_capture_started",
     "web_engine_preloaded",
     "width_changed",
     "work_location_banner",
@@ -1560,7 +1737,7 @@ fn every_published_string_is_classified() {
         .collect();
     assert!(unclassed.is_empty(), "class these signals: {unclassed:?}");
     // (And nothing classed that is gone.)
-    for (p, _) in PEOPLE {
+    for &(p, _) in PEOPLE {
         assert!(props.iter().any(|q| q == p), "{p} is gone");
     }
 }
@@ -1588,7 +1765,7 @@ fn every_people_view_is_republished_from_the_one_list() {
     let all = top
         + &body(calling, "pub(crate) fn republish_call_views()")
         + &body(chat, "pub(crate) fn remask_chat_views()");
-    for (p, publisher) in PEOPLE {
+    for &(p, publisher) in PEOPLE {
         assert!(
             all.contains(publisher),
             "{p}: {publisher} isn't reached from republish_people_views"
@@ -2087,8 +2264,12 @@ fn card_inputs_come_back_from_the_version_shown() {
 /// through note_compliance before admission.
 #[test]
 fn a_lobby_return_keeps_the_recorders_changes() {
-    let src = include_str!("backend.rs");
-    let at = src.find("if let Some((pending, _, _)) = slot").unwrap();
+    assert!(
+        include_str!("backend.rs")
+            .contains("tagged_call_logic::lobby_return_event(&mut slot, &tag, json)")
+    );
+    let src = include_str!("tagged_call_logic.rs");
+    let at = src.find("let (pending, _, _) = slot").unwrap();
     let branch = &src[at..];
     let branch = &branch[..branch.find("lobby_admission(json)").unwrap()];
     assert!(branch.contains("pending.note_compliance(&v)"));
@@ -2280,8 +2461,13 @@ fn the_masking_generation_changes_after_every_view() {
 fn an_answered_call_asks_about_a_reduced_recorder_too() {
     let src = include_str!("backend.rs");
     let at = src.find("async fn fetch_compliance_of(").unwrap();
-    let body = &src[at..at + 3000];
-    assert!(body.contains("a.participants_reply_request(auth)"));
+    let body = &src[at..];
+    let body = &body[..body.find("\n}\n").unwrap()];
+    assert!(body.contains("match compliance_lookup_logic::list_request(&slot, &auth) {"));
+    let logic = include_str!("compliance_lookup_logic.rs");
+    let request = &logic[logic.find("fn list_request(").unwrap()..];
+    let request = &request[..request.find("\n}\n").unwrap()];
+    assert!(request.contains("a.participants_reply_request(auth)"));
 }
 
 /// A bot's message sent for a hidden person (Polls, Workflows: "Ann Lee via
@@ -2329,14 +2515,21 @@ fn a_name_with_a_multi_character_lower_case_is_masked_across_tags() {
         &[],
         "Attendee",
         true,
+        &[],
     );
     assert!(!out.contains("pek") && !out.contains("Kaya"), "{out}");
     assert!(out.contains("Attendee") && out.contains("said hi"), "{out}");
-    // A name that ends inside a character's lower case isn't taken.
+    // An "İ" without its dot is an "i" (TASK-0928).
     let names = vec!["i".to_string()];
     assert_eq!(
-        across_html("<p>İ</p>", &names, &[], "Attendee", true),
-        "<p>İ</p>"
+        across_html("<p>İ</p>", &names, &[], "Attendee", true, &[]),
+        "<p>Attendee</p>"
+    );
+    // A name that ends inside a character's lower case isn't taken.
+    let names = vec!["s".to_string()];
+    assert_eq!(
+        across_html("<p>\u{1e9e}</p>", &names, &[], "Attendee", true, &[]),
+        "<p>\u{1e9e}</p>"
     );
 }
 
@@ -2429,10 +2622,12 @@ fn a_preheat_keeps_the_recorders_entry_from_while_it_is_placed() {
     let at = src.find("async fn on_call_event(").unwrap();
     let event = &src[at..];
     let event = &event[..event.find("\n}\n").unwrap()];
-    let pre = event
-        .find("if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {")
-        .unwrap();
-    let branch = &event[pre..pre + 2600];
+    assert!(event.contains("if tagged_call_logic::preheat_event(&mut slot, &tag, json) {"));
+    let logic = include_str!("tagged_call_logic.rs");
+    let pre = logic.find("pub(super) fn preheat_event(").unwrap();
+    let branch = &logic[pre..];
+    let branch = &branch[..branch.find("\n}\n").unwrap()];
+    assert!(branch.contains("slot.preheat.as_mut().filter(|p| p.tag == tag)"));
     assert!(branch.contains("Some(call) => call.note_compliance(&v),"));
     assert!(branch.contains("p.early.push(v);"));
     assert!(branch.contains("PREHEAT_EARLY_KEPT"));
@@ -2600,7 +2795,14 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     let fetch = &src[at..];
     let fetch = &fetch[..fetch.find("\n}\n").unwrap()];
     assert!(fetch.contains("let Some(call) = compliance_call_key(&slot) else {"));
-    assert!(fetch.contains(".is_none_or(|(b, n)| compliance_departures_of(&call, b) == *n)"));
+    // (The answer is judged by the departures of its own call.)
+    assert!(fetch.contains(
+        "compliance_lookup_logic::answer(&reply, &bots, &departed, |b| {\n                        compliance_departures_of(&call, b)\n"
+    ));
+    let logic = include_str!("compliance_lookup_logic.rs");
+    let answer = &logic[logic.find("pub(super) fn answer(").unwrap()..];
+    let answer = &answer[..answer.find("\n}\n").unwrap()];
+    assert!(answer.contains(".is_none_or(|(b, n)| departures(b) == *n)"));
     let at = src.find("fn note_compliance_departures(").unwrap();
     let note = &src[at..];
     let note = &note[..note.find("\n}\n").unwrap()];
@@ -2613,9 +2815,12 @@ fn a_recorder_back_after_leaving_is_asked_about_anew() {
     let heldev = &heldev[..heldev.find("\n}\n").unwrap()];
     assert!(heldev.contains("tag.unwrap_or_default(),"));
     assert!(heldev.contains("held_compliance_rejoins("));
-    let at = src.find("c.note_reduced_bots(event);").unwrap();
+    assert!(event.contains("tagged_call_logic::note_held_main(&mut slot, event);"));
+    assert!(event.contains("tagged_call_logic::held_main_recorders("));
+    let main = include_str!("tagged_call_logic.rs");
+    let at = main.find("c.note_reduced_bots(event);").unwrap();
     assert!(
-        src[at..at + 2000].contains("held_compliance_rejoins(&tag, &recorders, &reduced, &held)")
+        main[at..at + 2000].contains("held_compliance_rejoins(tag, &recorders, &reduced, &held)")
     );
     let at = src.find("fn held_compliance_rejoins(").unwrap();
     let f = &src[at..];
@@ -2699,13 +2904,17 @@ fn an_unresolved_recorder_goes_with_its_call_on_hold() {
     let at = src.find("async fn route_compliance_answer(").unwrap();
     let route = &src[at..];
     let route = &route[..route.find("\n}\n").unwrap()];
-    assert!(route.contains("if compliance_call_key(&slot).as_deref() == Some(call.as_str()) {"));
+    assert!(route.contains("match compliance_lookup_logic::goes_to(&mut slot, &call, &found) {"));
+    let logic = include_str!("compliance_lookup_logic.rs");
+    let to = &logic[logic.find("pub(super) fn goes_to(").unwrap()..];
+    let to = &to[..to.find("\n}\n").unwrap()];
+    assert!(to.contains("if compliance_call_key(slot).as_deref() == Some(call) {"));
     assert!(route.contains("publish_compliance_then(&qt, found, Some(generation), move || {"));
     assert!(route.contains("compliance_resolved(&call, &said)"));
-    assert!(route.contains(".is_some_and(|(c, _, _)| c.call_tag() == call)"));
+    assert!(to.contains(".is_some_and(|(c, _, _)| c.call_tag() == call)"));
     assert!(route.contains("calling::held_main_compliance()"));
-    assert!(route.contains("call_waiting::compliance_answer_for_held(&mut slot, &call, &found)"));
-    assert!(route.contains("slot.outgoing.is_some() || slot.active.is_some()"));
+    assert!(to.contains("call_waiting::compliance_answer_for_held(slot, call, found)"));
+    assert!(to.contains("slot.outgoing.is_some() || slot.active.is_some()"));
     let at = src.find("fn publish_compliance_then(").unwrap();
     let publish = &src[at..];
     let publish = &publish[..publish.find("\n}\n").unwrap()];
@@ -2736,7 +2945,9 @@ fn a_held_call_asks_about_its_reduced_recorders_when_back() {
     let restore = back.find("this.restore_held_call(ui)").unwrap();
     assert!(back[restore..].contains("fetch_compliance_of_call(&qt, reduced, None)"));
     let backend = include_str!("backend.rs");
-    assert!(backend.contains("c.note_reduced_bots(event);"));
+    assert!(backend.contains("tagged_call_logic::note_held_main(&mut slot, event);"));
+    let main = include_str!("tagged_call_logic.rs");
+    assert!(main.contains("c.note_reduced_bots(event);"));
     let calling = include_str!("backend_calling.rs");
     let at = calling.find("let reduced = main.reduced_bots();").unwrap();
     let back = &calling[at..];
@@ -2984,6 +3195,7 @@ fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
         &[],
         "Attendee",
         true,
+        &[],
     );
     assert_eq!(out, "<p>Hi Attendee!</p>");
     let out = across_html(
@@ -2992,6 +3204,7 @@ fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
         &[],
         "Attendee",
         true,
+        &[],
     );
     assert!(out.contains("Attendee") && !out.contains("Vo"), "{out}");
     let names = vec!["Ann Lee".to_string()];
@@ -2999,16 +3212,28 @@ fn canonical_forms_marks_and_final_sigma_are_matched_as_drawn() {
         "<p>Hi Ann Lee\u{332}</p>",
         "<p>Hi <b>Ann</b> Lee\u{332}</p>",
     ] {
-        let out = across_html(html, &names, &[], "Attendee", true);
+        let out = across_html(html, &names, &[], "Attendee", true, &[]);
         assert!(!out.contains("Lee"), "{html:?}: {out}");
     }
     let names = vec!["Ν\u{3af}κος Παππ\u{3ac}ς".to_string()];
-    let out = across_html("ΝΊΚΟΣ ΠΑΠΠΆΣ said", &names, &[], "Attendee", false);
+    let out = across_html("ΝΊΚΟΣ ΠΑΠΠΆΣ said", &names, &[], "Attendee", false, &[]);
     assert_eq!(out, "Attendee said");
+    // An accent is left out (TASK-0928), but a name ending inside the letters
+    // of one character ("ﬁ" is "fi", "ß" "ss") isn't taken.
     let names = vec!["Jose".to_string()];
     assert_eq!(
-        across_html("<p>Jos\u{e9}</p>", &names, &[], "Attendee", true),
-        "<p>Jos\u{e9}</p>"
+        across_html("<p>Jos\u{e9}</p>", &names, &[], "Attendee", true, &[]),
+        "<p>Attendee</p>"
+    );
+    let names = vec!["f".to_string()];
+    assert_eq!(
+        across_html("<p>\u{fb01}</p>", &names, &[], "Attendee", true, &[]),
+        "<p>\u{fb01}</p>"
+    );
+    let names = vec!["Gros".to_string()];
+    assert_eq!(
+        across_html("<p>Gro\u{df}</p>", &names, &[], "Attendee", true, &[]),
+        "<p>Gro\u{df}</p>"
     );
 }
 
@@ -3094,7 +3319,7 @@ use Name::*;
 
 /// Words that look like they name someone (besides keys ending in "name"
 /// or "names").
-const NAME_WORDS: [&str; 36] = [
+const NAME_WORDS: &[&str] = &[
     "owner",
     "speaker",
     "from",
@@ -3270,7 +3495,7 @@ fn every_name_like_field_is_classified() {
     // Each class holds: a paired name is one its identity's masking
     // overwrites (or empties); a bare one is under the bare-name rule.
     let mask = include_str!("backend_identity_mask.rs");
-    for (k, class) in NAME_FIELDS {
+    for &(k, ref class) in NAME_FIELDS {
         match class {
             Paired(id) => assert!(
                 name_keys(id, true)
@@ -3291,7 +3516,7 @@ fn every_name_like_field_is_classified() {
 
 /// Every name-like field the app builds, and how a meeting that hides
 /// attendees' names shows it (every_name_like_field_is_classified).
-const NAME_FIELDS: [(&str, Name); 160] = [
+const NAME_FIELDS: &[(&str, Name)] = &[
     ("__typename", NotPeople("a GraphQL type tag")),
     (
         "actor",
@@ -3380,6 +3605,12 @@ const NAME_FIELDS: [(&str, Name); 160] = [
         ),
     ),
     ("channelOrganizationName", NotPeople("an organization")),
+    (
+        "chat_name",
+        NotPeople(
+            "a waiting change's chat as the chat list names it, kept on this device for the next start's notice; never in a meeting's views (TASK-1179)",
+        ),
+    ),
     (
         "chatName",
         NotPeople("a chat's name (its topic: text, scrubbed)"),
@@ -3601,6 +3832,10 @@ const NAME_FIELDS: [(&str, Name); 160] = [
         "participant",
         Identity("a call's participant object ({id})"),
     ),
+    (
+        "peer",
+        NotPeople("whether live transcript rows came from a 1:1 call's other side: a yes or no"),
+    ),
     ("peer_name", Paired("peer_mri")),
     (
         "plain_name",
@@ -3765,6 +4000,12 @@ const NAME_FIELDS: [(&str, Name); 160] = [
         "userDisplayName",
         NotPeople("your own name, to an app or a room"),
     ),
+    (
+        "userName",
+        Shown(
+            "a quote's author in Teams' draft card (api::draft_quote), not a view: read into the draft's quote, which its box gets through shown_quote",
+        ),
+    ),
     ("username", NotPeople("your own sign-in")),
     ("userPrincipalName", Paired("id")),
     (
@@ -3922,12 +4163,19 @@ fn default_ignorable_characters_inside_a_name_dont_hide_it() {
         '\u{34f}',
     ] {
         let html = format!("<p>Hi An{c}n Lee</p>");
-        let out = across_html(&html, &names, &[], "Attendee", true);
+        let out = across_html(&html, &names, &[], "Attendee", true, &[]);
         // (The character itself may stay: it's drawn as nothing.)
         let drawn: String = out.chars().filter(|c| !invisible(*c)).collect();
         assert_eq!(drawn, "<p>Hi Attendee</p>", "U+{:04X}", c as u32);
     }
-    let out = across_html("<p>Hi An&#8291;n Lee</p>", &names, &[], "Attendee", true);
+    let out = across_html(
+        "<p>Hi An&#8291;n Lee</p>",
+        &names,
+        &[],
+        "Attendee",
+        true,
+        &[],
+    );
     assert!(
         out.starts_with("<p>Hi Attendee") && !out.contains("Ann") && !out.contains("Lee"),
         "{out}"
@@ -4029,7 +4277,7 @@ fn every_people_view_is_republished_from_what_was_read() {
     let all = body(backend, "pub(crate) fn republish_people_views()")
         + &body(calling, "pub(crate) fn republish_call_views()")
         + &body(chat, "pub(crate) fn remask_chat_views()");
-    for (p, _) in PEOPLE {
+    for &(p, _) in PEOPLE {
         // (A profile card is never unmasked: one for someone now hidden
         // becomes the hidden one, and a card is opened again to show more.)
         if p == "profile_card_json" {
@@ -4045,7 +4293,7 @@ fn every_people_view_is_republished_from_what_was_read() {
 /// The QML that keeps what a signal naming people brought (an answer, a
 /// bubble) and doesn't let go of it on a masking change: none of a
 /// meeting's people, by why.
-const SIGNAL_RECEIVERS: [(&str, &str); 35] = [
+const SIGNAL_RECEIVERS: &[(&str, &str)] = &[
     (
         "Avatar.qml",
         "a name looked up by the avatar's id: person_name refuses a hidden person's, and a hidden person's id is a token",
@@ -4116,7 +4364,7 @@ fn every_people_signals_receiver_lets_go_on_a_masking_change() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
-        for s in PEOPLE_SIGNALS {
+        for &s in PEOPLE_SIGNALS {
             let camel: String = s
                 .split('_')
                 .map(|w| w[..1].to_ascii_uppercase() + &w[1..])
@@ -4171,7 +4419,7 @@ use QmlCopy::*;
 /// Whether a property or field named `k` looks like it holds a person's
 /// name.
 fn qml_name_like(k: &str) -> bool {
-    const WORDS: [&str; 41] = [
+    const WORDS: &[&str] = &[
         "owner",
         "speaker",
         "from",
@@ -4214,7 +4462,7 @@ fn qml_name_like(k: &str) -> bool {
         "speakers",
         "fetched",
     ];
-    const ENDS: [&str; 10] = [
+    const ENDS: &[&str] = &[
         "people",
         "members",
         "users",
@@ -4386,6 +4634,7 @@ struct QmlScan {
     arrow: regex::Regex,
     assign: regex::Regex,
     push: regex::Regex,
+    keyed: regex::Regex,
     id: regex::Regex,
     object: regex::Regex,
     person: regex::Regex,
@@ -4404,6 +4653,7 @@ impl QmlScan {
             arrow: re(r"^(?:\(([\w\s,]*)\)|([A-Za-z_]\w*))\s*=>\s*(\{?)"),
             assign: re(r"^([A-Za-z_][\w.]*)(\[[^\]\n]*\])?\s*="),
             push: re(r"^([A-Za-z_][\w.]*)\.push\("),
+            keyed: re(r"^KeyedRows\.sync\(\s*[\w.]+\s*,\s*([A-Za-z_][\w.]*)"),
             id: re(r"^id\s*:\s*([A-Za-z_]\w*)"),
             object: re(r"(?:^|[^\w.])([A-Z]\w*(?:\.[A-Z]\w*)*)\s*$"),
             // A person's own fields, and the models that list people
@@ -4426,7 +4676,8 @@ impl QmlScan {
     /// a binding, a declaration or a comparison) or a `push` into a
     /// property or field (not a function's own variable) whose name looks
     /// like a person's, or of a value that reads a person's fields or a
-    /// model of people. `popups`: the popup types.
+    /// model of people; and every list of rows kept in place (keyed_rows.js
+    /// copies each row into its store). `popups`: the popup types.
     fn sites(&self, src: &str, popups: &std::collections::BTreeSet<String>) -> Vec<QmlSite> {
         let code = qml_code(src);
         let b = code.as_bytes();
@@ -4547,6 +4798,11 @@ impl QmlScan {
                     target.split('.').next().unwrap_or_default().to_string()
                 }
             };
+            if let Some(m) = self.keyed.captures(rest) {
+                found.push((key(&m[1]), line_of(i), in_popup));
+                i += m[0].len();
+                continue;
+            }
             if let Some(m) = self.assign.captures(rest)
                 && !matches!(code.as_bytes().get(i + m[0].len()), Some(b'=' | b'>'))
             {
@@ -4615,7 +4871,7 @@ impl QmlScan {
 /// is one (`files`: each file's type and its source).
 fn qml_popup_types(files: &[(String, String)]) -> std::collections::BTreeSet<String> {
     let root = regex::Regex::new(r"(?m)^([A-Z][\w.]*)\s*\{").unwrap();
-    let roots: Vec<(String, String)> = files
+    let mut roots: Vec<(String, String)> = files
         .iter()
         .filter_map(|(t, src)| {
             let code = qml_code(src);
@@ -4626,6 +4882,17 @@ fn qml_popup_types(files: &[(String, String)]) -> std::collections::BTreeSet<Str
             ))
         })
         .collect();
+    // (And a file's own components: `component KeyedMenu: Popup {`.)
+    let inline =
+        regex::Regex::new(r"(?m)^\s*component\s+([A-Z]\w*)\s*:\s*([A-Z][\w.]*)\s*\{").unwrap();
+    for (_, src) in files {
+        for c in inline.captures_iter(&qml_code(src)) {
+            roots.push((
+                c[1].to_string(),
+                c[2].rsplit('.').next().unwrap_or_default().to_string(),
+            ));
+        }
+    }
     let mut popups: std::collections::BTreeSet<String> =
         ["Popup", "Menu", "Dialog", "Drawer", "ToolTip"]
             .into_iter()
@@ -4723,7 +4990,7 @@ fn every_qml_copy_of_names_is_classified() {
             .unwrap()
             .1
     };
-    for (f, keys, class) in &QML_OPAQUE_COPIES {
+    for (f, keys, class) in QML_OPAQUE_COPIES {
         let code = qml_code(source(f));
         for k in *keys {
             let assigned =
@@ -4739,7 +5006,7 @@ fn every_qml_copy_of_names_is_classified() {
             listed.insert((f.to_string(), k.to_string()), class);
         }
     }
-    for (f, keys, class) in &QML_NAME_COPIES {
+    for (f, keys, class) in QML_NAME_COPIES {
         for k in *keys {
             assert!(
                 listed
@@ -4836,6 +5103,7 @@ Item {
         function show(p) { held = p.email }
     }
     function open(p) { menu.who = p }
+    function sync() { KeyedRows.sync(rowModel, root.rowStore, rowState, rows, "") }
 }
 "#;
     let sites: Vec<(String, bool)> = scan
@@ -4854,6 +5122,7 @@ Item {
             ("box.title".to_string(), false),
             ("held".to_string(), true),
             ("menu.who".to_string(), true),
+            ("rowStore".to_string(), false),
         ]
     );
     assert!(qml_name_like("organizerName") && qml_name_like("who") && !qml_name_like("count"));
@@ -4898,7 +5167,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
+const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -4931,7 +5200,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     ),
     (
         "AudioTestDialog.qml",
-        &["speaker"],
+        &["speaker", "testedSpeakers"],
         NotMeeting("an audio device"),
     ),
     (
@@ -5032,6 +5301,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     ),
     (
         "CallWindow.qml",
+        &["sharedFrom"],
+        NotMeeting("the monitor a share began on"),
+    ),
+    (
+        "CallWindow.qml",
         &["win.transferringTo", "transferringTo"],
         NotMeeting("a 1:1 call's consulted person (a call, not a meeting)"),
     ),
@@ -5071,16 +5345,27 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         &["dlg.allowed", "dlg.domains"],
         NotMeeting("a channel's email settings"),
     ),
-    ("ChannelFiles.qml", &["trail"], NotMeeting("a folder trail")),
+    (
+        "ChannelFiles.qml",
+        &["trail", "uploadNames"],
+        NotMeeting("a folder trail, and the folders uploaded to"),
+    ),
     (
         "ChannelMeetingsPane.qml",
-        &["pane.roster", "pane.organizer", "personList.currentIndex"],
-        NotMeeting("a channel's meeting organizers (a filter you choose)"),
+        &["pane.roster", "pane.organizer", "marked"],
+        NotMeeting(
+            "a channel's meeting organizers (a filter you choose), and the one the arrows went to",
+        ),
     ),
     (
         "ChannelMenu.qml",
         &["leaveDialog.lastOwner"],
         NotMeeting("whether you're a team's last owner"),
+    ),
+    (
+        "ChannelMenu.qml",
+        &["teamName"],
+        NotMeeting("the team whose channel a dialog was opened for"),
     ),
     ("ChannelPageTab.qml", &["pageName"], NotMeeting("a page")),
     (
@@ -5088,6 +5373,13 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         &["rattach.context"],
         Reloaded(
             "the chat's last three messages as it shows them (masked), read again each time the attach menu opens",
+        ),
+    ),
+    (
+        "ChannelPosts.qml",
+        &["postStore", "card.shownStore"],
+        Reloaded(
+            "a channel's or a meeting chat's posts as published (masked), row by row: a changed one is read again",
         ),
     ),
     (
@@ -5119,14 +5411,19 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         NotMeeting("a team"),
     ),
     (
+        "ChatSharedTab.qml",
+        &["by"],
+        NotMeeting("your own id as a file dialog opens"),
+    ),
+    (
+        "ChatWindow.qml",
+        &["win.chatName"],
+        NotMeeting("the new name you gave the chat in its window"),
+    ),
+    (
         "ClipEffectPanels.qml",
         &["fx.backdrop"],
         NotMeeting("a video clip's backdrop"),
-    ),
-    (
-        "CloudAttach.qml",
-        &["pending"],
-        NotMeeting("files being attached"),
     ),
     (
         "CloudPicker.qml",
@@ -5159,8 +5456,8 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     ),
     (
         "ComposeBox.qml",
-        &["input.cursorPosition", "current"],
-        NotMeeting("a cursor position and a list's index"),
+        &["input.cursorPosition", "marked", "mentionPicker.marked"],
+        NotMeeting("a cursor position, and the @ suggestion the arrows went to"),
     ),
     (
         "ComposeBox.qml",
@@ -5168,9 +5465,9 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         NotMeeting("a bot's commands"),
     ),
     (
-        "ConnectorCard.qml",
-        &["factMetrics.text"],
-        NotMeeting("a connector card's facts"),
+        "ConfirmDialog.qml",
+        &["contentItem.Accessible.name"],
+        InPopup("its own title and text, bound, for a screen reader"),
     ),
     (
         "ContextlessDialog.qml",
@@ -5240,6 +5537,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
             "lastName",
             "dlg.pickMembers",
             "dlg.channelNames",
+            "customPage.names",
         ],
         NotMeeting("a new team and its members"),
     ),
@@ -5247,6 +5545,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         "CustomEmojiAdd.qml",
         &["sourceName"],
         NotMeeting("an emoji's file"),
+    ),
+    (
+        "DetailsPane.qml",
+        &["feedStore"],
+        NotMeeting("a file's activity and comments"),
     ),
     (
         "DiscoverView.qml",
@@ -5304,8 +5607,8 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     ),
     (
         "FindPane.qml",
-        &["pane.person"],
-        NotMeeting("a filter you chose"),
+        &["pane.person", "marked"],
+        NotMeeting("a filter you chose, and the person the arrows went to"),
     ),
     (
         "GroupPictureDialog.qml",
@@ -5325,11 +5628,6 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
             "imageLightbox.sender = m ?",
             "the picture viewer's sender, named again from the message as it shows now",
         ),
-    ),
-    (
-        "JoinTeamPage.qml",
-        &["codeError.text"],
-        NotMeeting("a team"),
     ),
     (
         "KeptBoxes.qml",
@@ -5411,6 +5709,13 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         NotMeeting("the meeting form you fill in (your invitees)"),
     ),
     (
+        "MeetingPeoplePicker.qml",
+        &["marked"],
+        NotMeeting(
+            "the invitee the arrows went to in the organizer's own options, whose masking never tightens",
+        ),
+    ),
+    (
         "MeetingRecapsView.qml",
         &["people"],
         InPopup("a recap's people list"),
@@ -5485,6 +5790,18 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         InPopup("the participant menu's person"),
     ),
     (
+        "PeoplePane.qml",
+        &["rosterStore"],
+        Reloaded(
+            "the roster as published (masked), row by row: a changed name is read again (tst_people_pane_keys.qml)",
+        ),
+    ),
+    (
+        "PeoplePane.qml",
+        &["rowStore"],
+        InPopup("the menus' rows: what they do, nobody's name"),
+    ),
+    (
         "PeopleTagPicker.qml",
         &["picked", "marked"],
         NotMeeting("the people you pick for a tag, and the match the arrows went to"),
@@ -5494,7 +5811,6 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         &[
             "view",
             "catFlyout.contact",
-            "deleteDialog.contact",
             "addDialog.results",
             "person",
             "fFirst.text",
@@ -5504,19 +5820,24 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         NotMeeting("your contacts"),
     ),
     (
+        "PendingRequestsView.qml",
+        &["asked"],
+        NotMeeting("the people who asked to join a team, by their ids"),
+    ),
+    (
         "PersonalCloudPicker.qml",
         &["path"],
         NotMeeting("a folder trail"),
     ),
     (
         "PersonalEventPage.qml",
-        &["fPeople", "peopleKnown", "optionsDialog.people"],
+        &["fPeople", "peopleKnown", "optionsDialog.people", "who"],
         NotMeeting("your own event's people"),
     ),
     (
         "PersonalFilesTab.qml",
-        &["conflictDialog.name"],
-        NotMeeting("a file"),
+        &["by", "conflictDialog.name"],
+        NotMeeting("your own id as a file dialog opens, and a file"),
     ),
     (
         "PersonalPeopleView.qml",
@@ -5539,6 +5860,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
         "PostThread.qml",
         &["compose.quote"],
         NotMeeting("a channel post's quote (a channel's posts, not a meeting chat)"),
+    ),
+    (
+        "PostThread.qml",
+        &["win.replyStore"],
+        Reloaded("a post's replies as published (masked), row by row: a changed one is read again"),
     ),
     (
         "PreJoin.qml",
@@ -5633,6 +5959,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     ),
     ("TeamActionDialog.qml", &["teamName"], NotMeeting("a team")),
     (
+        "TeamAppsView.qml",
+        &["from"],
+        NotMeeting("the team or chat an app belongs to"),
+    ),
+    (
         "TeamSettingsView.qml",
         &["open"],
         NotMeeting("a team's settings sections"),
@@ -5644,9 +5975,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
             "slashPerson",
             "topPeople",
             "field.text",
-            "notePicker.current",
+            "marked",
         ],
-        NotMeeting("go-to and search people (the directory)"),
+        NotMeeting(
+            "go-to and search people (the directory), and the person the arrows went to in the status note's @ list",
+        ),
     ),
     (
         "TransferDialog.qml",
@@ -5689,7 +6022,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
 /// backend answer kept whole: `smartReplies = JSON.parse(json)`): #425's
 /// manual sweep found them, and each must still be assigned where it says
 /// (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_OPAQUE_COPIES: [(&str, &[&str], QmlCopy); 9] = [
+const QML_OPAQUE_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     (
         "CallWindow.qml",
         &["controlAlert"],
@@ -5709,6 +6042,11 @@ const QML_OPAQUE_COPIES: [(&str, &[&str], QmlCopy); 9] = [
         Reloaded("reactions by the reacting person's id (no names), sent again with each update"),
     ),
     (
+        "CloudAttach.qml",
+        &["pending"],
+        NotMeeting("files being attached"),
+    ),
+    (
         "Conversation.qml",
         &["smartReplies"],
         LetGo(
@@ -5723,6 +6061,11 @@ const QML_OPAQUE_COPIES: [(&str, &[&str], QmlCopy); 9] = [
             "w.reloadForMasking()",
             "every open recap loads again through the masking",
         ),
+    ),
+    (
+        "PeopleView.qml",
+        &["markedKey"],
+        NotMeeting("the directory's match the arrows went to, in Add to contacts"),
     ),
     (
         "MeetingRecapsView.qml",
@@ -5972,7 +6315,12 @@ fn a_failed_recorder_lookup_is_tried_again() {
         3,
         "both failures retry, and a reply that leaves a bot unresolved"
     );
-    assert!(body.contains("let missing = unresolved_compliance_bots(&bots, &found,"));
+    assert!(body.contains("compliance_lookup_logic::Answer { found, missing } ="));
+    assert!(body.contains("retry_compliance_of(&qt, missing, call, attempt);"));
+    let logic = include_str!("compliance_lookup_logic.rs");
+    let answer = &logic[logic.find("pub(super) fn answer(").unwrap()..];
+    let answer = &answer[..answer.find("\n}\n").unwrap()];
+    assert!(answer.contains("let missing = unresolved_compliance_bots(bots, &found,"));
     // A bot the answer resolves isn't asked again; one it leaves out is,
     // unless it left meanwhile.
     use crate::backend::unresolved_compliance_bots;
@@ -6202,10 +6550,17 @@ fn compatibility_forms_and_case_folding_dont_hide_a_name() {
     assert_eq!(fold("ﬁona"), fold("FIONA"));
     assert_eq!(fold("Straße"), fold("STRASSE"));
     let names = vec!["Ann Lee".to_string()];
-    let out = across_html("<p>Hi Ａｎｎ Ｌｅｅ!</p>", &names, &[], "Attendee", true);
+    let out = across_html(
+        "<p>Hi Ａｎｎ Ｌｅｅ!</p>",
+        &names,
+        &[],
+        "Attendee",
+        true,
+        &[],
+    );
     assert_eq!(out, "<p>Hi Attendee!</p>");
     let names = vec!["Fiona Groß".to_string()];
-    let out = across_html("<p>Hi ﬁona GROSS!</p>", &names, &[], "Attendee", true);
+    let out = across_html("<p>Hi ﬁona GROSS!</p>", &names, &[], "Attendee", true, &[]);
     assert_eq!(out, "<p>Hi Attendee!</p>");
     // Through the masking: plain text too.
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -6333,9 +6688,13 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
     assert_eq!(resumed_role(&[p(me, "")], me), None);
     assert_eq!(resumed_role(&[p(ANN, "presenter")], me), None);
     let src = include_str!("backend.rs");
-    assert!(src.contains(
-        "let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());"
-    ));
+    assert!(
+        src.contains(
+            "tagged_call_logic::held_main_self(json, crate::backend::user_mri_any_thread)"
+        )
+    );
+    let main = include_str!("tagged_call_logic.rs");
+    assert!(main.contains(".map(|delta| held_main_roster_self(delta, &me()))"));
     assert!(
         src.contains(
             "if listed_role.is_none() {\n                this.as_mut().apply_roster(mine);"
@@ -6347,7 +6706,8 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
     let held = &held[..held
         .find("// A live meeting the Live meetings dialog watches.")
         .unwrap()];
-    assert!(held.contains("if c.apply_capability(event) {"));
+    assert!(held.contains("tagged_call_logic::note_held_main(&mut slot, event);"));
+    assert!(main.contains("if c.apply_capability(event) {"));
     assert!(include_str!("backend_calling.rs").contains("let view = JoinedView::of(&main);"));
 }
 
@@ -7959,8 +8319,20 @@ fn a_joined_calls_names_are_learned_by_its_masking() {
 fn the_joined_calls_lists_lose_their_real_names_unless_you_present() {
     let backend = include_str!("backend.rs");
     let seed = &backend[backend.find("fn seed_roster(").unwrap()..];
-    let strip = seed.find("list_names_for_role(").unwrap();
-    assert!(strip < seed.find("roster::list_additions(").unwrap());
+    let seed = &seed[..seed.find("\n}\n").unwrap()];
+    // (roster_seed_logic::missing takes them out, then filters.)
+    let logic = include_str!("roster_seed_logic.rs");
+    let missing = &logic[logic.find("pub(super) fn missing(").unwrap()..];
+    let missing = &missing[..missing.find("\n}\n").unwrap()];
+    assert!(
+        missing.find("list_names_for_role(").unwrap()
+            < missing.find("roster::list_additions(").unwrap()
+    );
+    let strip = seed.find("roster_seed_logic::missing(").unwrap();
+    assert!(
+        strip < seed.find("apply_roster(missing)").unwrap(),
+        "seed_roster: only what is left of the list is applied"
+    );
     // (Its names noted for the masking before the real ones go and the
     // filter drops anyone: Codex.)
     let noted = seed
@@ -8700,9 +9072,9 @@ fn masking_time_for_a_message_and_a_history() {
 
 /// TASK-0903 (the coordinator): text all in ASCII takes the one-folding
 /// path, and masks as the full pass does. A hidden "Zoë Lee" written "Zoe
-/// Lee" is kept either way (an accent is part of a name, on main too); a
-/// hidden "Νick Moss" (a Greek capital in the name itself) written "Nick
-/// Moss" is masked either way.
+/// Lee" is masked either way (TASK-0928), a "Zoey Lee" kept; a hidden "Νick
+/// Moss" (a Greek capital in the name itself) written "Nick Moss" is masked
+/// either way.
 #[test]
 fn the_ascii_path_masks_as_the_full_pass_does() {
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
@@ -8728,6 +9100,7 @@ fn the_ascii_path_masks_as_the_full_pass_does() {
         // elsewhere (both foldings): the same outcome.
         for (ascii, full) in [
             ("Hi Zoe Lee", "Hi Zoe Lee \u{e9}"),
+            ("Hi Zoey Lee", "Hi Zoey Lee \u{e9}"),
             ("Hi Nick Moss", "Hi Nick Moss \u{e9}"),
         ] {
             let a = masked(ascii, html);
@@ -8738,7 +9111,8 @@ fn the_ascii_path_masks_as_the_full_pass_does() {
                 "{ascii}: {a} / {f}"
             );
         }
-        assert!(!masked("Hi Zoe Lee", html).contains("Attendee"));
+        assert!(masked("Hi Zoe Lee", html).contains("Attendee"));
+        assert!(!masked("Hi Zoey Lee", html).contains("Attendee"));
         assert!(masked("Hi Zo\u{eb} Lee", html).contains("Attendee"));
         assert!(masked("Hi Nick Moss", html).contains("Attendee"));
     }
@@ -9175,7 +9549,7 @@ fn data_channel_events_name_no_hidden_person() {
     let event = body(include_str!("backend.rs"), "async fn on_call_event(");
     for way in [
         "this.as_mut().show_captions(captions);",
-        "this.show_transcript(rows, false);",
+        "this.show_live_transcript(rows, peer);",
         "this.as_mut().receive_rtt(source, text, own)",
     ] {
         assert_eq!(event.matches(way).count(), 1, "{way}");
@@ -9191,4 +9565,293 @@ fn data_channel_events_name_no_hidden_person() {
         );
     }
     forget();
+}
+
+/// Text with a "<" and a ">" that is drawn as plain text (a caption, a
+/// chat list's row) loses a hidden name between them too, and so does a
+/// tag's attribute; an attribute that is an address (a link) stays.
+#[test]
+fn a_hidden_name_between_angle_brackets_goes() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "x <Ann Lee> hi" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "a > b <Ann Lee" },
+        { "id": "19:x@thread.v2", "preview": "see <Ann Lee>" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER, "html": "<p title=\"Ann Lee\">hi</p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "x <Attendee> hi");
+    assert_eq!(v[1]["text"], "a > b <Attendee");
+    assert_eq!(v[2]["preview"], "see <Attendee>");
+    assert_eq!(v[3]["html"], "<p title=\"Attendee\">hi</p>");
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!({ "html": "<p><a href=\"https://example.com/?who=Ann\">x</a> <span title='Ann'>y</span></p>" });
+    m.scrub(&mut v, false);
+    assert_eq!(
+        v["html"],
+        "<p><a href=\"https://example.com/?who=Ann\">x</a> <span title='Attendee'>y</span></p>"
+    );
+    // A real tag keeps its element name and its attribute names, as the
+    // sanitizer writes them, whoever is called so; the same word typed
+    // with its capital in plain text goes.
+    let m = mask_of(
+        true,
+        &[
+            json!({ "id": ANN, "name": "Li", "identity_masked": true }),
+            json!({ "id": BOB, "name": "Color", "identity_masked": true }),
+        ],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!([
+        { "sender": "Pat", "sender_mri": PRESENTER, "html": "<ul><li>a</li></ul>" },
+        { "sender": "Pat", "sender_mri": PRESENTER, "html": "<p><font color=\"red\" title=\"Color\">x</font></p>" },
+        { "userId": PRESENTER, "name": "Pat", "text": "x <Li> hi" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["html"], "<ul><li>a</li></ul>");
+    assert_eq!(
+        v[1]["html"],
+        "<p><font color=\"red\" title=\"Attendee\">x</font></p>"
+    );
+    assert_eq!(v[2]["text"], "x <Attendee> hi");
+}
+
+/// An address is known by its scheme in any case, as a link is opened in
+/// any (html_safe::link_ok): it stays as written, as a whole value and in a
+/// tag. Text that only looks like one loses the name.
+#[test]
+fn an_address_is_known_by_its_scheme_in_any_case() {
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let seen = |value: &str| {
+        let mut v = json!([
+            { "sender": "Pat", "sender_mri": PRESENTER, "text": value },
+            { "sender": "Pat", "sender_mri": PRESENTER,
+              "html": format!("<p><a href=\"{value}\">Ann</a></p>") },
+        ]);
+        m.scrub(&mut v, false);
+        let html = v[1]["html"].as_str().unwrap();
+        let href = html
+            .strip_prefix("<p><a href=\"")
+            .and_then(|h| h.strip_suffix("\">Attendee</a></p>"))
+            .unwrap_or_else(|| panic!("{value}: {html}"));
+        (v[0]["text"].as_str().unwrap().to_string(), href.to_string())
+    };
+    let links = [
+        "https://example.test/?who=Ann",
+        "HTTPS://example.test/?who=Ann",
+        "HtTp://example.test/?who=Ann",
+        "Mailto:pat@example.test?subject=Ann",
+        "MAILTO:pat@example.test?subject=Ann",
+    ];
+    for link in links {
+        assert!(teams_cli::html_safe::link_ok(link), "{link}");
+    }
+    let others = [
+        "File:///tmp/who=Ann",
+        "MSTeams:/l/chat/0/0?topicName=Ann",
+        "msteams:?who=Ann",
+        "DATA:text/plain,Ann",
+        "/l/chat?at=1:2&who=Ann",
+    ];
+    for address in links.into_iter().chain(others) {
+        let kept = (address.to_string(), address.to_string());
+        assert_eq!(seen(address), kept, "{address}");
+    }
+    for text in [
+        "Https:Ann",
+        "http:Ann",
+        "File:Ann",
+        "Data:Ann",
+        "data:Ann,Ann",
+        "Msteams:Ann",
+        "Mailto-Ann",
+        "Note:Ann",
+        "xhttps://example.test/?who=Ann",
+    ] {
+        let without = text.replace("Ann", "Attendee");
+        assert_eq!(seen(text), (without.clone(), without), "{text}");
+    }
+}
+
+/// A hidden name written right beside text in a script with no spaces
+/// between its words (Chinese, Japanese) goes, in plain text and across
+/// markup, and so does a name written in such a script.
+#[test]
+fn a_hidden_name_beside_text_with_no_spaces_goes() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "说Ann Lee来了" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann Leeさん" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER, "html": "<p>说<b>Ann</b> <b>Lee</b>来了</p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "说Attendee来了");
+    assert_eq!(v[1]["text"], "Attendeeさん");
+    let html = v[2]["html"].as_str().unwrap();
+    assert!(
+        html.contains("Attendee") && !html.contains("Ann") && !html.contains("Lee"),
+        "{html}"
+    );
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "王伟", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!({ "text": "王伟来了" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "Attendee来了");
+    // A name of one such letter is a word's part beside another of them:
+    // it goes only on its own.
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "明", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat", "text": "明天见" },
+        { "sender": "Pat", "sender_mri": PRESENTER, "html": "<p>明天见</p>" },
+        { "userId": PRESENTER, "name": "Pat", "text": "明, hi" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "明天见");
+    assert_eq!(v[1]["html"], "<p>明天见</p>");
+    assert_eq!(v[2]["text"], "Attendee, hi");
+}
+
+/// A NUL (or another control character, drawn as nothing) beside or
+/// inside a hidden name doesn't keep it: not as the marker a longer shown
+/// name's search used, nor as a split.
+#[test]
+fn a_hidden_name_with_a_control_character_goes() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "\u{0}Ann Lee hi" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann L\u{0}ee hi" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann\u{1} Lee hi" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "\u{0}Attendee hi");
+    assert_eq!(v[1]["text"], "Attendee hi");
+    assert_eq!(v[2]["text"], "Attendee hi");
+    // (A longer shown name is still found where it is, not where a NUL in
+    // the text stands.)
+    assert_eq!(
+        word_spans("\u{0}Pat Presenter and Ann Lee", "Pat Presenter"),
+        [(1, 14)]
+    );
+    let mut v = json!({ "text": "\u{0}Pat Presenter and Ann Lee" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "\u{0}Pat Presenter and Attendee");
+}
+
+/// A recap's speaker with no object id is a bare name: shown only when the
+/// roster shows it, whether or not OST ever learned it.
+#[test]
+fn a_recap_speaker_with_no_id_is_a_bare_name() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let list = json!({ "days": [{ "day": "2026-12-16", "meetings": [
+        { "threadId": THREAD, "subject": "Sync",
+          "speakers": [ { "displayName": "Dee Unknown", "objectId": "", "tenantId": "" },
+                        { "displayName": "Pat Presenter", "objectId": "", "tenantId": "" } ] }
+    ] }] });
+    let out: Value = serde_json::from_str(&recap_meetings(&list.to_string())).unwrap();
+    let m = &out["days"][0]["meetings"][0];
+    assert_eq!(m["speakers"][0]["displayName"], "Attendee");
+    assert_eq!(m["speakers"][1]["displayName"], "Pat Presenter");
+    let row = json!({ "speakers": [ { "displayName": "Dee Unknown", "objectId": "" } ] });
+    let out: Value = serde_json::from_str(&recap_bare_names(THREAD, &row.to_string())).unwrap();
+    assert_eq!(out["speakers"][0]["displayName"], "Attendee");
+    forget();
+}
+
+/// A hidden name written with a run of white space inside it leaves no
+/// blank behind its label.
+#[test]
+fn a_hidden_name_with_two_spaces_leaves_no_blank() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "hello Ann  Lee, welcome" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER, "html": "<p>hello Ann  Lee, welcome</p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "hello Attendee, welcome");
+    assert_eq!(v[1]["html"], "<p>hello Attendee, welcome</p>");
+}
+
+/// A hidden name with a space in it can't be part of an address: in a file
+/// name it goes ("_", "@", "/", "\\" and "." are its edges), also written
+/// with a no-break space; an address in a link, or written with "%20",
+/// stays, and a one-word name in an address stays as before.
+#[test]
+fn a_hidden_name_with_a_space_goes_from_a_file_name() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "see Ann Lee.pdf" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "notes_Ann Lee_old and /Ann Lee/ and Ann Lee@home" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "see Ann\u{a0}Lee.pdf" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "see https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER,
+          "html": "<p><a href=\"https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf\">Ann Lee.pdf</a></p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "see Attendee.pdf");
+    assert_eq!(
+        v[1]["text"],
+        "notes_Attendee_old and /Attendee/ and Attendee@home"
+    );
+    assert_eq!(v[2]["text"], "see Attendee.pdf");
+    assert_eq!(
+        v[3]["text"],
+        "see https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf"
+    );
+    assert_eq!(
+        v[4]["html"],
+        "<p><a href=\"https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf\">Attendee.pdf</a></p>"
+    );
+    // Twice in one unbroken file name: both go. An address without a
+    // scheme ("www.") is read as text, on purpose: the name in it goes.
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann Lee_Ann Lee.pdf" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "www.contoso.com/Ann Lee.pdf" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Attendee_Attendee.pdf");
+    assert_eq!(v[1]["text"], "www.contoso.com/Attendee.pdf");
+    // A one-word name stays in an address as before.
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!({ "text": "ann.lee, ann@contoso.com, ann_contoso_com" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "ann.lee, ann@contoso.com, ann_contoso_com");
 }

@@ -207,7 +207,7 @@ Item {
         property bool stateLabel: true
         signal toggled(bool on)
         width: 40 + (stateLabel ? 12 + stateText.implicitWidth : 0); height: 20
-        activeFocusOnTab: usable
+        activeFocusOnTab: usable || tg.activeFocus
         Keys.onSpacePressed: if (usable) toggled(!on)
         // Teams' focus outline (a 2 px strokeFocus2 edge 9 px around the
         // state text and the switch, radius 4), as Customize app bar shows
@@ -348,7 +348,7 @@ Item {
         TapHandler { id: ctap; enabled: cr.usable; onTapped: cr.toggled(!cr.checked) }
         // Keyboard: Tab reaches it, Space toggles; Fluent's 2 px focus
         // outline around the box and its label.
-        activeFocusOnTab: usable
+        activeFocusOnTab: usable || cr.activeFocus
         Keys.onSpacePressed: if (usable) toggled(!checked)
         Rectangle {
             visible: cr.activeFocus
@@ -399,7 +399,7 @@ Item {
         TapHandler { id: rtap; enabled: rr.usable; onTapped: rr.picked() }
         // Keyboard: Tab reaches it, Space picks; Fluent's 2 px focus outline
         // around the radio and its label.
-        activeFocusOnTab: usable
+        activeFocusOnTab: usable || rr.activeFocus
         Keys.onSpacePressed: if (usable) picked()
         Rectangle {
             visible: rr.activeFocus

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Room mode: Teams Rooms' auto exit at a meeting's end
@@ -103,7 +104,7 @@ Item {
                 Rectangle {
                     objectName: "progress-bar"
                     width: parent.width; height: 4; radius: 2
-                    color: root.th.stroke
+                    color: root.th.hc(root.th.stroke, "#000000")
                     Rectangle { width: parent.width * Math.min(1, root.progress / root.completion); height: parent.height; radius: 2; color: root.th.brand }
                 }
             }
@@ -115,7 +116,7 @@ Item {
                     component ExitButton: Rectangle {
                         id: eb
                         /// The window's theme, typed: read it as eb.th.<token> (TASK-0666).
-                        readonly property Theme th: theme
+                        readonly property Theme th: root.th
                         property string label
                         property bool brandFill: false
                         signal clicked()

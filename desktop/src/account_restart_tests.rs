@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
+use crate::source_scan_tests::{code_only, open_parens};
 use teams_cli::identity::AccountIdentity;
 
 /// The statics are the process's: the tests that change them take turns.
@@ -159,12 +160,37 @@ fn another_or_an_unknown_account_restarts_and_nothing_before_a_load() {
     }
 }
 
+/// An urgent message's reminders come from a timer, not over the socket
+/// (TASK-1069): a refusal, which keeps the tokens until its restart, ends
+/// them too, and so does the sign-in's end.
+#[test]
+fn a_refused_accounts_urgent_reminders_end_before_its_restart() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    PUSHES_DROPPED.store(false, Ordering::SeqCst);
+    let sign_in = teams_cli::auth::sign_in();
+    assert!(still_notifies(sign_in), "signed in");
+    assert!(!still_notifies(sign_in.wrapping_sub(1)), "an earlier one's");
+    drop_pushes();
+    assert_eq!(teams_cli::auth::sign_in(), sign_in, "its tokens are there");
+    assert!(!still_notifies(sign_in), "refused");
+    PUSHES_DROPPED.store(false, Ordering::SeqCst);
+    // The reminders ask it, on the Qt thread, before they notify.
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("fn schedule_urgent_repeats(").unwrap();
+    let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    let asked = body
+        .find("let due = crate::account_restart::still_notifies(sign_in)\n                    && urgent_reminder_due(")
+        .expect("asked first");
+    let notified = body.find(".maybe_notify(again,").expect("the reminder");
+    assert!(body[asked..notified].contains("if due {"), "{body}");
+}
+
 #[test]
 fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    pin::forget_for_tests();
     assert_eq!(
-        load_begins(Some(&A_OID.to_ascii_uppercase())),
+        load_begins(Some(&A_OID.to_ascii_uppercase()), 1),
         LoadBegins::Go
     );
     PUSHES_DROPPED.store(false, Ordering::SeqCst);
@@ -173,21 +199,21 @@ fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
     drop_pushes();
     assert!(pushes_dropped(), "dropped from the refusal");
     // Another account: OST restarts, and they stay dropped until it does.
-    assert_eq!(after_sign_in(Some(B_OID)), AfterSignIn::Restart);
+    assert_eq!(after_sign_in(Some(B_OID), 1), AfterSignIn::Restart);
     assert!(pushes_dropped(), "still dropped while it restarts");
     // The same account again: they flow again, no restart, and the outbox
     // the dropped connects would have replayed is replayed (resumed).
     assert_eq!(
-        after_sign_in(Some(A_OID)),
+        after_sign_in(Some(A_OID), 1),
         AfterSignIn::Go { resumed: true }
     );
     assert!(!pushes_dropped(), "the same account's pushes flow again");
     // A sign-in with nothing dropped (an ended session renewed): as before.
     assert_eq!(
-        after_sign_in(Some(A_OID)),
+        after_sign_in(Some(A_OID), 1),
         AfterSignIn::Go { resumed: false }
     );
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
 }
 
 #[test]
@@ -306,14 +332,24 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
             .count(),
         2
     );
-    // The restart: once, the call ended first, then the restart itself.
+    // The restart: once, then the restart itself; its calls end as every
+    // exit's do, at the event loop's return (call_teardown_tests).
     let f = &src[src.find("fn restart_for_another_account(").unwrap()..];
     let f = &f[..f.find("\n    }\n").unwrap()];
     let once = f.find("begin_restart()").expect("once");
-    let hang = f.find("c.hang_up()").expect("the call ended");
     let restart = f.find("RESTART.store(true").expect("restart");
+    // (The sign-in's number, not the session's, which a renewal moves on.)
+    let read = f.find("c.object_id()").expect("the account");
+    let asked = f
+        .find("after_sign_in(now.as_deref(), teams_cli::auth::sign_in())")
+        .expect("asked with the sign-in, read after its account");
+    assert!(read < asked && asked < once);
     let quit = f.find("quit_application()").expect("quit");
-    assert!(once < hang && hang < restart && restart < quit);
+    assert!(once < restart && restart < quit);
+    assert!(
+        !f.contains("hang_up()"),
+        "no call of its own ended here: {f}"
+    );
     // The account shown: where a load begins (refresh), once the policy
     // has let it in and the views of another have gone, the sign-in stored
     // then, before anything loads; never where the push socket starts.
@@ -324,7 +360,7 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
         .find("teams_cli::config::Config::load()")
         .expect("the sign-in stored now");
     let noted = load
-        .find("crate::account_restart::load_begins(oid.as_deref())")
+        .find("crate::account_restart::load_begins(oid.as_deref(), teams_cli::auth::sign_in())")
         .expect("its account, asked and recorded");
     // Another account stored: the state kept for the one before goes, and
     // OST restarts, nothing loaded.
@@ -465,15 +501,121 @@ fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
         ),
     ];
     for (row, now, does) in rows {
-        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        pin::forget_for_tests();
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
         // A load begins for A (refresh).
         if records {
-            assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go, "{row}");
+            assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go, "{row}");
         }
-        assert_eq!(after_sign_in(Some(now)), does, "{row}");
+        assert_eq!(after_sign_in(Some(now), 1), does, "{row}");
     }
-    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    pin::forget_for_tests();
+}
+
+/// The window's first load didn't know its account (the config unreadable
+/// for a moment). Another account signs in, and a reload finds it stored
+/// before its completion is handled: OST restarts there, and at the
+/// completion too should that come first. Recorded as the window's own,
+/// as it once was, its completion found itself, OST went on, and the push
+/// socket kept the first account's. Known later in the same sign-in, it is
+/// the first load's account.
+#[test]
+fn an_unknown_first_load_never_becomes_another_sign_ins_account() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let recorded = pin::shown;
+    let unknown_first = || {
+        pin::forget_for_tests();
+        PUSHES_DROPPED.store(false, Ordering::SeqCst);
+        assert_eq!(load_begins(None, 7), LoadBegins::Go, "the first load");
+        assert_eq!(recorded(), Some(None));
+    };
+    unknown_first();
+    assert_eq!(
+        load_begins(Some(B_OID), 8),
+        LoadBegins::Restart,
+        "a reload after another sign-in"
+    );
+    assert_eq!(recorded(), Some(None), "not the window's own");
+    assert_eq!(
+        after_sign_in(Some(B_OID), 8),
+        AfterSignIn::Restart,
+        "its completion"
+    );
+    // A reload that doesn't know it either, in that sign-in: not taken for
+    // the first load's.
+    unknown_first();
+    assert_eq!(load_begins(None, 8), LoadBegins::Go);
+    assert_eq!(
+        load_begins(Some(B_OID), 8),
+        LoadBegins::Restart,
+        "unknown twice, a sign-in between"
+    );
+    // The same sign-in: the first load's own account.
+    unknown_first();
+    assert_eq!(load_begins(Some(A_OID), 7), LoadBegins::Go);
+    assert_eq!(recorded(), Some(Some(A_OID.to_string())));
+    assert_eq!(
+        after_sign_in(Some(A_OID), 7),
+        AfterSignIn::Go { resumed: false },
+        "it signs in again: no restart"
+    );
+    pin::forget_for_tests();
+}
+
+/// The first load didn't know its account, and a browser sign-in renews
+/// itself (about once a day), which makes a new session of the same
+/// sign-in: neither a reload nor the renewal's completion restarts OST
+/// (TASK-1357). Another sign-in in between still does, at both.
+#[test]
+fn a_renewal_after_an_unknown_first_load_is_no_other_sign_in() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let server = teams_cli::test_support::MockServer::start();
+    let recorded = pin::shown;
+    let unknown_first = || {
+        pin::forget_for_tests();
+        PUSHES_DROPPED.store(false, Ordering::SeqCst);
+        let begins = load_begins(None, teams_cli::auth::sign_in());
+        assert_eq!(begins, LoadBegins::Go, "the first load");
+        teams_cli::auth::session()
+    };
+    let session = unknown_first();
+    server.renew_sign_in();
+    assert_ne!(teams_cli::auth::session(), session, "a new session");
+    // The renewal's completion, then the load after it.
+    let sign_in = teams_cli::auth::sign_in();
+    assert_eq!(
+        after_sign_in(Some(A_OID), sign_in),
+        AfterSignIn::Go { resumed: false },
+        "the renewal's completion"
+    );
+    assert_eq!(recorded(), Some(None), "recorded by a load only");
+    assert_eq!(
+        load_begins(Some(A_OID), sign_in),
+        LoadBegins::Go,
+        "a load after the renewal"
+    );
+    assert_eq!(recorded(), Some(Some(A_OID.to_string())));
+    // The account still not known at the completion: nothing says whose.
+    unknown_first();
+    server.renew_sign_in();
+    let sign_in = teams_cli::auth::sign_in();
+    assert_eq!(after_sign_in(None, sign_in), AfterSignIn::Restart);
+    assert_eq!(after_sign_in(Some(" "), sign_in), AfterSignIn::Restart);
+    // Signed out and in again, or in as another: a new sign-in.
+    unknown_first();
+    server.sign_out();
+    let sign_in = teams_cli::auth::sign_in();
+    assert_eq!(
+        after_sign_in(Some(B_OID), sign_in),
+        AfterSignIn::Restart,
+        "another sign-in's completion"
+    );
+    assert_eq!(
+        load_begins(Some(B_OID), sign_in),
+        LoadBegins::Restart,
+        "a load after another sign-in"
+    );
+    pin::forget_for_tests();
 }
 
 /// A load asks before it records (refresh's load_begins): a reload with
@@ -486,15 +628,19 @@ fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
 fn a_reload_with_another_account_stored_restarts_and_an_unknown_one_keeps_the_record() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let fresh = || {
-        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        pin::forget_for_tests();
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
     };
-    let recorded = || SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let recorded = pin::shown;
     // A loaded, then a reload with B stored.
     fresh();
-    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go, "A's first load");
     assert_eq!(
-        load_begins(Some(B_OID)),
+        load_begins(Some(A_OID), 1),
+        LoadBegins::Go,
+        "A's first load"
+    );
+    assert_eq!(
+        load_begins(Some(B_OID), 1),
         LoadBegins::Restart,
         "A, then a reload with B stored"
     );
@@ -505,9 +651,9 @@ fn a_reload_with_another_account_stored_restarts_and_an_unknown_one_keeps_the_re
     );
     // A loaded, a reload that can't read the account, then B's completion.
     fresh();
-    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go);
+    assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go);
     assert_eq!(
-        load_begins(None),
+        load_begins(None, 1),
         LoadBegins::Go,
         "A, then a reload unknown"
     );
@@ -517,22 +663,26 @@ fn a_reload_with_another_account_stored_restarts_and_an_unknown_one_keeps_the_re
         "the record stays A"
     );
     assert_eq!(
-        after_sign_in(Some(B_OID)),
+        after_sign_in(Some(B_OID), 1),
         AfterSignIn::Restart,
         "then B's completion"
     );
     // A loaded, a reload with A.
     fresh();
-    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go);
+    assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go);
     assert_eq!(
-        load_begins(Some(&A_OID.to_ascii_uppercase())),
+        load_begins(Some(&A_OID.to_ascii_uppercase()), 1),
         LoadBegins::Go,
         "A, then A"
     );
     // The start's first load: nothing recorded, whoever it is.
     for first in [Some(B_OID), None] {
         fresh();
-        assert_eq!(load_begins(first), LoadBegins::Go, "the start's first load");
+        assert_eq!(
+            load_begins(first, 1),
+            LoadBegins::Go,
+            "the start's first load"
+        );
     }
     fresh();
 }
@@ -872,123 +1022,6 @@ fn every_file_written_for_the_person_holds_the_restart() {
     assert!(calls >= 14, "the writers' calls weren't found: {calls}");
 }
 
-/// Rust source with every string, raw string, byte string, character
-/// literal and comment (nested block comments too) blanked to spaces,
-/// lines and byte positions kept; a lifetime ('a) stays.
-fn code_only(src: &str) -> String {
-    let b = src.as_bytes();
-    let mut out = b.to_vec();
-    let at = |i: usize, p: &str| b[i..].starts_with(p.as_bytes());
-    let find = |from: usize, p: &str| {
-        (from..b.len())
-            .find(|&k| b[k..].starts_with(p.as_bytes()))
-            .map_or(b.len(), |k| k + p.len())
-    };
-    let word = |i: usize| i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
-    let mut i = 0;
-    while i < b.len() {
-        let end = if at(i, "//") {
-            (i..b.len()).find(|&k| b[k] == b'\n').unwrap_or(b.len())
-        } else if at(i, "/*") {
-            let (mut depth, mut j) = (0, i);
-            while j < b.len() {
-                if at(j, "/*") {
-                    depth += 1;
-                    j += 2;
-                } else if at(j, "*/") {
-                    depth -= 1;
-                    j += 2;
-                    if depth == 0 {
-                        break;
-                    }
-                } else {
-                    j += 1;
-                }
-            }
-            j
-        } else if !word(i) && (at(i, "r") || at(i, "br")) && {
-            let r = i + if at(i, "br") { 2 } else { 1 };
-            let q = (r..b.len()).find(|&k| b[k] != b'#').unwrap_or(b.len());
-            q < b.len() && b[q] == b'"'
-        } {
-            // A raw string: r"..", r#".."#, br".." (a raw name r#x is no string).
-            let r = i + if at(i, "br") { 2 } else { 1 };
-            let q = (r..b.len()).find(|&k| b[k] != b'#').unwrap();
-            find(q + 1, &format!("\"{}", "#".repeat(q - r)))
-        } else if b[i] == b'"' {
-            let mut j = i + 1;
-            while j < b.len() && b[j] != b'"' {
-                j += if b[j] == b'\\' { 2 } else { 1 };
-            }
-            j + 1
-        } else if b[i] == b'\'' {
-            // A character ('x', '\n', '\'', '\u{..}', 'é'), or a lifetime
-            // ('a, 'static): no closing quote right after one character.
-            if at(i + 1, "\\") {
-                find(i + 3, "'")
-            } else {
-                let mut chars = src[i + 1..].char_indices().skip(1);
-                match chars.next() {
-                    Some((k, '\'')) => i + 1 + k + 1,
-                    _ => i + 1,
-                }
-            }
-        } else {
-            i += 1;
-            continue;
-        };
-        if end > i + 1 {
-            for c in &mut out[i..end.min(b.len())] {
-                if *c != b'\n' {
-                    *c = b' ';
-                }
-            }
-        }
-        i = end.max(i + 1);
-    }
-    String::from_utf8(out).expect("only whole literals and comments blanked")
-}
-
-/// The byte positions of the parentheses still open at the end of `code`
-/// (literals and comments already blanked).
-fn open_parens(code: &str) -> Vec<usize> {
-    let mut open = Vec::new();
-    for (i, c) in code.bytes().enumerate() {
-        match c {
-            b'(' => open.push(i),
-            b')' => {
-                open.pop();
-            }
-            _ => {}
-        }
-    }
-    open
-}
-
-/// The scan's own reading of Rust: a parenthesis in a string, a raw
-/// string, a character or a comment counts for nothing; a lifetime is no
-/// character; a call after a closed opener is outside it.
-#[test]
-fn the_restart_scan_reads_only_code() {
-    let src = r##"fn f<'a>(x: &'a str) { let s = "(\"("; let r = r#"(("#; let c = '('; let e = '\''; /* ( /* é ( */ ( */ // – (
-    let r#type = b'('; let n = '\u{28}'; let t: &'static str = br"("; g(x) }"##;
-    let code = code_only(src);
-    assert_eq!(code.len(), src.len());
-    assert_eq!(code.lines().count(), src.lines().count());
-    assert!(code.contains("fn f<'a>(x: &'a str)"), "{code}");
-    assert_eq!(code.matches('(').count(), 2, "{code}");
-    assert!(open_parens(&code).is_empty(), "{code}");
-    let line = "crate::account_restart::download(async {}).await; let p = files::save_unique(";
-    let open = open_parens(&code_only(line));
-    assert_eq!(open, vec![line.len() - 1]);
-    let wrapped = "crate::account_restart::download(files::save_unique(";
-    let open = open_parens(&code_only(wrapped));
-    assert!(
-        open.iter()
-            .any(|&p| wrapped[..=p].ends_with("crate::account_restart::download("))
-    );
-}
-
 /// Every way a message leaves a compose box (chat, pop-out, reply, thread,
 /// channel post, clip, files, pasted pictures and captioned stickers,
 /// banner, scheduled, edit, forward, quick message, notification reply):
@@ -1046,7 +1079,7 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
     assert_eq!(chat.matches(hold).count(), held.len());
     // Every way in, and where it goes: the outbox, a held step, or
     // another way listed here.
-    let ways: [(&str, &[&str]); 29] = [
+    let ways: [(&str, &[&str]); 27] = [
         ("send_message", &["send_composed("]),
         (
             "send_composed",
@@ -1088,8 +1121,6 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
                 "schedule_outgoing(",
             ],
         ),
-        ("send_reply", &["enqueue("]),
-        ("enqueue", &["submit_outgoing("]),
         ("submit_outgoing", &["submit_outgoing_back("]),
         ("banner_reply", &["submit_outgoing("]),
         ("send_channel_post", &["send_channel_post_as("]),
@@ -1124,9 +1155,14 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
         }
     }
     // Every sender's name in backend_chat.rs is one of these (send_refusal
-    // only asks whether a send may go).
+    // only asks whether a send may go; send_next_as sends nothing: it sets
+    // the id a held message goes under, for the Send right after it in the
+    // same call, which is one of the ways above. The held message stays in
+    // its account's file until the outbox has it, or its files are posted:
+    // Conversation.heldWent, TASK-1083).
     let listed = |n: &str| {
         n == "send_refusal"
+            || n == "send_next_as"
             || held.contains(&n)
             || ways.iter().chain(more.iter()).any(|(w, _)| *w == n)
     };
@@ -1149,7 +1185,6 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
             "banner_reply",
             "schedule_outgoing",
             "submit_outgoing",
-            "enqueue",
         ]
         .iter()
         .any(|p| name.starts_with(p));
@@ -1257,15 +1292,15 @@ fn a_hold_lasts_while_it_lives() {
 #[test]
 fn a_refusal_restarts_only_once_an_account_was_loaded() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
     assert!(!loaded());
-    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go);
+    assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go);
     assert!(loaded());
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
     // (An account not known counts: something of it was loaded.)
-    assert_eq!(load_begins(None), LoadBegins::Go);
+    assert_eq!(load_begins(None, 1), LoadBegins::Go);
     assert!(loaded());
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
 }
 
 /// Where the refusal's pieces stand in the backend (the Qt side can't run
@@ -1314,13 +1349,16 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         .expect("the refused session");
     let page = refused.find("self.as_mut().begin_sign_in();").unwrap();
     let wait = refused
-        .find("self.restart_when_free(refused);")
+        .find("self.restart_when_free(refused, true);")
         .expect("the restart waits");
     assert!(loaded < drop && drop < views && views < decided && decided < words && words < wait);
     assert!(views < session && session < page);
     assert!(refused[..wait].contains("if restart {"));
     // The wait: a call, a send, what else holds it; ended by a cancel.
-    assert!(fn_body("fn restart_when_free(").contains("self.restart_once_free(refused, begun);"));
+    assert!(
+        fn_body("fn restart_when_free(")
+            .contains("self.restart_once_free(refused, begun, call_holds);")
+    );
     let free = fn_body("fn restart_once_free(");
     let still = free
         .find("still_restarting(begun)")
@@ -1347,7 +1385,9 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         .find("if crate::account_restart::held_now() {\n")
         .expect("held since the last look");
     assert!(decided < again && again < gone);
-    assert!(free[again..gone].contains("this.as_mut().restart_once_free(refused, begun);"));
+    assert!(
+        free[again..gone].contains("this.as_mut().restart_once_free(refused, begun, call_holds);")
+    );
     let arm = |head: &str| {
         let kept = &free[gone..restart];
         let at = kept.find(head).unwrap_or_else(|| panic!("{head}"));
@@ -1411,7 +1451,13 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         after[other..].contains("restart_waits_words(crate::account_restart::waiting_for())"),
         "the words for what it waits for"
     );
-    assert!(after[other..].find("return true;") < after[other..].find("c.hang_up()"));
+    // Another account's restart ends no call itself: every exit's calls end
+    // at the event loop's return (call_teardown_tests).
+    assert!(after[other..].contains("return true;"));
+    assert!(
+        !after.contains("hang_up()"),
+        "no call of its own ended here: {after}"
+    );
     // The new process: why, and one note for a refusal.
     let start = fn_body("    pub fn start(");
     let why = start
@@ -1546,5 +1592,252 @@ fn only_a_plain_start_opens_another_accounts_window_never_a_restart_of_ours() {
         branch.contains("crate::account_restart::opens_another_accounts_window(")
             && branch.contains("crate::account_restart::restarted(),"),
         "the start asks the decision, with the restart: {branch}"
+    );
+}
+
+/// The engine refuses this window's requests while another account's
+/// sign-in is stored (teams_cli::auth::pin, TASK-1205). The restart's new
+/// process has nothing recorded and loads that account: nothing of it is
+/// refused, and only a third account's sign-in would restart it again,
+/// though it says it is a restart of ours.
+#[test]
+fn the_process_after_the_restart_is_the_new_accounts() {
+    use teams_cli::test_support::{MockServer, signed_in_config};
+    const C_OID: &str = "0c0c0c0c-0000-4000-8000-00000000000c";
+    let server = MockServer::start();
+    let stored = |oid: &str| {
+        let mut c = signed_in_config();
+        c.set_identity(AccountIdentity::work(oid, None, None, None));
+        server.sign_in_with(c);
+    };
+    stored(A_OID);
+    assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go);
+    assert_eq!(shown_for().as_deref(), Some(A_OID));
+    assert!(!pin::another_is_stored());
+    stored(B_OID);
+    assert!(pin::another_is_stored());
+    let restart = Restart {
+        reason: Reason::AnotherAccount,
+        window: Window::Shown,
+    };
+    // The new process.
+    let restarted = Restart::from_env_value(&restart.env_value());
+    assert_eq!(restarted, Some(restart));
+    pin::forget_for_tests();
+    assert!(!pin::another_is_stored(), "before its first load");
+    assert_eq!(load_begins(Some(B_OID), 1), LoadBegins::Go);
+    assert!(!pin::another_is_stored(), "its own account");
+    stored(C_OID);
+    assert!(pin::another_is_stored(), "a third one's");
+}
+
+/// A request refused while a sign-in of this window is between its store
+/// and its checks: no restart before they are through, however long they
+/// take, and none at all when they refuse it. One that never gets there
+/// holds the restart for 30 s.
+#[test]
+fn a_restart_waits_until_this_windows_sign_in_is_checked() {
+    use teams_cli::test_support::{MockServer, signed_in_config};
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let server = MockServer::start();
+    let stored = |oid: Option<&str>| {
+        let mut c = signed_in_config();
+        c.identity = oid.map(|o| AccountIdentity::work(o, None, None, None));
+        server.sign_in_with(c);
+    };
+    let clock = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    // (what, this window's sign-in: how long its checks take and whether
+    // they refuse it; the seconds until it settled; a restart then)
+    let rows = [
+        ("signed in by another process", None, 2, true),
+        ("checked within the 2 s", Some((1, false)), 2, true),
+        ("checks that take 5 s", Some((5, false)), 5, true),
+        (
+            "checks that take 5 s and refuse it",
+            Some((5, true)),
+            5,
+            false,
+        ),
+        ("checks that don't end", Some((100, false)), 30, true),
+    ];
+    for (what, check, settles_after, restarts) in rows {
+        RESTARTING.store(false, Ordering::SeqCst);
+        pin::forget_for_tests();
+        stored(Some(A_OID));
+        assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go, "{what}");
+        stored(Some(B_OID));
+        let (after, goes) = clock.block_on(async {
+            let began = tokio::time::Instant::now();
+            let checks = async {
+                let Some((secs, refuses)) = check else {
+                    return;
+                };
+                let here = sign_in_here();
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+                if refuses {
+                    stored(None);
+                }
+                drop(here);
+            };
+            let restart = async {
+                sign_in_settles().await;
+                (began.elapsed().as_secs(), pin::another_is_stored())
+            };
+            tokio::join!(checks, restart).1
+        });
+        assert_eq!((after, goes), (settles_after, restarts), "{what}");
+        assert!(!sign_in_open(), "{what}");
+    }
+    // A check that panics is through as well.
+    let ended: std::thread::Result<()> = std::panic::catch_unwind(|| {
+        let _here = sign_in_here();
+        assert!(sign_in_open());
+        std::panic::resume_unwind(Box::new("a check"));
+    });
+    assert!(ended.is_err());
+    assert!(!sign_in_open());
+}
+
+/// Where the pieces of a refused request stand in the backend (the Qt side
+/// can't run here): told at once and quiet at once; the sign-in settles;
+/// then, still stored and no restart under way, one restart, which a
+/// message being sent holds and a call doesn't; what is kept of the first
+/// account goes just before it. Called off, errors show again.
+#[test]
+fn a_refused_request_is_quiet_and_restarts_once() {
+    let src = include_str!("backend_qobject.rs");
+    let fn_body = |name: &str| {
+        let r = &src[src.find(name).unwrap_or_else(|| panic!("{name}"))..];
+        &r[..r.find("\n    }\n").unwrap()]
+    };
+    let in_order = |body: &str, steps: &[&str]| {
+        let mut from = 0;
+        for s in steps {
+            from += body[from..]
+                .find(s)
+                .unwrap_or_else(|| panic!("{s}, in this order: {body}"))
+                + s.len();
+        }
+    };
+    // Heard of from the start on, before anything of the account is asked.
+    in_order(
+        fn_body("    pub fn start("),
+        &[
+            "QT_THREAD.set(self.qt_thread());",
+            "teams_cli::auth::pin::on_refused(another_account_refused);",
+            "self.refresh();",
+        ],
+    );
+    let backend = include_str!("backend.rs");
+    let told = &backend[backend.find("fn another_account_refused() {").unwrap()..];
+    assert!(
+        told[..told.find("\n}\n").unwrap()]
+            .contains("qt.queue(|this| this.another_accounts_sign_in_stored())")
+    );
+    in_order(
+        fn_body("pub(super) fn another_accounts_sign_in_stored("),
+        &[
+            "if *self.errors_quiet() {",
+            "return;",
+            "self.as_mut().set_errors_quiet(true);",
+            "if crate::account_restart::restarting() {",
+            "return;",
+            "crate::account_restart::sign_in_settles().await;",
+            "this.restart_for_the_stored_account()",
+        ],
+    );
+    // Both sign-ins of this window hold it from before their store until
+    // their completion is done, whichever way it ends.
+    for (finish, call) in [
+        ("pub fn begin_device_sign_in(", "finish_sign_in(pending)"),
+        (
+            "pub fn sign_in_navigated(",
+            "finish_browser_sign_in(&pending, &code)",
+        ),
+    ] {
+        in_order(
+            fn_body(finish),
+            &[
+                "let here = crate::account_restart::sign_in_here();\n            let result = teams_cli::auth::",
+                call,
+                "let _ = qt.queue(move |mut this| {",
+                "let _here = here;",
+                "refuse_second_personal()",
+                "refuse_by_policy()",
+                "restart_for_another_account()",
+            ],
+        );
+    }
+    assert_eq!(src.matches("teams_cli::auth::finish_").count(), 2);
+    let stored = fn_body("fn restart_for_the_stored_account(");
+    in_order(
+        stored,
+        &[
+            "if crate::account_restart::restarting() {",
+            "return;",
+            "if !teams_cli::auth::pin::another_is_stored() {",
+            "self.errors_speak();",
+            "return;",
+            "if self.as_mut().refuse_second_personal() || self.as_mut().refuse_by_policy() {",
+            "self.errors_speak();",
+            "return;",
+            "if !crate::account_restart::begin_restart() {",
+            "return;",
+            ".say_restart(",
+            "self.restart_when_free(teams_cli::auth::session(), false);",
+        ],
+    );
+    assert!(!stored.contains("quit_application"), "{stored}");
+    // The wait's end: only a refusal's waits for a call.
+    let free = fn_body("fn restart_once_free(");
+    assert!(free.contains("let call = call_holds && call_slot().lock().await.has_call();"));
+    in_order(
+        free,
+        &[
+            "if crate::account_restart::held_now() {",
+            "Reason::AnotherAccount {",
+            "drop_refused_sign_in(refused)",
+            "} else {",
+            "views_of_another_go();",
+            "forget_another_accounts_state();",
+            "RESTART.store(true",
+        ],
+    );
+    // A restart in this window for its own sign-in says only that, too.
+    in_order(
+        fn_body("fn restart_for_another_account("),
+        &[
+            "begin_restart()",
+            "self.as_mut().set_errors_quiet(true);",
+            ".say_restart(",
+            "RESTART.store(true",
+        ],
+    );
+    // Every restart called off ends the quiet.
+    let off: Vec<_> = src
+        .split("crate::account_restart::cancel_restart();\n")
+        .skip(1)
+        .map(|after| after.lines().next().unwrap_or_default().trim())
+        .collect();
+    assert_eq!(off.len(), 3);
+    for next in off {
+        assert!(next.ends_with(".as_mut().errors_speak();"), "{next}");
+    }
+    // The window: its status line, its sign-in page and its toasts.
+    let main = include_str!("../qml/Main.qml");
+    for shown in main.lines().filter(|l| l.contains("backend.statusText")) {
+        assert!(shown.contains("backend.errorsQuiet"), "{shown}");
+    }
+    let toast = &main[main.find("    function showToast(d) {").unwrap()..];
+    in_order(
+        &toast[..toast.find("\n    }\n").unwrap()],
+        &[
+            "if (backend.errorsQuiet && d.intent === \"error\") return",
+            "toast.toastData = d",
+        ],
     );
 }

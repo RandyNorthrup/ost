@@ -9,7 +9,9 @@
 use anyhow::{Context, Result};
 use openh264::OpenH264API;
 use openh264::decoder::{Decoder, DecoderConfig};
-use openh264::encoder::{BitRate, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, Profile};
+use openh264::encoder::{
+    BitRate, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, Profile, QpRange, RateControlMode,
+};
 use openh264::formats::YUVSource;
 
 /// Wrapper to pass raw I420 data directly to openh264 encoder.
@@ -58,6 +60,92 @@ pub struct H264Encoder {
     /// What a realtime encoder was made for, to make OpenH264 the same
     /// when the GPU fails: (fps, kbps, keyframe_every).
     realtime: Option<(f32, u32, u32)>,
+    /// Reads `last_qp` out of what either encoder made.
+    qp_parser: SliceQpParser,
+    last_qp: Option<u8>,
+}
+
+/// Reads each encoded frame's slice QP from its H.264 NAL units (SPS, PPS and
+/// slice header), matching libwebrtc's `H264BitstreamParser::GetLastSliceQp`.
+/// Works for both OpenH264 (which exposes no QP on `SFrameBSInfo`) and VA-API.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct SliceQpParser {
+    sps: std::collections::BTreeMap<u8, super::vaapi_h264_dec::Sps>,
+    pps: std::collections::BTreeMap<u8, Vec<u8>>,
+}
+
+#[cfg(target_os = "linux")]
+impl SliceQpParser {
+    fn clear(&mut self) {
+        self.sps.clear();
+        self.pps.clear();
+    }
+
+    fn parse_frame(&mut self, nals: &[Vec<u8>]) -> Option<u8> {
+        use super::vaapi_h264_dec as h264;
+        let mut sum: u32 = 0;
+        let mut count: u32 = 0;
+        for nal in nals {
+            let Some(&hdr) = nal.first() else {
+                continue;
+            };
+            match hdr & 0x1f {
+                7 => {
+                    if let Ok(s) = h264::parse_sps(&h264::unescape(nal)) {
+                        self.sps.insert(s.id, s);
+                    }
+                }
+                8 => {
+                    if let Some((id, kept)) = h264::keep_pps(nal) {
+                        if let Some(raw) = kept {
+                            self.pps.insert(id as u8, raw);
+                        } else {
+                            self.pps.remove(&(id as u8));
+                        }
+                    }
+                }
+                1 | 5 => {
+                    // Only the slice header is needed; cap unescape length so
+                    // multi-KB slice payloads aren't copied every frame.
+                    let rbsp = h264::unescape(&nal[..nal.len().min(256)]);
+                    let Some(pps_id) = h264::slice_pps_id(&rbsp) else {
+                        continue;
+                    };
+                    let Some(raw_pps) = self.pps.get(&pps_id) else {
+                        continue;
+                    };
+                    let Ok(pps) = h264::parse_pps(raw_pps, &|i| self.sps.get(&i).cloned()) else {
+                        continue;
+                    };
+                    let Some(sps) = self.sps.get(&pps.sps_id) else {
+                        continue;
+                    };
+                    let Ok(slice) = h264::parse_slice_header(&rbsp, sps, &pps) else {
+                        continue;
+                    };
+                    let qp = 26 + pps.pic_init_qp_minus26 + slice.slice_qp_delta;
+                    if (0..=51).contains(&qp) {
+                        sum += qp as u32;
+                        count += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        (count > 0).then(|| (sum / count) as u8)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Default)]
+struct SliceQpParser;
+
+#[cfg(not(target_os = "linux"))]
+impl SliceQpParser {
+    fn parse_frame(&mut self, _nals: &[Vec<u8>]) -> Option<u8> {
+        None
+    }
 }
 
 enum Backend {
@@ -81,6 +169,15 @@ fn soft_realtime(fps: f32, bitrate_kbps: u32, keyframe_every: u32) -> Result<Enc
 /// test picture one every 17 frames (0.57 s), each 170-190 kB at 960x540,
 /// against a 1.1 Mbit/s target. A call's keyframes come at the period and
 /// when the peer asks.
+///
+/// The `openh264` crate's default QP range `(0, 51)` has `iMinQp <= 0`, so
+/// OpenH264 replaces it with `12..=42` (`encoder_ext.cpp:375`), clamping
+/// busy frames far above their target bitrate. Setting `12..=51` keeps
+/// OpenH264's `GOM_MIN_QP_MODE` floor while letting QP reach 51. Using
+/// `RC_BITRATE_MODE` (matching libwebrtc `h264_encoder_impl.cc:763`) also
+/// enables OpenH264's `BITS_EXCEEDED` QP ramp when `skip_frames(false)` is
+/// set (`ratectl.cpp:590-593`), which otherwise leaves mixed static/busy
+/// pictures such as SMPTE colour bars stalled around QP 35 at 2-3x target.
 fn soft_encoder(
     fps: f32,
     bitrate_kbps: u32,
@@ -91,6 +188,8 @@ fn soft_encoder(
     let config = EncoderConfig::new()
         .max_frame_rate(FrameRate::from_hz(fps))
         .bitrate(BitRate::from_bps(bitrate_kbps * 1000))
+        .rate_control_mode(RateControlMode::Bitrate)
+        .qp(QpRange::new(12, 51))
         .profile(Profile::Baseline)
         .intra_frame_period(IntraFramePeriod::from_num_frames(keyframe_every))
         .skip_frames(false)
@@ -114,6 +213,8 @@ impl H264Encoder {
             width,
             height,
             realtime: None,
+            qp_parser: SliceQpParser::default(),
+            last_qp: None,
         })
     }
 
@@ -147,6 +248,8 @@ impl H264Encoder {
                 width,
                 height,
                 realtime: Some((fps, bitrate_kbps, keyframe_every)),
+                qp_parser: SliceQpParser::default(),
+                last_qp: None,
             });
         }
         Ok(Self {
@@ -154,6 +257,8 @@ impl H264Encoder {
             width,
             height,
             realtime: Some((fps, bitrate_kbps, keyframe_every)),
+            qp_parser: SliceQpParser::default(),
+            last_qp: None,
         })
     }
 
@@ -164,6 +269,12 @@ impl H264Encoder {
             #[cfg(target_os = "linux")]
             Backend::Gpu(_) => true,
         }
+    }
+
+    /// Slice QP (`0..=51`) of the last encoded frame, if parsed from its
+    /// H.264 slice header.
+    pub fn last_qp(&self) -> Option<u8> {
+        self.last_qp
     }
 
     /// Change the target bitrate without a new encoder (and so without a
@@ -188,14 +299,24 @@ impl H264Encoder {
         // SAFETY: the encoder is initialised (it was made by `new` or
         // `new_realtime`), and SetOption(ENCODER_OPTION_BITRATE) takes a
         // pointer to an SBitrateInfo that lives across the call.
+        //
+        // Raising the bitrate above what the encoder was created for makes
+        // OpenH264 return `cmInitParaError`: the `openh264` crate initializes
+        // `sSpatialLayers[0].iMaxSpatialBitrate` to the initial bitrate, and
+        // `SetOption(ENCODER_OPTION_BITRATE)` writes the new `iTargetBitrate`
+        // and `iSpatialBitrate` first (`welsEncoderExt.cpp:875`,
+        // `encoder_ext.cpp:718`) before `WelsBitRateVerification` checks
+        // `iMaxSpatialBitrate < iSpatialBitrate` (`encoder_ext.cpp:116-120`).
+        // With `skip_frames(false)` the new bitrate takes effect despite the
+        // error code, so do not log `cmInitParaError` as a refusal.
         let rc = unsafe {
             encoder.raw_api().set_option(
                 openh264_sys2::ENCODER_OPTION_BITRATE,
                 (&raw mut info).cast(),
             )
         };
-        if rc != 0 {
-            tracing::debug!(rc, kbps, "encoder bitrate change refused");
+        if rc != 0 && rc != openh264_sys2::cmInitParaError as std::os::raw::c_int {
+            tracing::debug!(rc, kbps, "encoder bitrate change returned error");
         }
     }
 
@@ -225,6 +346,7 @@ impl H264Encoder {
         #[cfg(target_os = "linux")]
         if let Backend::Gpu(e) = &mut self.backend {
             if let Some(nals) = e.encode(yuv_data) {
+                self.last_qp = self.qp_parser.parse_frame(&nals);
                 return Ok(nals);
             }
             // The GPU failed a frame: OpenH264 from here on (it starts
@@ -232,6 +354,8 @@ impl H264Encoder {
             let (fps, kbps, every) = self.realtime.unwrap_or((30.0, 1000, 60));
             tracing::warn!("video: the GPU couldn't encode H.264, encoding on the CPU");
             self.backend = Backend::Soft(Box::new(soft_realtime(fps, kbps, every)?));
+            self.qp_parser.clear();
+            self.last_qp = None;
         }
         let Backend::Soft(encoder) = &mut self.backend else {
             anyhow::bail!("no encoder");
@@ -262,6 +386,7 @@ impl H264Encoder {
             }
         }
 
+        self.last_qp = self.qp_parser.parse_frame(&nals);
         Ok(nals)
     }
 }
@@ -361,4 +486,4 @@ fn i420_len(width: u32, height: u32) -> Option<usize> {
 
 #[cfg(test)]
 #[path = "codec_tests.rs"]
-mod h264_tests;
+pub(super) mod h264_tests;

@@ -25,6 +25,50 @@ const FILES: [&str; 3] = ["chat-names.json", "chat-list.json", "chat-older.json"
 /// The tag saying whose they are and since when.
 const TAG: &str = "kept-aside.json";
 
+/// Something else kept of the account for its next start (the desktop's
+/// kept timelines, TASK-0917), that follows these files' rules: set aside
+/// with them when the refresh token is refused, back with them for the
+/// same account's sign-in within [`ASIDE_FOR`], and deleted with them
+/// otherwise (another account, the deadline, an explicit sign-out).
+pub trait Keeper: Sync {
+    /// Move what is kept aside (anything aside before is gone).
+    fn set_aside(&self);
+    /// The same sign-in's end again ([`set_aside_again`]): what is aside
+    /// stays, and what was kept since joins it, replacing older copies.
+    fn set_aside_again(&self);
+    /// Bring what is aside back.
+    fn restore(&self);
+    /// Delete what is aside.
+    fn wipe_aside(&self);
+    /// Delete what is kept.
+    fn wipe(&self);
+}
+
+fn keepers() -> &'static std::sync::Mutex<Vec<&'static dyn Keeper>> {
+    static K: std::sync::OnceLock<std::sync::Mutex<Vec<&'static dyn Keeper>>> =
+        std::sync::OnceLock::new();
+    K.get_or_init(Default::default)
+}
+
+/// `k` follows the kept files' rules from now on. Something of it still
+/// aside with no tag beside it (the tag went while `k` wasn't following: a
+/// deadline or `teams-cli logout` in another process) is nobody's: deleted.
+pub fn also_keep(k: &'static dyn Keeper) {
+    keepers().lock().unwrap_or_else(|e| e.into_inner()).push(k);
+    if let Some(dir) = dir()
+        && read_tag(&dir).is_none()
+    {
+        k.wipe_aside();
+    }
+}
+
+fn each_keeper(f: impl Fn(&dyn Keeper)) {
+    let ks = keepers().lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for k in ks {
+        f(k);
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Tag {
     /// The account's MRI, lowercase.
@@ -103,6 +147,7 @@ fn set_aside_again_in(dir: &Path, mri: Option<&str>, now: u64) {
             let _ = std::fs::remove_file(&from);
         }
     }
+    each_keeper(|k| k.set_aside_again());
 }
 
 /// Delete what is set aside once `after` has passed, unless it was
@@ -144,6 +189,7 @@ fn set_aside_in(dir: &Path, mri: Option<&str>, now: u64) {
             let _ = std::fs::remove_file(&from);
         }
     }
+    each_keeper(|k| k.set_aside());
     tracing::info!("the account's kept chat list and names set aside for its sign-in");
 }
 
@@ -180,6 +226,7 @@ fn signed_in_in(dir: &Path, mri: Option<&str>, now: u64) {
             }
         }
         let _ = std::fs::remove_file(dir.join(TAG));
+        each_keeper(|k| k.restore());
         tracing::info!("the account's kept chat list and names restored for its sign-in");
     } else {
         wipe_aside_in(dir);
@@ -187,25 +234,35 @@ fn signed_in_in(dir: &Path, mri: Option<&str>, now: u64) {
 }
 
 /// At a start: files set aside longer than [`ASIDE_FOR`] ago are deleted,
-/// so they never outlive a crash. Once per process.
+/// so they never outlive a crash, and those still waiting go at their
+/// deadline, sign-in or not. Once per process. The desktop calls it before
+/// its window: a refused sign-in restarts OST (TASK-1188), which ends the
+/// wait of the process that set them aside, and the next one may stay at the
+/// sign-in page, where nothing reads the kept files (TASK-0917).
 pub fn at_start() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        if let Some(dir) = dir() {
-            let now = now_secs();
-            expire_in(&dir, now);
-            // (Still waiting: deleted at the deadline, sign-in or not.)
-            if let Some(tag) = read_tag(&dir) {
-                let left = (tag.at + ASIDE_FOR.as_secs()).saturating_sub(now);
-                expire_later(dir, std::time::Duration::from_secs(left));
-            }
+        if let Some(dir) = dir()
+            && let Some(left) = at_start_in(&dir, now_secs())
+        {
+            expire_later(dir, left);
         }
     });
 }
 
+/// [`at_start`] in `dir`: how long what still waits there has left, none
+/// when nothing waits.
+fn at_start_in(dir: &Path, now: u64) -> Option<std::time::Duration> {
+    expire_in(dir, now);
+    let until = read_tag(dir)?.at + ASIDE_FOR.as_secs();
+    Some(std::time::Duration::from_secs(until.saturating_sub(now)))
+}
+
 fn expire_in(dir: &Path, now: u64) {
     match read_tag(dir) {
-        Some(tag) if now.saturating_sub(tag.at) < ASIDE_FOR.as_secs() => {}
+        // (Either way: a time further ahead than that is no time they were
+        // set aside at, and would keep them until the clock reaches it.)
+        Some(tag) if now.abs_diff(tag.at) < ASIDE_FOR.as_secs() => {}
         _ => wipe_aside_in(dir),
     }
 }
@@ -226,6 +283,7 @@ fn wipe_in(dir: &Path) {
     for name in FILES {
         let _ = std::fs::remove_file(dir.join(name));
     }
+    each_keeper(|k| k.wipe());
 }
 
 fn wipe_aside_in(dir: &Path) {
@@ -233,6 +291,7 @@ fn wipe_aside_in(dir: &Path) {
         let _ = std::fs::remove_file(aside_path(dir, name));
     }
     let _ = std::fs::remove_file(dir.join(TAG));
+    each_keeper(|k| k.wipe_aside());
 }
 
 #[cfg(test)]
@@ -266,6 +325,74 @@ mod tests {
 
     fn nothing_aside(dir: &Path) -> bool {
         FILES.iter().all(|n| !aside_path(dir, n).exists()) && !dir.join(TAG).exists()
+    }
+
+    thread_local! {
+        /// What the test keeper was told on this thread (tests run on
+        /// their own threads; the keepers are the process's).
+        static TOLD: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    struct Told;
+
+    impl Keeper for Told {
+        fn set_aside(&self) {
+            TOLD.with(|t| t.borrow_mut().push("set aside"));
+        }
+        fn set_aside_again(&self) {
+            TOLD.with(|t| t.borrow_mut().push("set aside again"));
+        }
+        fn restore(&self) {
+            TOLD.with(|t| t.borrow_mut().push("restore"));
+        }
+        fn wipe_aside(&self) {
+            TOLD.with(|t| t.borrow_mut().push("wipe aside"));
+        }
+        fn wipe(&self) {
+            TOLD.with(|t| t.borrow_mut().push("wipe"));
+        }
+    }
+
+    fn told() -> Vec<&'static str> {
+        TOLD.with(|t| std::mem::take(&mut *t.borrow_mut()))
+    }
+
+    /// Another keeper (the desktop's kept timelines, TASK-0917) follows the
+    /// kept files: aside on a refused token, back for the same account in
+    /// time, deleted for another account, at the deadline and on a
+    /// sign-out.
+    #[test]
+    fn another_keeper_follows_the_kept_files() {
+        static K: Told = Told;
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| also_keep(&K));
+        let d = folder();
+        told();
+        set_aside_in(&d, Some(ME), T);
+        assert_eq!(told(), ["wipe aside", "set aside"]);
+        // (The refused sign-in dropped before its restart, TASK-1188: what
+        // is aside stays, also when nobody can tell whose the rest is.)
+        set_aside_again_in(&d, Some(ME), T + 1);
+        assert_eq!(told(), ["set aside again"]);
+        set_aside_again_in(&d, None, T + 2);
+        assert_eq!(told(), ["wipe"]);
+        signed_in_in(&d, Some(ME), T + 60);
+        assert_eq!(told(), ["restore"]);
+        set_aside_in(&d, Some(ME), T);
+        told();
+        signed_in_in(&d, Some(OTHER), T + 60);
+        assert_eq!(told(), ["wipe aside"]);
+        set_aside_in(&d, Some(ME), T);
+        told();
+        expire_in(&d, T + ASIDE_FOR.as_secs() + 1);
+        assert_eq!(told(), ["wipe aside"]);
+        // (No account to keep them for: deleted, not set aside.)
+        set_aside_in(&d, None, T);
+        assert_eq!(told(), ["wipe aside", "wipe"]);
+        wipe_in(&d);
+        wipe_aside_in(&d);
+        assert_eq!(told(), ["wipe", "wipe aside"]);
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -305,6 +432,51 @@ mod tests {
         expire_in(&d2, T + ASIDE_FOR.as_secs());
         assert!(nothing_aside(&d2));
         for d in [d, d2] {
+            let _ = std::fs::remove_dir_all(&d);
+        }
+    }
+
+    /// A refused sign-in restarts OST (TASK-1188): the wait of the process
+    /// that set the files aside is gone with it, and the next one may stay
+    /// at the sign-in page. Its start leaves what is within the 15 minutes,
+    /// for the rest of them, and the same account's sign-in still gets it
+    /// back; past them its start deletes it, with no sign-in (TASK-0917).
+    #[test]
+    fn a_start_after_a_refusals_restart_keeps_to_the_fifteen_minutes() {
+        let all = ASIDE_FOR.as_secs();
+        let refused = || {
+            let d = folder();
+            set_aside_in(&d, Some(ME), T);
+            set_aside_again_in(&d, None, T + 1);
+            d
+        };
+        // Within them, two starts: nothing goes, and the wait is the rest.
+        let d = refused();
+        let left = |secs: u64| Some(std::time::Duration::from_secs(secs));
+        assert_eq!(at_start_in(&d, T + 2), left(all - 2));
+        assert_eq!(at_start_in(&d, T + all - 1), left(1));
+        assert!(kept(&d).is_empty(), "still aside, nobody signed in");
+        signed_in_in(&d, Some(ME), T + all - 1);
+        assert_eq!(kept(&d).len(), FILES.len(), "back for the same account");
+        assert!(nothing_aside(&d));
+        // At the deadline and after it: gone, and nothing waits.
+        for late in [all, all + 1, 10 * all] {
+            let d = refused();
+            assert_eq!(at_start_in(&d, T + late), None);
+            assert!(kept(&d).is_empty() && nothing_aside(&d), "{late} s");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+        // Files without a tag are nobody's, and a tag naming a time to come
+        // (a clock set back since, a damaged file) isn't waited for: gone.
+        let d2 = refused();
+        std::fs::remove_file(d2.join(TAG)).unwrap();
+        assert_eq!(at_start_in(&d2, T + 2), None);
+        assert!(nothing_aside(&d2));
+        let d3 = folder();
+        set_aside_in(&d3, Some(ME), u64::MAX);
+        assert_eq!(at_start_in(&d3, T), None);
+        assert!(nothing_aside(&d3));
+        for d in [d, d2, d3] {
             let _ = std::fs::remove_dir_all(&d);
         }
     }

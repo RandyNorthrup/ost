@@ -37,7 +37,7 @@ Item {
     FilesBackend { id: filesBackend }
     AppHostBackend { id: appHostBackend }
     // (What it still reads from Main.qml's context.)
-    QtObject { id: chatStore; property var list: []; property var byId: ({}) }
+    QtObject { id: chatStore; property var list: []; property var byId: ({}); function isGroup(id) { return true } }
     QtObject { id: window; property bool slackShortcuts: false }
     Component.onCompleted: {
         Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend

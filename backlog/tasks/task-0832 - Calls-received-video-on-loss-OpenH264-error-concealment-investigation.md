@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-15T13:43:00Z'
-updated_date: '2026-12-27T15:24:00Z'
+updated_date: '2026-12-27T21:28:00Z'
 labels:
   - calls
 dependencies: []
@@ -47,4 +47,9 @@ What it shows (#3). A made-up moving 1280x720 30 fps picture, 150 frames, 1.5 Mb
 Off, the picture stands still but clean; with slice copy it moves with a smeared band that stays until a keyframe; frame copy blooms in wrong colours. A damaged IDR is grey without the "cross IDR" modes (25.0 dB) and copied from the picture before with them (35.0 dB).
 
 Recommended by the run: (a) first; (b) only if #1 shows that Teams conceals rather than freezes. Nothing is decided: how it looks to a person isn't judged yet (only dB), and #1 is open. Nothing ticked.
+
+**Rehearsal of the window recorder** (for #1; slot rec0832, 2026-12-27 21:25-21:26 UTC, Teams on the test PC, no call): the recorder draws Teams' window into pictures, also while another window covers it.
+- As it stood: 109 pictures in 8 s. Under a plain magenta window: 83 in 6 s. All 1600x852, about 14 a second (72 ms apart, longest 88), none blank, nothing of the cover in them.
+- Not tested: recording on the lock screen. The session wasn't locked.
+- Not shown: that a moving picture is still followed under a cover. Nothing moved in Teams, so all 192 pictures were the same. The live run tells: its clip carries numbers. If they stand still in the 20 s without loss, that leg is invalid.
 <!-- SECTION:NOTES:END -->

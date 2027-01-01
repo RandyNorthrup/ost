@@ -360,9 +360,10 @@ pub async fn send_record_in(
     if channel {
         return Ok(record(f, ("", ""), true));
     }
+    // (Unread, the message mustn't go: nobody could open its file.)
     let emails = super::files::member_emails(client, chat_id)
         .await
-        .unwrap_or_default();
+        .context(super::files::NotShared)?;
     let mut share = (String::new(), String::new());
     if !emails.is_empty() && !f.site_url.is_empty() && !f.unique_id.is_empty() {
         // Teams' headers: getDefaultLink shares through the default link
@@ -381,7 +382,7 @@ pub async fn send_record_in(
             &json,
         )
         .await
-        .context("Sharing the file with the chat")?;
+        .context(super::files::NotShared)?;
         share = invited_link(&reply);
     }
     Ok(record(f, (&share.0, &share.1), false))
@@ -496,7 +497,11 @@ pub fn distance_strict(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
     } else if mins < 43_200.0 {
         ((mins / 1440.0).round(), "day")
     } else if mins < 525_600.0 {
-        ((mins / 43_200.0).round(), "month")
+        match (mins / 43_200.0).round() {
+            // (Twelve rounded months are a year there.)
+            12.0 => (1.0, "year"),
+            months => (months, "month"),
+        }
     } else {
         ((mins / 525_600.0).round(), "year")
     };
@@ -808,6 +813,11 @@ mod tests {
             "15 minutes"
         );
         assert_eq!(distance_strict(t("2026-09-16T15:20:00Z"), now), "2 months");
+        // date-fns never says twelve months.
+        assert_eq!(distance_strict(t("2025-12-07T15:20:00Z"), now), "11 months");
+        for day in ["2025-12-06T15:20:00Z", "2025-11-17T15:20:00Z"] {
+            assert_eq!(distance_strict(t(day), now), "1 year", "{day}");
+        }
     }
 
     #[test]

@@ -240,8 +240,8 @@ Popup {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 12 + 16 + 2 + guestText.implicitWidth; height: 20; radius: 4
                             color: root.look.pick("#EBEBEB", "#3D3D3D", "transparent")
-                            FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.look.onFill(guestTag, root.look.textSecondary) }
-                            Text { id: guestText; x: 24; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Guest"); font.family: root.look.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.look.onFill(guestTag, root.look.textSecondary) }
+                            FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.look.onFill([guestTag, rowFill], root.look.textSecondary) }
+                            Text { id: guestText; x: 24; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Guest"); font.family: root.look.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.look.onFill([guestTag, rowFill], root.look.textSecondary) }
                         }
                     }
                     Text { width: parent.width; elide: Text.ElideRight; visible: text.length > 0; textFormat: Text.PlainText; text: rowFill.modelData.sub || ""; font.family: root.look.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.look.onFill(rowFill, root.look.textSecondary) }

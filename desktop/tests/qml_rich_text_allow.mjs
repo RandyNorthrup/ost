@@ -31,8 +31,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "AnalyticsView.qml", id: "1783372eb3", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // av.result ? "<b>" + av.dateLabel(av.result.start) + "</b> - <b>" + av.
   // AppDetailsDialog.qml
   { file: "AppDetailsDialog.qml", id: "a06b89a2e5", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // root.d ? root.ui.linkCss(linkColor) + root.d.description : ""
-  { file: "AppDetailsDialog.qml", id: "2d786b99ce", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(true)
-  { file: "AppDetailsDialog.qml", id: "23b169e991", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(false)
+  { file: "AppDetailsDialog.qml", id: "55044a43ef", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(ag.permissionsLink)
   // AppLinkCard.qml
   { file: "AppLinkCard.qml", id: "6463edc0e0", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // "<style>a { text-decoration: none; color: " + card.th.brandForeground1
   { file: "AppLinkCard.qml", id: "e33f4cf68d", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // Backends.core.safeCardHtml(body.content.subtitle || "")
@@ -106,12 +105,12 @@ export const RICH_TEXT_ALLOW = [
   { file: "DetailsPane.qml", id: "d6271fac7d", why: "Rust item_details escapes the comment and activity text and the names in it" }, // parent.modelData.text
   { file: "DetailsPane.qml", id: "690e8d8d5d", why: "Rust item_details escapes the comment and activity text and the names in it" }, // activityRow.modelData.text
   // DiscoverView.qml
-  { file: "DiscoverView.qml", id: "336f77ac11", why: "every outside string in it is escaped in QML first" }, // !card.hiddenAs ? "" : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won'
+  { file: "DiscoverView.qml", id: "bdc2eca692", why: "every outside string in it is escaped in QML first" }, // !card.hiddenAs ? "" : card.hiddenAs.kind === "AUTHOR" ? qsTr("You won'
   // EnrollmentDone.qml
   { file: "EnrollmentDone.qml", id: "be10bd25ae", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // sec.body + (sec.enrolled ? "" : " <a href=\"privacy\">" + qsTr("Privac
   // EventPeoplePicker.qml
   { file: "EventPeoplePicker.qml", id: "0630dd7b24", why: "every outside string in it is escaped in QML first" }, // root.bolden(row.modelData.name)
-  { file: "EventPeoplePicker.qml", id: "70508d4886", why: "every outside string in it is escaped in QML first" }, // root.kind === "rooms" ? "<font color=\"" + (row.modelData.availability
+  { file: "EventPeoplePicker.qml", id: "2d382655cb", why: "every outside string in it is escaped in QML first" }, // root.kind === "rooms" ? "<font color=\"" + root.th.onFill(row, row.modelData.availability
   // EventsView.qml
   { file: "EventsView.qml", id: "ab7d83557f", why: "every outside string in it is escaped in QML first" }, // root.th.esc(qc.text) + (qc.required ? " <font color=\"#D13438\">*</font>
   { file: "EventsView.qml", id: "b38ef42e38", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("They'll be invited when the event is published. Customize your i
@@ -139,7 +138,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "ForwardDialog.qml", id: "82cfd82791", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.name)
   { file: "ForwardDialog.qml", id: "b575768d43", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(opt.modelData.sub)
   // FunPicker.qml
-  { file: "FunPicker.qml", id: "4a5047c23a", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("When you search for images, your search terms are sent to GIPHY.
+  { file: "FunPicker.qml", id: "6747927d6c", why: "only OST's own strings: a translation and two fixed links with the app's language in them (termsPopup.pages: a whole xx_YY, else en-us)" }, // qsTr("When you search for images, your search terms are sent to GIPHY.
   // HelpView.qml
   { file: "HelpView.qml", id: "7b1563bc09", why: "help article titles shipped with OST" }, // "<a href=\"home\">" + qsTr("Help") + "</a> &nbsp;›&nbsp; <a href=\"cat
   { file: "HelpView.qml", id: "4288869e4d", why: "help article Markdown shipped with OST" }, // parent.art ? parent.art.body : ""
@@ -233,17 +232,17 @@ export const RICH_TEXT_ALLOW = [
   { file: "SearchSuggest.qml", id: "6afa324eef", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "pcs" ? qsTr("%1 in all results").arg("<b>" + root.th.esc(pr
   { file: "SearchSuggest.qml", id: "1c79e2e587", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ?
   { file: "SearchSuggest.qml", id: "b7f32de664", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(er.it.title)
-  { file: "SearchSuggest.qml", id: "bb9982ef35", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.eventTime(er.it)
+  { file: "SearchSuggest.qml", id: "93f67d8f3b", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.eventTime(er.it, root.th.onFill(erf, root.th.brand))
   { file: "SearchSuggest.qml", id: "1677e1b433", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.th.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(
   { file: "SearchSuggest.qml", id: "8586d5c39d", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(mr.it.topic || "")
   { file: "SearchSuggest.qml", id: "42f62f1931", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.place)
   { file: "SearchSuggest.qml", id: "cd75be8662", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // qsTr("Ask Copilot about") + " <b>" + root.th.esc(cr.it.title) + "</b>"
   // SearchCarousel.qml
-  { file: "SearchCarousel.qml", id: "05ed62ca5a", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y")).arg(cr.view.bold(pt.
+  { file: "SearchCarousel.qml", id: "70b6609fef", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.isMe(pt.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(cr.view.bold(pt.
   { file: "SearchCarousel.qml", id: "a9788698c0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(ct.modelData.name)
   { file: "SearchCarousel.qml", id: "26ed157a0c", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // cr.view.bold(cht.modelData.name)
   // SearchView.qml
-  { file: "SearchView.qml", id: "1b07c416c0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bo
+  { file: "SearchView.qml", id: "8936f9aba6", why: "search highlight: root.bold escapes the team, channel and chat names, then adds its own <b>; your own name goes through theme.esc" }, // mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bo
   { file: "SearchView.qml", id: "2fd8cc6152", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(mc.h.sender_mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m8
   { file: "SearchView.qml", id: "83bcf2ce18", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(mc.h.text || "")
   { file: "SearchView.qml", id: "d30b3e59b2", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(chatCardItem.c.name)
@@ -252,6 +251,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "SearchView.qml", id: "0f99ab8595", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(fileCardItem.f.file_name)
   { file: "SearchView.qml", id: "b27a462147", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.marked(fileCardItem.f.text)
   { file: "SearchView.qml", id: "d9b25001d0", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // (root.isMe(personCardItem.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest
+  { file: "SearchView.qml", id: "0f88467d69", why: "a person's line: root.marked and theme.esc both escape the part, cut short before that; marked then adds its own <span>" }, // line.mark ? root.marked(linePart.modelData) : root.th.esc(linePart.mode
   { file: "SearchView.qml", id: "37c27d7b64", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(eventCardItem.e.subject)
   { file: "SearchView.qml", id: "4a0e54349c", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(root.chatName(gridTile.modelData.thread) || gridTile.modelDa
   { file: "SearchView.qml", id: "5b953ac9a7", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(gridTile.modelData.text || "")
@@ -265,6 +265,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "SettingsView.qml", id: "05346e4225", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Blocking a user prevents you from seeing their messages. They wi
   { file: "SettingsView.qml", id: "ed45229599", why: "every outside string in it is escaped in QML first" }, // root.th.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color
   { file: "SettingsView.qml", id: "0358269067", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Control what your apps can access when using Teams. Some apps ha
+  { file: "SettingsView.qml", id: "de7f87b176", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style>" + qsTr("This app has pe
   { file: "SettingsView.qml", id: "134df694ea", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("You have OST version <0>%1</0>.").arg(Qt.application.version).re
   { file: "SettingsView.qml", id: "a2f4d9396d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("<0>Early Access</0> through").replace("<0>", "<b>").replace("</0
   // ShareFileDialog.qml

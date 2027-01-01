@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@th3noname'
 created_date: '2026-12-25T23:26:00Z'
-updated_date: '2026-12-27T15:44:12Z'
+updated_date: '2026-12-28T12:56:00Z'
 labels:
   - calls
   - bug
@@ -51,4 +51,14 @@ B and A are the core. th3noname takes it (#860, 2026-12-25); we run #3 live for 
 
 - AC #2: logged on a move of 5 % or a change of bound, not on every change: with transport-wide feedback that would be about 10 lines a second.
 - A sender under ALR_RATIO of the estimate gets the first report-loss cut and no more until it sends near the cap (loss on a link it barely uses isn't its own).
+
+Live, 2026-12-28 12:29-12:40 UTC (#3): OST (release test harness of #1148's head 2bef0bedb, OST Test 3, linuxlt) video-calls Teams desktop 26334.1708.5530.6563 (OST Test 5), direct on the LAN, 1280x720 snow as the camera, only OST's upload to that PC limited (htb, 200 ms queue).
+- 1500 kbit/s, #1148: the estimate fell from 4000 to 415 kbit/s 2.3 s after the limit; its median from +15 s on was 599. Not met (above about 700, near the link within 15 s).
+- 1500 kbit/s, main 6c2e37b77, read for comparison: down to 174 at +17.8 s, median 310, the picture at 320x180.
+- 400 kbit/s, 640x360 camera, #1148: the estimate came down to 253-310 within 2 s and stayed; 87 % of the packets were still dropped in the last 20 s.
+Why neither leg can judge the estimate alone: the encoder didn't keep to its rate on that picture. It sent 18.3 Mbit/s at 960x540 (target 1125 kbit/s), 5.0 Mbit/s at 640x360 (435-575) and 4.6 Mbit/s at 480x270 (about 160): OpenH264 stops at QP 42 (it has a task of its own, high, which names this one). So the link stayed flooded: 73 % of the packets dropped in the last 20 s behind 1500 kbit/s. On main the lower estimate took the picture to 320x180, where the encoder kept to its rate (0.18 Mbit/s), and the drops ended.
+So a busy picture behind a narrow uplink floods it for longer with #1148 than without, until the encoder keeps to its rate.
+The limit and the timer were taken off and read back; speakers muted before and after.
+
+#3 stays open. #1148 waits for that task (the encoder keeps to its rate on a busy picture); then both legs run again with a picture whose rate the encoder keeps, tried out offline first.
 <!-- SECTION:NOTES:END -->

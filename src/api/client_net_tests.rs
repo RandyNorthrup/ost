@@ -723,7 +723,9 @@ async fn issue_671_a_long_throttle_is_capped_and_a_refused_open_shows_why() {
         Reply::text(429, "slow down").header("retry-after", "180")
     });
     server.json("GET", &open, 200, json!({ "messages": [] }));
+    assert!(!client.chat_held());
     assert!(client.chat_get(&list).await.is_err());
+    assert!(client.chat_held(), "what isn't needed asks nothing now");
     let left = chat_gate::remaining(&open);
     assert!(
         left <= Duration::from_secs(144) && left > Duration::from_secs(140),
@@ -780,26 +782,37 @@ async fn a_gate_is_one_test_servers_alone() {
     assert!(chat_gate::remaining(&base).is_zero());
 }
 
+// The moment more is anything from 250 ms to 2 s. (It was never over
+// 1,249 ms: the clock's nanoseconds end at a second; TASK-1182. That none of
+// 200 is over, by chance: one in 10^48.)
+#[test]
+fn waiters_leave_a_gate_spread_over_up_to_two_seconds() {
+    let all: Vec<Duration> = (0..200).map(|_| chat_gate::spread()).collect();
+    let (least, most) = (all.iter().min().unwrap(), all.iter().max().unwrap());
+    assert!(*least >= Duration::from_millis(250), "{least:?}");
+    assert!(*most <= Duration::from_secs(2), "{most:?}");
+    assert!(*most > Duration::from_millis(1_249), "{most:?}");
+}
+
 // Issue #671: background loops (the chat list, unread states, Activity)
 // wait for a closed gate to open, and a moment more, instead of being
 // refused at once and asking again every second or two through the hold.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn background_work_waits_for_a_closed_gate_then_goes_on() {
     let server = MockServer::start();
     let client = server.sign_in();
     let base = client.chat_service_url();
+    let _spread = chat_gate::fix_spread(Duration::from_millis(500));
     chat_gate::note(&base, 429, Some(Duration::from_secs(1)));
     assert!(!chat_gate::remaining(&base).is_zero());
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     client.wait_for_chat_gate().await;
-    let waited = started.elapsed();
-    assert!(waited >= Duration::from_millis(1_200), "{waited:?}");
-    assert!(waited < Duration::from_secs(4), "{waited:?}");
+    assert_eq!(started.elapsed(), Duration::from_millis(1_500));
     assert!(chat_gate::remaining(&base).is_zero());
     // An open gate doesn't wait.
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     client.wait_for_chat_gate().await;
-    assert!(started.elapsed() < Duration::from_millis(100));
+    assert_eq!(started.elapsed(), Duration::ZERO);
 }
 
 // A wait of two seconds or less is waited out, and an answer opens the
@@ -867,4 +880,59 @@ fn the_backoff_steps_as_teams_does() {
     assert_eq!(s(5), 136.0);
     assert_eq!(s(6), 144.0);
     assert_eq!(s(40), 144.0);
+}
+
+/// A window loaded for one account while another's sign-in is stored
+/// (TASK-1205): no client, and nothing sent, its lapsed tokens not even
+/// refreshed. The same account, one that can't be told, or no window loaded
+/// (the command line): a client as before.
+#[tokio::test]
+async fn no_client_is_made_with_another_accounts_sign_in() {
+    use crate::auth::pin;
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let other = |lapsed: bool| {
+        let mut c = signed_in_config();
+        c.set_identity(AccountIdentity::work(
+            "99999999-2222-3333-4444-555555555555",
+            None,
+            None,
+            None,
+        ));
+        if lapsed {
+            c.access_token = Some(crate::auth::StoredToken {
+                token: "old".into(),
+                expires_at: Some(1),
+            });
+        }
+        c
+    };
+    // Nothing loaded yet: whoever is signed in.
+    server.sign_in_with(other(false));
+    assert!(TeamsClient::new().await.is_ok());
+    // Loaded for the test account.
+    server.sign_in();
+    assert!(pin::load_begins(Some(crate::test_support::ME_OID), 1));
+    let before = TeamsClient::new().await.unwrap();
+    for lapsed in [false, true] {
+        server.sign_in_with(other(lapsed));
+        let e = TeamsClient::new().await.map(|_| ()).unwrap_err();
+        assert!(e.is::<pin::AnotherAccount>(), "lapsed {lapsed}: {e:#}");
+    }
+    assert!(server.requests().is_empty(), "nothing was sent");
+    // A client made before keeps its own account's token.
+    server.json("GET", &format!("{GRAPH}/me"), 200, json!({"id": "me"}));
+    before.graph_get("/me").await.unwrap();
+    assert_eq!(
+        server.requests()[0].header("authorization"),
+        Some("Bearer test-graph")
+    );
+    // One that can't be told, and the account itself: a client.
+    let mut unknown = signed_in_config();
+    unknown.identity = None;
+    server.sign_in_with(unknown);
+    assert!(TeamsClient::new().await.is_ok());
+    server.sign_in();
+    assert!(TeamsClient::new().await.is_ok());
 }

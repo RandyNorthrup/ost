@@ -110,7 +110,7 @@ Popup {
                     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { root.openPicker(slot, slot.index); event.accepted = true }
                 }
                 Accessible.role: Accessible.Button
-                Accessible.name: key ? Backends.core.emoticonName(key) : qsTr("Choose an emoji")
+                Accessible.name: key ? EmojiNames.nameOf(key) : qsTr("Choose an emoji")
                 Accessible.description: key ? qsTr("Use backspace or delete to remove reaction") : ""
             }
         }
@@ -133,7 +133,7 @@ Popup {
                 required property int index
                 readonly property bool checked: root.tone === index
                 width: 42; height: 50
-                activeFocusOnTab: checked
+                activeFocusOnTab: checked || radio.activeFocus
                 Shape {
                     x: 6; y: 6; width: 30; height: 30
                     preferredRendererType: Shape.CurveRenderer

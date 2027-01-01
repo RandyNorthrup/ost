@@ -409,6 +409,36 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact": "The flaw is in xmlBufferAddHead. No bundled library or program imports it, and nothing inside libxml2 2.15.2 calls it."
+    },
+    "openssl-35-unaffected": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "OpenSSL's advisory lists only 4.0 and 4.1 as vulnerable and says 3.5 is not affected (openssl-library.org/news/secadv/20261222.txt); the bundled OpenSSL is 3.5.5."
+    },
+    "openssl-suiteb-server": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw needs a TLS 1.3 server with the Suite B certificate flag (SSL_CTX_set_cert_flags). Nothing in OST, the openssl crate it uses or FFmpeg's TLS code sets that flag, and OST is a TLS client: its only TLS server is a local check of its own settings (src/tls.rs offered_groups)."
+    },
+    "openssl-siv-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "OST never uses AES-SIV: its programs, FFmpeg and Qt's TLS plugin import neither EVP_CIPHER_fetch, which gets that cipher, nor an AES-SIV function (nm -D, and the names Qt's plugin looks up), and OpenSSL's own TLS doesn't use it."
+    },
+    "openssl-quic-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw is in OpenSSL's QUIC code. No bundled library or program imports an OSSL_QUIC function, without which no QUIC connection can be made; QtWebEngine has its own TLS and QUIC code and doesn't load OpenSSL."
+    },
+    "openssl-dtls-limited": {
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact": "OST limits what this can take. Since 0.6.10 a call's peer may send handshake messages of 32 KB at most (SSL_CTRL_SET_MAX_CERT_LIST, src/calling/webrtc_audio.rs). OpenSSL keeps ten messages that arrive out of order, so they take 361 KB per handshake instead of 1.4 MB (361 KB measured with OpenSSL 3.5.5; 1.4 MB read in its source). A call has one DTLS session, and a second only while a new offer's session replaces it. Calls are the only DTLS in OST: FFmpeg is built without its dtls protocol, OST doesn't use Qt's DTLS, and QtWebEngine has its own TLS code. OST 0.6.9 and earlier don't have this limit."
+    },
+    "openssl-accept-all-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The costly check runs only in a program whose verify callback accepts every certificate error (OpenSSL's advisory). OST's own connections (native-tls) and FFmpeg's set no such callback, and since 0.6.10 calls have OpenSSL check no certificate chain at all (src/calling/webrtc_audio.rs). Qt's TLS plugin does accept every error at first, but since 0.6.12 nothing in OST opens a connection through it: the QML engine's network access answers only file:, qrc: and data: (desktop/src/netguard.cpp), OST makes no other QNetworkAccessManager or QSslSocket, and the one in Qt Multimedia is for SoundEffect, which OST never uses (a test in desktop/src/main.rs, no_qt_audio_sink_or_source_in_ost, keeps it out). QtWebEngine has its own TLS code. This is true of the AppImage and the tarball, the downloads that carry this OpenSSL, from 0.6.12 on. OST 0.6.11 and earlier are affected."
     }
   },
   "packages": {
@@ -891,6 +921,17 @@
     "apparmor": {
       "ids": {
         "CVE-2026-156668": "apparmor-not-loaded"
+      }
+    },
+    "openssl": {
+      "ids": {
+        "CVE-2026-120664": "openssl-accept-all-unused",
+        "CVE-2026-120666": "openssl-siv-unused",
+        "CVE-2026-121481": "openssl-35-unaffected",
+        "CVE-2026-35190": "openssl-suiteb-server",
+        "CVE-2026-84785": "openssl-quic-unused",
+        "CVE-2026-88822": "openssl-quic-unused",
+        "CVE-2026-95690": "openssl-dtls-limited"
       }
     }
   },

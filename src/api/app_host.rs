@@ -1009,7 +1009,7 @@ pub async fn context(
         .await
         .map(|f| f.manifest_version)
         .unwrap_or_default();
-    let is_channel = thread.ends_with("@thread.tacv2") || thread.ends_with("@thread.skype");
+    let is_channel = super::chat::is_channel_thread(thread);
     let (mut channel, mut team, mut members) =
         (serde_json::Value::Null, serde_json::Value::Null, Vec::new());
     let team_id = if team_thread.is_empty() {

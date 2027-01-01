@@ -287,6 +287,7 @@ Window {
                 // Teams' apl-mode-switcher-button: the current mode's glyph.
                 icon: ({ ContentOnly: "scb-layout", Weatherperson: "share-layout-standout", SideBySide: "share-layout-sidebyside", NewsAnchor: "share-layout-reporter" })[bar.mode] || "scb-layout"
                 label: qsTr("Layout")
+                visible: !bar.call || !bar.call.answeredMeeting
                 enabled: bar.call ? bar.call.cameraOn : false
                 tip: enabled ? "" : qsTr("Turn on your camera to select this layout")
                 onClicked: bar.openMenu(layoutMenu, layoutButton)
@@ -318,18 +319,18 @@ Window {
                                 required property var modelData
                                 width: 230; height: 32; radius: 4
                                 color: lmHover.hovered ? bar.th.menuHover : bar.th.surface
-                                FluentIcon { x: 6; y: 6; size: 20; name: lm.modelData.icon; color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                                FluentIcon { x: 6; y: 6; size: 20; name: lm.modelData.icon; color: bar.th.onFill(lm, bar.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                                 Text {
                                     x: 30; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
                                     textFormat: Text.PlainText
                                     text: lm.modelData.label
                                     font.family: bar.th.font; font.pixelSize: 14
-                                    color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                    color: bar.th.onFill(lm, bar.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                                 }
                                 FluentIcon {
                                     visible: bar.mode === lm.modelData.key
                                     x: 208; y: 8; size: 16; name: "view-check-16"
-                                    color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                    color: bar.th.onFill(lm, bar.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                                 }
                                 HoverHandler { id: lmHover }
                                 TapHandler { onTapped: { bar.call.setPresenterMode(lm.modelData.key); layoutMenu.close() } }
@@ -346,6 +347,7 @@ Window {
                 // Teams' Annotate (AnnotationPresenterButton): whole-screen
                 // shares only; a Microsoft Whiteboard annotation session
                 // over the shared screen (docs/spec/content-sharing.md §4).
+                visible: !bar.call.answeredMeeting
                 readonly property bool on: bar.call.annotating
                 icon: "scb-annotate"
                 label: qsTr("Annotate")
@@ -389,7 +391,7 @@ Window {
             x: row.x + row.width + 1.4; y: 0.67
             width: 32; height: 44; radius: 4
             color: pinHover.hovered ? bar.th.pick("#F0F0F0", "#3D3D3D", "#1AEBFF") : bar.th.pick("#FAFAFA", "#292929", "#000000")
-            FluentIcon { x: 5; y: 12.3; size: 20; name: bar.pinned ? "scb-pin" : "pin-20"; color: bar.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            FluentIcon { x: 5; y: 12.3; size: 20; name: bar.pinned ? "scb-pin" : "pin-20"; color: bar.th.onFill(pinButton, bar.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
             HoverHandler { id: pinHover }
             TapHandler { onTapped: bar.pinned = !bar.pinned }
             Accessible.role: Accessible.Button
@@ -506,7 +508,7 @@ Window {
         FluentIcon {
             x: (parent.width - 20) / 2; y: 0.67; size: 20
             name: bi.icon
-            color: bi.iconColor
+            color: bi.th.onFill(bi, bi.iconColor)
         }
         Text {
             id: labelText
@@ -515,7 +517,7 @@ Window {
             textFormat: Text.PlainText
             text: bi.label
             font.family: bi.th.font; font.pixelSize: 10
-            color: bi.labelColor
+            color: bi.th.onFill(bi, bi.labelColor)
         }
         HoverHandler { id: biHover }
         TapHandler { enabled: bi.enabled; onTapped: bi.clicked() }
@@ -560,6 +562,7 @@ Window {
                     id: search
                     x: 0.67; y: 0.67; width: 222.67; height: 30.67
                     placeholderText: qsTr("Give control of your screen to")
+                    placeholderTextColor: gm.th.textSecondary
                     font.family: gm.th.font; font.pixelSize: 14
                     color: gm.th.text
                     background: null
@@ -581,7 +584,7 @@ Window {
                         textFormat: Text.PlainText
                         text: pr.modelData.name
                         font.family: gm.th.font; font.pixelSize: 14
-                        color: gm.th.text
+                        color: gm.th.onFill(pr, gm.th.text)
                     }
                     HoverHandler { id: prHover }
                     TapHandler { onTapped: { gm.host.call.screenControl("give", pr.modelData.id); gm.close() } }

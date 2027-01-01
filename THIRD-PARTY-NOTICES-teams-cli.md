@@ -167,7 +167,7 @@ the packages build it):
 | keyring | 4.2.0 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-rs |
 | keyring-core | 1.0.1 | MIT OR Apache-2.0 | https://github.com/open-source-cooperative/keyring-core.git |
 | lazy_static | 1.5.1 | MIT OR Apache-2.0 | https://github.com/rust-lang-nursery/lazy-static.rs |
-| libc | 0.2.191 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
+| libc | 0.2.192 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
 | libm | 0.2.16 | MIT | https://github.com/rust-lang/compiler-builtins |
 | libspa | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
 | libspa-sys | 0.10.1 | MIT | https://gitlab.freedesktop.org/pipewire/pipewire-rs |
@@ -187,7 +187,7 @@ the packages build it):
 | memmap2 | 0.9.12 | MIT OR Apache-2.0 | https://github.com/RazrFalcon/memmap2-rs |
 | metrics | 0.24.6 | MIT | https://github.com/metrics-rs/metrics |
 | mime | 0.3.18 | MIT OR Apache-2.0 | https://github.com/hyperium/mime |
-| mio | 1.2.4 | MIT | https://github.com/tokio-rs/mio |
+| mio | 1.2.6 | MIT | https://github.com/tokio-rs/mio |
 | multiversion_no_op | 1.0.0 | Apache-2.0 OR MIT | https://github.com/hsivonen/multiversion_no_op |
 | native-tls | 0.2.18 | MIT OR Apache-2.0 | https://github.com/rust-native-tls/rust-native-tls |
 | ndarray | 0.17.2 | MIT OR Apache-2.0 | https://github.com/rust-ndarray/ndarray |
@@ -207,10 +207,10 @@ the packages build it):
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | https://github.com/matklad/once_cell |
 | openh264 | 0.9.10 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
 | openh264-sys2 | 0.9.10 | BSD-2-Clause | https://github.com/ralfbiedert/openh264-rs |
-| openssl | 0.10.82 | Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
-| openssl-macros | 0.1.1 | MIT OR Apache-2.0 | https://crates.io/crates/openssl-macros |
+| openssl | 0.10.83 | Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
+| openssl-macros | 0.1.2 | MIT OR Apache-2.0 | https://github.com/rust-openssl/rust-openssl |
 | openssl-probe | 0.2.2 | MIT OR Apache-2.0 | https://github.com/rustls/openssl-probe |
-| openssl-sys | 0.9.118 | MIT | https://github.com/rust-openssl/rust-openssl |
+| openssl-sys | 0.9.119 | MIT | https://github.com/rust-openssl/rust-openssl |
 | option-ext | 0.2.0 | MPL-2.0 | https://github.com/soc/option-ext.git |
 | opus | 0.4.0 | MIT OR Apache-2.0 | https://github.com/SpaceManiac/opus-rs |
 | opusic-sys | 0.7.7 | BSD-3-Clause | https://github.com/DoumanAsh/opusic-sys |
@@ -302,7 +302,7 @@ the packages build it):
 | time | 0.3.55 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | time-core | 0.1.9 | MIT OR Apache-2.0 | https://github.com/time-rs/time |
 | tinystr | 0.8.5 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| tokio | 1.54.2 | MIT | https://github.com/tokio-rs/tokio |
+| tokio | 1.55.0 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-macros | 2.7.2 | MIT | https://github.com/tokio-rs/tokio |
 | tokio-native-tls | 0.3.1 | MIT | https://github.com/tokio-rs/tls |
 | tokio-stream | 0.1.19 | MIT | https://github.com/tokio-rs/tokio |
@@ -321,15 +321,15 @@ the packages build it):
 | tracing-core | 0.1.36 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-log | 0.2.0 | MIT | https://github.com/tokio-rs/tracing |
 | tracing-subscriber | 0.3.24 | MIT | https://github.com/tokio-rs/tracing |
-| tract-core | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-data | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-extra | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-hir | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-linalg | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-nnef | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-onnx | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-onnx-opl | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
-| tract-transformers | 0.23.11 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-core | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-data | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-extra | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-hir | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-linalg | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-nnef | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-onnx | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-onnx-opl | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
+| tract-transformers | 0.23.12 | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | transpose | 0.2.3 | MIT OR Apache-2.0 | https://github.com/ejmahler/transpose |
 | try-lock | 0.2.5 | MIT | https://github.com/seanmonstar/try-lock |
 | tungstenite | 0.30.0 | MIT OR Apache-2.0 | https://github.com/snapview/tungstenite-rs |
@@ -346,7 +346,7 @@ the packages build it):
 | uuid | 1.29.3 | Apache-2.0 OR MIT | https://github.com/uuid-rs/uuid |
 | v4l | 0.14.0 | MIT | https://github.com/raymanfx/libv4l-rs |
 | v4l2-sys-mit | 0.3.0 | MIT | https://crates.io/crates/v4l2-sys-mit |
-| walkdir | 2.5.0 | Unlicense OR MIT | https://github.com/BurntSushi/walkdir |
+| walkdir | 3.1.1 | Unlicense OR MIT | https://github.com/BurntSushi/walkdir |
 | want | 0.3.2 | MIT | https://github.com/seanmonstar/want |
 | web_atoms | 0.3.0 | MIT OR Apache-2.0 | https://github.com/servo/html5ever |
 | wide | 1.7.1 | Zlib OR Apache-2.0 OR MIT | https://github.com/Lokathor/wide |
@@ -355,10 +355,10 @@ the packages build it):
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.9.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.12.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
-| zbus_macros | 6.9.0 | MIT | https://github.com/z-galaxy/zbus/ |
-| zbus_utils | 6.2.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_macros | 6.12.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_utils | 6.3.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
 | zerocopy-derive | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -370,8 +370,9 @@ the packages build it):
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
-| zocket | 0.2.2 | MIT | https://github.com/z-galaxy/zocket |
+| zocket | 0.3.0 | MIT | https://github.com/z-galaxy/zocket |
 | zruntime | 0.2.5 | MIT | https://github.com/z-galaxy/zruntime |
+| zruntime | 0.3.1 | MIT | https://github.com/z-galaxy/zruntime |
 | zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
 | zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
@@ -594,7 +595,7 @@ text; its authors, from its Cargo.toml, are named with it.
 
 #### Apache License 2.0 (Apache-2.0)
 
-- openssl 0.10.82 (by Steven Fackler)
+- openssl 0.10.83 (by Steven Fackler)
 
 ````text
                                  Apache License
@@ -3340,7 +3341,7 @@ DEALINGS IN THE SOFTWARE.
 - jiff 1.1.1 (by Andrew Gallant)
 - jiff-core 1.1.1 (by Andrew Gallant)
 - memchr 2.8.3 (by Andrew Gallant, bluss)
-- walkdir 2.5.0 (by Andrew Gallant)
+- walkdir 3.1.1 (by Andrew Gallant)
 
 ````text
 The MIT License (MIT)
@@ -3525,13 +3526,13 @@ SOFTWARE.
 - syn 3.0.10 (by David Tolnay)
 - thiserror 2.0.21 (by David Tolnay)
 - thiserror-impl 2.0.21 (by David Tolnay)
-- tract-core 0.23.11 (by Mathieu Poumeyrol)
-- tract-data 0.23.11 (by Mathieu Poumeyrol)
-- tract-hir 0.23.11 (by Mathieu Poumeyrol)
-- tract-linalg 0.23.11 (by Mathieu Poumeyrol)
-- tract-nnef 0.23.11 (by Mathieu Poumeyrol)
-- tract-onnx 0.23.11 (by Mathieu Poumeyrol)
-- tract-onnx-opl 0.23.11 (by Mathieu Poumeyrol)
+- tract-core 0.23.12 (by Mathieu Poumeyrol)
+- tract-data 0.23.12 (by Mathieu Poumeyrol)
+- tract-hir 0.23.12 (by Mathieu Poumeyrol)
+- tract-linalg 0.23.12 (by Mathieu Poumeyrol)
+- tract-nnef 0.23.12 (by Mathieu Poumeyrol)
+- tract-onnx 0.23.12 (by Mathieu Poumeyrol)
+- tract-onnx-opl 0.23.12 (by Mathieu Poumeyrol)
 - typeid 1.0.3 (by David Tolnay)
 - unicode-ident 1.0.27 (by David Tolnay)
 - zmij 1.0.23 (by David Tolnay)
@@ -3569,8 +3570,8 @@ DEALINGS IN THE SOFTWARE.
 - dasp_sample 0.11.0 (by mitchmindtree)
 - libm 0.2.16 (by Alex Crichton, Amanieu d'Antras, Jorge Aparicio, Trevor Gross)
 - nom-language 0.1.0 (by contact@geoffroycouprie.com)
-- tract-extra 0.23.11 (by Mathieu Poumeyrol)
-- tract-transformers 0.23.11 (by Mathieu Poumeyrol, Louis Chouraki)
+- tract-extra 0.23.12 (by Mathieu Poumeyrol)
+- tract-transformers 0.23.12 (by Mathieu Poumeyrol, Louis Chouraki)
 - v4l2-sys-mit 0.3.0 (by Christopher N. Hesse)
 
 These crates ship no licence file; the standard text applies, with the authors above as the copyright holders.
@@ -3929,7 +3930,7 @@ DEALINGS IN THE SOFTWARE.
 - cfg-if 1.0.5 (by Alex Crichton)
 - filetime 0.2.29 (by Alex Crichton)
 - openssl-probe 0.2.2 (by Alex Crichton)
-- openssl-sys 0.9.118 (by Alex Crichton, Steven Fackler)
+- openssl-sys 0.9.119 (by Alex Crichton, Steven Fackler)
 - socket2 0.6.5 (by Alex Crichton, Thomas de Zeeuw)
 
 ````text
@@ -5794,7 +5795,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- libc 0.2.191
+- libc 0.2.192
 
 ````text
 Copyright (c) The Rust Project Developers
@@ -6161,7 +6162,7 @@ THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- mio 1.2.4 (by Carl Lerche, Thomas de Zeeuw, Tokio Contributors)
+- mio 1.2.6 (by Carl Lerche, Thomas de Zeeuw, Tokio Contributors)
 
 ````text
 Copyright (c) 2014 Carl Lerche and other MIO contributors
@@ -6387,7 +6388,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- openssl-macros 0.1.1
+- openssl-macros 0.1.2
 
 ````text
 Copyright (c) 2022 Steven Fackler
@@ -7573,7 +7574,7 @@ SOFTWARE.
 
 #### MIT License (MIT)
 
-- tokio 1.54.2 (by Tokio Contributors)
+- tokio 1.55.0 (by Tokio Contributors)
 - tokio-stream 0.1.19 (by Tokio Contributors)
 - tokio-util 0.7.20 (by Tokio Contributors)
 
@@ -8128,9 +8129,9 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.9.0 (by Zeeshan Ali Khan)
-- zbus_macros 6.9.0 (by Marc-André Lureau, Zeeshan Ali Khan)
-- zbus_utils 6.2.0 (by Zeeshan Ali Khan, turbocooler)
+- zbus 6.12.0 (by Zeeshan Ali Khan)
+- zbus_macros 6.12.0 (by Marc-André Lureau, Zeeshan Ali Khan)
+- zbus_utils 6.3.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
@@ -8259,7 +8260,7 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zocket 0.2.2 (by Zeeshan Ali Khan)
+- zocket 0.3.0 (by Zeeshan Ali Khan)
 
 ````text
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
@@ -8323,6 +8324,45 @@ DEALINGS IN THE SOFTWARE.
 The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
 benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
 (https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+
+Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
+````
+
+#### MIT License (MIT)
+
+- zruntime 0.3.1 (by Zeeshan Ali Khan)
+
+````text
+Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 ````

@@ -4,7 +4,13 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
+import "focus_within.mjs" as FocusWithin
 import "html_text.mjs" as HtmlText
+import "key_press.mjs" as KeyPress
+import "mark_key.mjs" as MarkKey
+import "roving.mjs" as Roving
+import "calendar_place.mjs" as CalPlace
+import "close_popups.mjs" as ClosePopups
 import QtQuick.Controls.Basic
 
 // A personal account's meeting event page, as Teams for personal use draws
@@ -48,6 +54,12 @@ import QtQuick.Controls.Basic
 // whatever the answer and names it once saved ("Accepted"); the menu's
 // icons are the plain checkmark, question mark and dismiss; Decline goes
 // back to the calendar at once (Outlook.com takes the event off it).
+// By keyboard (TASK-0857): Back, then the header's actions as one Tab stop,
+// Left and Right along them (as Teams' chat header), then the card's links
+// or, edited, its fields. The attendees' chips are one stop, before their
+// field: Left and Right along them, Enter or Space removing one; in the field
+// Up and Down go through the people found, Enter adds one and Esc closes
+// them. The times' lists open by Enter, Space or Down, on the time they have.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -56,6 +68,16 @@ Item {
     /// (event_detail: body_html, attendees with mri and response).
     property var event: ({})
     property var detail: ({})
+    /// The page shown, by number: another with each event, and once it's
+    /// closed (closePersonal in CalendarView.qml). What it asks for
+    /// carries it, and only its own page takes the answer
+    /// (calendar_place.mjs, TASK-1358); what was open over it closes.
+    property int page: CalPlace.newToken()
+    readonly property string called: event.subject || qsTr("(No title)")
+    readonly property string eventId: event.id || ""
+    onEventIdChanged: turnPage()
+    function turnPage() { page = CalPlace.newToken(); optionsWanted = false; ClosePopups.closePopups(root) }
+    readonly property var morePopups: [dayField, startBox, endBox]
     property var me: ({})
     /// People search results for the attendees field ([{name, mail, mri}]).
     property var people: []
@@ -161,13 +183,26 @@ Item {
     }
     function stopEdit() { editing = false; dirty = false }
     onEventChanged: stopEdit()
+    /// The keyboard was on a field or on Save as they went: on to the
+    /// header's actions. (Hidden items keep the focus.)
+    onEditingChanged: Qt.callLater(leaveHidden)
+    function leaveHidden() {
+        const f = root.Window.activeFocusItem
+        if (f && !f.visible && root.visible && FocusWithin.within(f, root)) actions.forceActiveFocus(Qt.OtherFocusReason)
+    }
     // (Edit from the card opens the page before its details arrive.)
     onDetailChanged: if (editing) {
         if (!peopleKnown || !peopleTouched) {
-            // (Those added before the event's own were in: after them.)
+            // (Those added before the event's own were in: after them. The
+            // keyboard stays on the chip of the person it was on.)
             const own = formPeople(), same = (a, b) => (!!a.address && a.address.toLowerCase() === (b.address || "").toLowerCase()) || (!!a.mri && a.mri === b.mri)
+            const at = chips.keysAt(), on = fPeople[at]
             fPeople = own.concat(peopleTouched ? fPeople.filter(p => !own.some(o => same(o, p))) : [])
             peopleKnown = !!detail.attendees; hadAny = own.length > 0
+            if (at >= 0) {
+                const i = fPeople.findIndex(p => same(p, on))
+                chips.focusChip(i >= 0 ? i : at)
+            }
         }
         if (!detailsTouched) fDetails = plain(ownDetails(detail.body_html))
     }
@@ -177,6 +212,9 @@ Item {
         return out
     }
     function withMinutes(d, m) { const x = new Date(d); x.setHours(Math.floor(m / 60), m % 60, 0, 0); return x }
+    /// The time of day `m` minutes after midnight, on a day that has them all
+    /// (the day the clocks go forward has no 2:00 AM, and Date makes it 3:00).
+    function clockTime(m) { return th.time(new Date(2000, 0, 1, 0, m)) }
     function minutesOf(d) { return d.getHours() * 60 + d.getMinutes() }
     function htmlOf(t) { return t.split("\n").map(l => "<p>" + root.th.esc(l) + "</p>").join("") }
     readonly property string originalDetails: plain(ownDetails(detail.body_html))
@@ -221,6 +259,15 @@ Item {
 
     Rectangle { anchors.fill: parent; color: root.th.surface }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.focusRing(over)
+    }
     // ── header ──────────────────────────────────────────────────────
     Item {
         id: header
@@ -236,22 +283,24 @@ Item {
             font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             color: root.th.text
         }
-        Row {
+        RovingRow {
             id: actions
+            items: [saveBtn, joinBtn, cancelBtn, rsvpBtn, removeBtn, chatBtn, shareBtn]
             anchors.right: parent.right; anchors.rightMargin: 7; y: 14
             spacing: 8
-            TextButton { id: saveBtn; visible: root.editing && root.dirty; primary: true; icon: "save-20"; label: qsTr("Save"); minWidth: 96; onClicked: root.saveNow() }
-            TextButton { id: joinBtn; visible: root.joinUrl.length > 0; primary: !(root.editing && root.dirty); icon: "video-20"; label: qsTr("Join"); minWidth: 96; onClicked: root.join() }
-            TextButton { id: cancelBtn; visible: root.organizer; icon: "dismiss-20"; iconColor: root.th.pick("#C4314B", "#E37D80", "#FFFFFF"); label: qsTr("Cancel meeting"); onClicked: cancelAsk.open() }
+            TextButton { id: saveBtn; tabStop: false; visible: root.editing && root.dirty; primary: true; icon: "save-20"; label: qsTr("Save"); minWidth: 96; onClicked: root.saveNow() }
+            TextButton { id: joinBtn; tabStop: false; visible: root.joinUrl.length > 0; primary: !(root.editing && root.dirty); icon: "video-20"; label: qsTr("Join"); minWidth: 96; onClicked: root.join() }
+            TextButton { id: cancelBtn; tabStop: false; visible: root.organizer; icon: "dismiss-20"; iconColor: root.th.pick("#C4314B", "#E37D80", "#FFFFFF"); label: qsTr("Cancel meeting"); onClicked: cancelAsk.open() }
             TextButton {
                 id: rsvpBtn
+                tabStop: false
                 visible: root.canRespond
                 // (Teams free's page keeps its reply icon whatever the answer;
                 // the card shows the answer's.)
                 icon: "arrow-reply-down-20"; label: root.rsvpLabel(root.event.response); trailing: "chevron-down-20"
-                onClicked: { const p = rsvpBtn.mapToItem(root, 0, rsvpBtn.height + 4); rsvpMenu.x = p.x; rsvpMenu.y = p.y; rsvpMenu.open() }
+                onClicked: { const p = rsvpBtn.mapToItem(root, 0, rsvpBtn.height + 4), keys = activeFocus; rsvpMenu.x = p.x; rsvpMenu.y = p.y; rsvpMenu.open(); rsvpMenu.focusRing = keys }
             }
-            TextButton { id: removeBtn; visible: !root.organizer && root.cancelled; icon: "dismiss-20"; label: qsTr("Remove from calendar"); onClicked: root.removeFromCalendar() }
+            TextButton { id: removeBtn; tabStop: false; visible: !root.organizer && root.cancelled; icon: "dismiss-20"; label: qsTr("Remove from calendar"); onClicked: root.removeFromCalendar() }
             Item { width: 9; height: 32; Rectangle { anchors.centerIn: parent; width: 1; height: 20; color: root.th.divider } }
             Rectangle {
                 id: chatBtn
@@ -262,6 +311,8 @@ Item {
                 FluentIcon { anchors.centerIn: parent; size: 20; name: "chat-20"; color: root.th.text }
                 HoverHandler { id: chatHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openChat() }
+                FocusOutline { radius: 16 }
+                Accessible.onPressAction: root.openChat()
                 ToolTip.visible: chatHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Open meeting chat")
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Open meeting chat")
@@ -274,6 +325,8 @@ Item {
                 FluentIcon { anchors.centerIn: parent; size: 20; name: "share-20"; color: root.th.text }
                 HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: shareDialog.open() }
+                FocusOutline { radius: 16 }
+                Accessible.onPressAction: shareDialog.open()
                 ToolTip.visible: shareHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Share")
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Share")
@@ -286,7 +339,8 @@ Item {
     Flickable {
         id: scroller
         x: 0; y: header.height; width: parent.width - root.paneW; height: parent.height - y
-        contentHeight: card.y + card.height + 24
+        FocusFollow { view: scroller }
+        contentHeight: Math.max(card.y + card.height + 24, found.visible ? found.y + found.height + 8 : 0)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -309,6 +363,7 @@ Item {
                 }
                 // The attendees.
                 Row_ {
+                    id: attRow
                     visible: root.editing || root.attendees.some(a => !!root.nameOf(a))
                     icon: "people-20"; rowHeight: root.editing ? attCol.height + 16 : 40
                     Text { visible: !root.editing; width: parent.width; textFormat: Text.PlainText; text: root.attendees.map(a => root.nameOf(a)).filter(n => !!n).join(", "); elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
@@ -317,12 +372,38 @@ Item {
                         visible: root.editing
                         width: parent.width; spacing: 8
                         Rectangle {
+                            id: attBox
                             width: parent.width; height: Math.max(40, chips.height + 16); radius: 4
                             color: root.th.surface; border.color: peopleInput.activeFocus ? root.th.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
                             Flow {
                                 id: chips
                                 x: 8; y: 8; width: parent.width - 16; spacing: 4
+                                // The chips' keyboard group (a Flow, as RovingRow
+                                // is for a Row); the field in it is a stop of
+                                // its own.
+                                property list<Item> items: [chipRep]
+                                property Item current: null
+                                property int lastIndex: -1
+                                activeFocusOnTab: root.fPeople.length > 0 || activeFocus
+                                onActiveFocusChanged: if (activeFocus) Roving.entered(chips)
+                                // keyboard-group: Left and Right go along the chips, Enter and Space remove one
+                                Keys.onPressed: e => { e.accepted = Roving.keyPressed(chips, e, Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+                                /// The chip the keyboard is on, or -1.
+                                function keysAt() {
+                                    for (let i = 0; i < chipRep.count; i++) if (FocusWithin.within(Window.activeFocusItem, chipRep.itemAt(i))) return i
+                                    return -1
+                                }
+                                /// On chip `i`, or the last one; none left, on the field.
+                                function focusChip(i) { (chipRep.count > 0 ? chipRep.itemAt(Math.min(i, chipRep.count - 1)) : peopleInput).forceActiveFocus(Qt.TabFocusReason) }
+                                /// Taken out: the chips are made anew, and the
+                                /// keyboard goes on to the next one.
+                                function remove(i) {
+                                    const at = keysAt()
+                                    root.fPeople = root.fPeople.filter((_, n) => n !== i); root.peopleTouched = true; root.dirty = true
+                                    if (at >= 0) focusChip(at)
+                                }
                                 Repeater {
+                                    id: chipRep
                                     model: root.fPeople
                                     Rectangle {
                                         id: personChip
@@ -330,14 +411,17 @@ Item {
                                         required property int index
                                         height: 24; radius: 12; width: chipRow.implicitWidth + 12
                                         color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
+                                        onActiveFocusChanged: if (activeFocus) chipRemove.forceActiveFocus(Qt.TabFocusReason)
+                                        FocusOutline { radius: 12; visible: chipRemove.activeFocus }
                                         Row {
                                             id: chipRow; x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                                             Avatar { visible: !!(personChip.modelData.name || personChip.modelData.address); size: 16; name: personChip.modelData.name || personChip.modelData.address || ""; photoId: personChip.modelData.mri || "" }
                                             Rectangle { visible: !(personChip.modelData.name || personChip.modelData.address); width: 16; height: 16; radius: 8; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
                                                 FluentIcon { anchors.centerIn: parent; size: 12; name: "person-20"; color: root.th.textSecondary } }
                                             Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: personChip.modelData.name || personChip.modelData.address; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "dismiss-12"; color: root.th.textSecondary
-                                                TapHandler { onTapped: { root.fPeople = root.fPeople.filter((_, i) => i !== personChip.index); root.peopleTouched = true; root.dirty = true } }
+                                            FluentIcon { id: chipRemove; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "dismiss-12"; color: root.th.textSecondary
+                                                TapHandler { onTapped: chips.remove(personChip.index) }
+                                                Accessible.onPressAction: chips.remove(personChip.index)
                                                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1").arg(personChip.modelData.name || personChip.modelData.address) }
                                         }
                                     }
@@ -348,32 +432,22 @@ Item {
                                     verticalAlignment: TextInput.AlignVCenter
                                     font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                                     clip: true
-                                    onTextEdited: if (text.trim().length >= 2) root.searchPeople(text.trim())
-                                    Keys.onReturnPressed: root.addTyped()
-                                    Text { visible: !peopleInput.text && root.fPeople.length === 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter name or e-mail"); font: peopleInput.font; color: root.th.textSecondary }
-                                }
-                            }
-                            // Suggestions under the field.
-                            Rectangle {
-                                visible: peopleInput.activeFocus && peopleInput.text.trim().length >= 2 && root.suggestions.length > 0
-                                z: 10; y: parent.height + 2; width: parent.width; height: sugCol.height + 8; radius: 4
-                                color: root.th.surface
-                                FluentSurface { z: -1; anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
-                                Column {
-                                    id: sugCol; y: 4; width: parent.width
-                                    Repeater {
-                                        model: root.suggestions
-                                        Rectangle {
-                                            id: suggestionRow
-                                            required property var modelData
-                                            width: sugCol.width; height: 52
-                                            color: sugHover.hovered ? root.th.menuHover : "transparent"
-                                            Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: suggestionRow.modelData.name || suggestionRow.modelData.mail; photoId: suggestionRow.modelData.mri || "" }
-                                            Text { x: 64; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: suggestionRow.modelData.name || suggestionRow.modelData.mail; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                                            HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
-                                            TapHandler { onTapped: root.addPerson({ name: suggestionRow.modelData.name || "", address: suggestionRow.modelData.mail || "", mri: suggestionRow.modelData.mri || "" }) }
-                                        }
+                                    activeFocusOnTab: true
+                                    onTextEdited: { found.who = ""; found.closed = false; if (text.trim().length >= 2) root.searchPeople(text.trim()) }
+                                    // (The people found: Up and Down go through
+                                    // them, the field keeping the focus; Esc
+                                    // closes them.)
+                                    Keys.onPressed: e => {
+                                        if (!found.visible || (e.key !== Qt.Key_Down && e.key !== Qt.Key_Up && e.key !== Qt.Key_Escape)) return
+                                        e.accepted = true
+                                        if (e.key === Qt.Key_Escape) { found.closed = true; found.who = ""; return }
+                                        found.goTo(Roving.gridStep(e.key, found.at, root.suggestions.length, 1))
                                     }
+                                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.addTyped() }
+                                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.addTyped() }
+                                    Accessible.role: Accessible.EditableText
+                                    Accessible.name: qsTr("Enter name or e-mail")
+                                    Text { visible: !peopleInput.text && root.fPeople.length === 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter name or e-mail"); font: peopleInput.font; color: root.th.textSecondary }
                                 }
                             }
                         }
@@ -387,21 +461,31 @@ Item {
                     Row {
                         visible: root.editing
                         spacing: 8
-                        DatePickerField { width: 180; height: 32; date: root.fStart; format: "ddd MMM d yyyy"
+                        DatePickerField { id: dayField; width: 180; height: 32; date: root.fStart; format: "ddd MMM d yyyy"
                             onPicked: d => { const len = root.fEnd - root.fStart; root.fStart = root.withMinutes(d, root.minutesOf(root.fStart)); root.fEnd = new Date(root.fStart.getTime() + len); root.dirty = true } }
-                        TimeBox { visible: !root.fAllDay; value: root.minutesOf(root.fStart)
+                        TimeBox { id: startBox; label: qsTr("Start time"); visible: !root.fAllDay; value: root.minutesOf(root.fStart)
                             onPicked: m => { const len = root.fEnd - root.fStart; root.fStart = root.withMinutes(root.fStart, m); root.fEnd = new Date(root.fStart.getTime() + len); root.dirty = true } }
                         FluentIcon { visible: !root.fAllDay; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-right-20"; color: root.th.text }
-                        TimeBox { visible: !root.fAllDay; value: root.minutesOf(root.fEnd)
+                        TimeBox { id: endBox; label: qsTr("End time"); visible: !root.fAllDay; value: root.minutesOf(root.fEnd)
                             // (The end keeps its own day.)
                             onPicked: m => { root.fEnd = root.withMinutes(root.fEnd, m); if (root.fEnd <= root.fStart) root.fEnd = new Date(root.fEnd.getTime() + 86400000); root.dirty = true } }
                         Row {
+                            id: allDay
                             anchors.verticalCenter: parent.verticalCenter; spacing: 8
                             Rectangle { width: 16; height: 16; radius: 2; anchors.verticalCenter: parent.verticalCenter
                                 color: root.fAllDay ? root.th.brandFill : "transparent"; border.color: root.fAllDay ? root.th.brandFill : root.th.textSecondary; border.width: 1
                                 FluentIcon { visible: root.fAllDay; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: root.th.textOnBrand } }
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("All day"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                            TapHandler { onTapped: { root.fAllDay = !root.fAllDay; root.dirty = true } }
+                            function flip() { root.fAllDay = !root.fAllDay; root.dirty = true }
+                            TapHandler { onTapped: allDay.flip() }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) allDay.flip() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) allDay.flip() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) allDay.flip() }
+                            // (In an item without a size, which the row gives no place.)
+                            Item { width: 0; height: 0; FocusOutline { anchors.fill: undefined; x: -4; y: -4; width: allDay.width + 8; height: allDay.height + 8; visible: allDay.activeFocus } }
+                            Accessible.onPressAction: allDay.flip()
+                            Accessible.onToggleAction: allDay.flip()
                             Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("All day"); Accessible.checked: root.fAllDay
                         }
                     }
@@ -441,6 +525,17 @@ Item {
                                 width: parent.width
                                 // (Editable once the event's details have come.)
                                 readOnly: root.detail.body_html === undefined
+                                activeFocusOnTab: true
+                                // (Tab leaves it, as Teams' editors: no tab typed.)
+                                Keys.onTabPressed: e => detailsEdit.leave(e, true)
+                                Keys.onBacktabPressed: e => detailsEdit.leave(e, false)
+                                function leave(e, forward) {
+                                    if (e.modifiers & Qt.ControlModifier) { e.accepted = false; return }
+                                    const to = detailsEdit.nextItemInFocusChain(forward)
+                                    if (to && to !== detailsEdit) to.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                                }
+                                Accessible.role: Accessible.EditableText
+                                Accessible.name: qsTr("Details")
                                 text: root.fDetails
                                 wrapMode: TextEdit.Wrap
                                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text
@@ -476,6 +571,59 @@ Item {
                             Link { visible: root.meetingCode.length > 0; text: qsTr("Meeting options")
                                 onClicked: Backends.core.openExternal("https://teams.live.com/meetingOptions/meetings/" + root.meetingCode + "/view") }
                         }
+                    }
+                }
+            }
+        }
+        // Suggestions under the attendees field, over the rows below it. (Out
+        // here and not in the field: Qt 6.11 may skip an item, and all in it,
+        // for a click outside its bounds: in there only the top of the first
+        // one got any.) They keep clicks and hover from what they lie over.
+        Rectangle {
+            id: found
+            /// The person Up and Down went to ("": none), and
+            /// where they are: a new answer may put them
+            /// elsewhere, or leave them out (-1).
+            property string who: ""
+            readonly property int at: MarkKey.at(root.suggestions, who, key)
+            /// Esc closed them until the text changes.
+            property bool closed: false
+            function key(p) { return String(p.mri || p.mail).toLowerCase() }
+            function goTo(i) {
+                const s = root.suggestions[i]
+                who = key(s)
+                peopleInput.Accessible.announce(s.name || s.mail)
+            }
+            // keyboard-group: the field's Up, Down, Enter and Esc go through the rows
+            visible: !closed && peopleInput.activeFocus && peopleInput.text.trim().length >= 2 && root.suggestions.length > 0
+            x: card.x + body.x + attRow.x + attRow.contentX; y: card.y + body.y + attRow.y + attBox.height + 2
+            width: attBox.width; height: sugCol.height + 8; radius: 4
+            color: root.th.surface
+            FluentSurface { z: -1; anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                hoverEnabled: true
+            }
+            Column {
+                id: sugCol; y: 4; width: parent.width
+                Repeater {
+                    model: root.suggestions
+                    Rectangle {
+                        id: suggestionRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool current: index === found.at
+                        width: sugCol.width; height: 52
+                        color: sugHover.hovered || current ? root.th.menuHover : "transparent"
+                        Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: suggestionRow.modelData.name || suggestionRow.modelData.mail; photoId: suggestionRow.modelData.mri || "" }
+                        Text { x: 64; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: suggestionRow.modelData.name || suggestionRow.modelData.mail; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.addPerson({ name: suggestionRow.modelData.name || "", address: suggestionRow.modelData.mail || "", mri: suggestionRow.modelData.mri || "" }) }
+                        FocusOutline { visible: suggestionRow.current }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: suggestionRow.modelData.name || suggestionRow.modelData.mail || ""
+                        Accessible.selected: current
                     }
                 }
             }
@@ -523,9 +671,17 @@ Item {
         title: qsTr("Do you want to cancel this meeting?")
         body: qsTr("This will cancel the meeting for all participants.")
         confirmText: qsTr("Cancel meeting")
-        onConfirmed: root.cancelMeeting()
+        property int asker: 0
+        onAboutToShow: asker = root.page
+        onConfirmed: if (root.isFor(cancelAsk)) root.cancelMeeting()
     }
     function cancelAskForTest() { return cancelAsk }
+    /// A dialog's answer is for the page it was opened over and no other.
+    function isFor(ask) {
+        if (ask.asker === page) return true
+        Backends.core.showToast(qsTr("Another meeting is open now, so nothing was changed."), "error")
+        return false
+    }
     // Meeting options (Teams for personal use's dialog), for the event's
     // meeting by its join link.
     property bool optionsWanted: false
@@ -544,7 +700,9 @@ Item {
     }
     MeetingOptionsDialog {
         id: optionsDialog
-        onApply: changes => root.calendarCall("setPersonalMeetingOptions", { meeting: { links: { join: root.joinUrl } }, changes: changes })
+        property int asker: 0
+        onAboutToShow: asker = root.page
+        onApply: changes => { if (root.isFor(optionsDialog)) root.calendarCall("setPersonalMeetingOptions", { meeting: { links: { join: root.joinUrl } }, changes: changes }) }
         onUpgrade: root.upgradeRequested()
     }
     function shareDialogForTest() { return shareDialog }
@@ -562,12 +720,16 @@ Item {
         const taken = fPeople.map(p => (p.address || p.mri || "").toLowerCase())
         return (people || []).filter(p => (p.mail || p.mri) && taken.indexOf(String(p.mail || p.mri).toLowerCase()) < 0).slice(0, 6)
     }
-    function addPerson(p) { fPeople = fPeople.concat([p]); peopleInput.text = ""; peopleTouched = true; dirty = true }
+    function addPerson(p) { found.who = ""; fPeople = fPeople.concat([p]); peopleInput.text = ""; peopleTouched = true; dirty = true }
     function addTyped() {
         const t = peopleInput.text.trim()
         // (Enter in an empty field adds no one: the suggestions are hidden.)
         if (t.length < 2) return
-        if (suggestions.length) { const s = suggestions[0]; addPerson({ name: s.name || "", address: s.mail || "", mri: s.mri || "" }); return }
+        // (The one announced isn't among a new answer's: the first of these is
+        // announced, before Enter can add them.)
+        const e = found.closed ? null : MarkKey.enter(suggestions, found.who, found.key)
+        if (e && e.mark !== undefined) { found.goTo(e.mark); return }
+        if (e) { const s = suggestions[e.take]; addPerson({ name: s.name || "", address: s.mail || "", mri: s.mri || "" }); return }
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) addPerson({ name: t, address: t, mri: "" })
     }
 
@@ -577,6 +739,7 @@ Item {
         property string icon
         property real rowHeight: 40
         default property alias content: slot.data
+        readonly property alias contentX: slot.x
         width: body.width; height: visible ? rowHeight : 0
         FluentIcon { x: 32; y: rw.icon === "edit-20" && !root.editing ? 6 : root.editing ? 6 : 0; size: 20; name: rw.icon; color: root.th.text }
         Item { id: slot; x: 84; width: rw.width - 84 - (root.editing ? 32 : 88); height: rw.height }
@@ -595,6 +758,9 @@ Item {
             text: fd.text
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             clip: true
+            activeFocusOnTab: true
+            Accessible.role: Accessible.EditableText
+            Accessible.name: fd.placeholder
             onTextEdited: fd.edited(text)
             Text { visible: !fdInput.text; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fd.placeholder; font: fdInput.font; color: root.th.textSecondary }
         }
@@ -602,20 +768,55 @@ Item {
     component TimeBox: Rectangle {
         id: tb
         property int value: 0
+        property string label
         signal picked(int minutes)
         width: 120; height: 32; radius: 4
         color: tbHover.hovered ? root.th.menuHover : root.th.surface
         border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.th.time(root.withMinutes(new Date(), tb.value)); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.clockTime(tb.value); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-down-20"; color: root.th.textSecondary }
         HoverHandler { id: tbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tbMenu.open() }
+        function openByKeys() { tbMenu.close(); tbMenu.byKeys = true; tbMenu.open() }
+        activeFocusOnTab: true
+        Keys.onPressed: e => {
+            if (e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space && e.key !== Qt.Key_Down) return
+            e.accepted = true
+            if (KeyPress.acts(e)) tb.openByKeys()
+        }
+        FocusOutline {}
+        Accessible.role: Accessible.ComboBox
+        Accessible.name: tb.label
+        Accessible.description: root.clockTime(tb.value)
+        Accessible.onPressAction: tb.openByKeys()
         Popup {
             id: tbMenu
+            // Opened by keyboard it takes the focus, on the time it has, and
+            // closing gives it back (Qt's Popup does).
+            property bool byKeys: false
+            focus: byKeys
+            onOpened: if (byKeys) {
+                times.currentIndex = Math.floor(tb.value / 30)
+                times.positionViewAtIndex(times.currentIndex, ListView.Center)
+                times.forceActiveFocus(Qt.TabFocusReason)
+            }
+            onClosed: byKeys = false
+            function pick(minutes) { close(); tb.picked(minutes) }
             y: tb.height + 2; width: tb.width; height: 240; padding: 0
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: ListView {
+                id: times
                 clip: true
+                highlightMoveDuration: 0
+                // keyboard-group: Up and Down are the view's own, a time a press; Enter and Space pick
+                Keys.onPressed: e => {
+                    if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (KeyPress.acts(e)) tbMenu.pick(times.currentIndex * 30) }
+                    else if (e.key === Qt.Key_Home) times.currentIndex = 0
+                    else if (e.key === Qt.Key_End) times.currentIndex = times.count - 1
+                    else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) tbMenu.close()
+                    else return
+                    e.accepted = true
+                }
                 model: root.slots()
                 currentIndex: Math.floor(tb.value / 30)
                 Component.onCompleted: positionViewAtIndex(currentIndex, ListView.Center)
@@ -624,9 +825,13 @@ Item {
                     required property int modelData
                     width: ListView.view.width; height: 32
                     color: slotHover.hovered ? root.th.menuHover : "transparent"
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.th.time(root.withMinutes(new Date(), timeRow.modelData)); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.clockTime(timeRow.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     HoverHandler { id: slotHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { tbMenu.close(); tb.picked(timeRow.modelData) } }
+                    TapHandler { onTapped: tbMenu.pick(timeRow.modelData) }
+                    FocusOutline {}
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: root.clockTime(timeRow.modelData)
+                    Accessible.onPressAction: tbMenu.pick(timeRow.modelData)
                 }
             }
         }
@@ -638,6 +843,12 @@ Item {
         color: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ln.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ln.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ln.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ln.clicked() }
+        FocusOutline { anchors.margins: -2 }
+        Accessible.onPressAction: ln.clicked()
         Accessible.role: Accessible.Link
         Accessible.name: text
     }
@@ -651,6 +862,12 @@ Item {
         FluentIcon { anchors.centerIn: parent; size: 20; name: hb.icon; color: root.th.text }
         HoverHandler { id: hbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hb.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: hb.clicked()
         ToolTip.visible: hbHover.hovered; ToolTip.delay: 500; ToolTip.text: hb.label
         Accessible.role: Accessible.Button
         Accessible.name: hb.label
@@ -672,6 +889,8 @@ Item {
         property bool primary: false
         property color iconColor: primary ? root.th.textOnBrand : root.th.text
         property real minWidth: 0
+        /// Not in the header's actions: the arrows reach it there.
+        property bool tabStop: true
         signal clicked()
         width: Math.max(minWidth, tbtRow.implicitWidth + 24); height: 32; radius: 4
         color: primary ? (tbtHover.hovered ? root.th.brandHover : root.th.brandFill) : (tbtHover.hovered ? root.th.menuHover : root.th.surface)
@@ -686,6 +905,12 @@ Item {
         }
         HoverHandler { id: tbtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tbt.clicked() }
+        activeFocusOnTab: tabStop  // focus-stop: fixed per button
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tbt.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tbt.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tbt.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: tbt.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: tbt.label
     }

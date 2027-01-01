@@ -4,6 +4,7 @@
 use super::*;
 use crate::calling::codec::H264Decoder;
 use crate::calling::vaapi::CodedSegment;
+use crate::calling::vaapi_gpu_tests::or_skip;
 
 #[test]
 fn the_structs_are_libvas_size() {
@@ -141,8 +142,8 @@ fn the_planned_level_stays_within_the_peers() {
 fn the_encoder_keeps_its_bitrate_within_its_level() {
     // A shared window at the share's rate: the level takes what the
     // sender may go up to, and a rate beyond it is held to the level's.
-    let Some(mut enc) = Encoder::new(320, 240, 10, 1500, 20, u32::MAX) else {
-        eprintln!("skipped: no VA-API H.264 encoder");
+    let enc = Encoder::new(320, 240, 10, 1500, 20, u32::MAX);
+    let Some(mut enc) = or_skip(enc, "VA-API H.264 encoder") else {
         return;
     };
     assert!(level_kbps(enc.level) >= PLANNED_KBPS);
@@ -190,8 +191,8 @@ fn types(nals: &[Vec<u8>]) -> Vec<u8> {
 #[test]
 fn the_gpu_encodes_what_openh264_decodes() {
     let (w, h) = (640usize, 360usize);
-    let Some(mut enc) = Encoder::new(w as u32, h as u32, 30, 1500, 20, u32::MAX) else {
-        eprintln!("no VA-API H.264 encoder here: skipped");
+    let enc = Encoder::new(w as u32, h as u32, 30, 1500, 20, u32::MAX);
+    let Some(mut enc) = or_skip(enc, "VA-API H.264 encoder") else {
         return;
     };
     let mut dec = H264Decoder::new().unwrap();

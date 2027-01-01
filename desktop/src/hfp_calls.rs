@@ -37,6 +37,7 @@ use std::time::Duration;
 
 use teams_cli::calling::hfp::{self, Phase, mm};
 use teams_cli::calling::hid_telephony::{self, Action};
+use teams_cli::message_bus::{self, Connect};
 use tokio::time::Instant;
 use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
@@ -270,6 +271,7 @@ impl Voice {
     async fn call_deleted(emitter: &SignalEmitter<'_>, path: ObjectPath<'_>) -> zbus::Result<()>;
 }
 
+#[derive(Clone)]
 struct Call {
     state: i32,
     reason: u32,
@@ -384,6 +386,7 @@ impl Call {
 /// ModemManager's name and OST's call objects on one bus.
 struct Bus {
     kind: BusKind,
+    connect: Connect,
     conn: zbus::Connection,
     asked: Arc<AtomicBool>,
     owned: bool,
@@ -396,11 +399,21 @@ struct Bus {
 const RETRY: Duration = Duration::from_secs(30);
 
 impl Bus {
-    async fn open(kind: BusKind) -> zbus::Result<Self> {
-        let conn = match kind {
-            BusKind::System => zbus::Connection::system().await?,
-            BusKind::Session => zbus::Connection::session().await?,
-        };
+    async fn open(kind: BusKind, connect: Connect) -> zbus::Result<Self> {
+        let (conn, asked) = Self::serve(connect().await?).await?;
+        Ok(Bus {
+            kind,
+            connect,
+            conn,
+            asked,
+            owned: false,
+            blocked: None,
+            retry_at: None,
+        })
+    }
+
+    /// OST's modem on `conn`, and whether it was asked for there.
+    async fn serve(conn: zbus::Connection) -> zbus::Result<(zbus::Connection, Arc<AtomicBool>)> {
         let asked = Arc::new(AtomicBool::new(false));
         let server = conn.object_server();
         server.at(mm::ROOT, Manager).await?;
@@ -415,14 +428,26 @@ impl Bus {
         server.at(mm::MODEM, Modem).await?;
         server.at(mm::MODEM, Modem3gpp).await?;
         server.at(mm::MODEM, Voice { calls: Vec::new() }).await?;
-        Ok(Bus {
-            kind,
-            conn,
-            asked,
-            owned: false,
-            blocked: None,
-            retry_at: None,
-        })
+        Ok((conn, asked))
+    }
+
+    /// A new connection once the old one was lost (the bus was restarted, and
+    /// knows nothing of OST), with the call that is up. The name comes next
+    /// ([`Self::acquire`]), and the call is announced when PipeWire's gateway
+    /// asks for the modem again.
+    async fn again(&mut self, current: Option<&(OwnedObjectPath, Call)>) -> zbus::Result<()> {
+        (self.conn, self.asked) = Self::serve((self.connect)().await?).await?;
+        self.owned = false;
+        self.blocked = None;
+        self.retry_at = None;
+        // (A new bus counts its connections' names from the start again.)
+        if let Ok(mut c) = CALLERS.lock() {
+            *c = None;
+        }
+        if let Some((path, call)) = current {
+            self.add_call(path, call.clone()).await?;
+        }
+        Ok(())
     }
 
     /// Who holds the name, for the log: its process name.
@@ -555,8 +580,11 @@ async fn run(
     on_action: OnAction,
 ) -> zbus::Result<()> {
     let mut buses = Vec::new();
-    for kind in [BusKind::System, BusKind::Session] {
-        match Bus::open(kind).await {
+    for (kind, connect) in [
+        (BusKind::System, message_bus::system()),
+        (BusKind::Session, message_bus::session()),
+    ] {
+        match Bus::open(kind, connect).await {
             Ok(bus) => buses.push(bus),
             Err(e) => {
                 tracing::info!(bus = ?kind, "hfp: no D-Bus connection for headset calls: {e}")
@@ -567,7 +595,7 @@ async fn run(
         return Err(zbus::Error::Failure("no D-Bus connection".into()));
     }
     // The call object: its path and ModemManager state, the same on each bus.
-    let mut current: Option<(OwnedObjectPath, i32)> = None;
+    let mut current: Option<(OwnedObjectPath, Call)> = None;
     let mut next = 1u32;
     // PipeWire's gateway reads the modem when this OST takes the name (if it
     // takes calls from that bus at all): then the headset's call buttons are
@@ -580,6 +608,14 @@ async fn run(
         tokio::select! {
             _ = tick.tick() => {}
             r = rx.changed() => if r.is_err() { return Ok(()) },
+        }
+        for bus in buses.iter_mut().filter(|b| b.conn.is_closed()) {
+            match bus.again(current.as_ref()).await {
+                Ok(()) => {
+                    tracing::info!(bus = ?bus.kind, "hfp: the message bus was restarted; call service there again")
+                }
+                Err(e) => tracing::debug!(bus = ?bus.kind, "hfp: no message bus: {e}"),
+            }
         }
         // The name follows the headset buttons' control between OSTs.
         let want = hid_telephony::status().has_control;
@@ -611,7 +647,7 @@ async fn run(
             offered = true;
             check_at = None;
             tracing::info!(bus = ?bus.kind, "hfp: PipeWire's HFP gateway takes call commands from OST: a Bluetooth headset's answer and hang-up are offered");
-            if let Some((path, state)) = &current
+            if let Some((path, Call { state, .. })) = &current
                 && logged(bus.kind, "announce", bus.announce(path).await)
             {
                 tracing::info!(call = %path.as_str(), state, "hfp: call announced to the headset");
@@ -628,7 +664,7 @@ async fn run(
                 why.join("; ")
             );
         }
-        match call_step(current.as_ref().map(|c| c.1), target, view.incoming) {
+        match call_step(current.as_ref().map(|c| c.1.state), target, view.incoming) {
             CallStep::Nothing => {}
             CallStep::Add {
                 state,
@@ -640,32 +676,36 @@ async fn run(
                     continue;
                 };
                 next += 1;
-                for bus in &buses {
-                    let call = Call {
-                        state,
-                        reason,
-                        direction,
-                        number: caller_id(&view.peer),
-                        on_action: on_action.clone(),
-                    };
-                    logged(bus.kind, "add call", bus.add_call(&path, call).await);
-                }
-                tracing::info!(call = %path.as_str(), state, incoming = view.incoming, "hfp: call reported to the headset");
-                current = Some((path, state));
-            }
-            CallStep::Change { old, state, reason } => {
-                let Some((path, _)) = current.clone() else {
-                    continue;
+                let call = Call {
+                    state,
+                    reason,
+                    direction,
+                    number: caller_id(&view.peer),
+                    on_action: on_action.clone(),
                 };
                 for bus in &buses {
                     logged(
                         bus.kind,
+                        "add call",
+                        bus.add_call(&path, call.clone()).await,
+                    );
+                }
+                tracing::info!(call = %path.as_str(), state, incoming = view.incoming, "hfp: call reported to the headset");
+                current = Some((path, call));
+            }
+            CallStep::Change { old, state, reason } => {
+                let Some((path, call)) = &mut current else {
+                    continue;
+                };
+                (call.state, call.reason) = (state, reason);
+                for bus in &buses {
+                    logged(
+                        bus.kind,
                         "call state",
-                        bus.set_state(&path, old, state, reason).await,
+                        bus.set_state(path, old, state, reason).await,
                     );
                 }
                 tracing::info!(call = %path.as_str(), old, state, "hfp: call state to the headset");
-                current = Some((path, state));
             }
             CallStep::End { old } => {
                 let Some((path, _)) = current.take() else {
