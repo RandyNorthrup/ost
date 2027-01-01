@@ -138,7 +138,7 @@ async fn handshake(
     let done = tokio::task::spawn_blocking(move || {
         dtls_handshake(
             Arc::new(MediaSocket::from(ours)),
-            their_addr.into(),
+            PathFollow::fixed(their_addr.into()),
             rx,
             &identity,
             &expected,
@@ -288,7 +288,15 @@ async fn fed(
     let identity = DtlsIdentity::generate().unwrap();
     let ended = tokio::task::spawn_blocking(move || {
         let socket = Arc::new(MediaSocket::from(ours));
-        dtls_handshake(socket, to.into(), rx, &identity, "", client).map(|_| ())
+        dtls_handshake(
+            socket,
+            PathFollow::fixed(to.into()),
+            rx,
+            &identity,
+            "",
+            client,
+        )
+        .map(|_| ())
     })
     .await
     .unwrap();

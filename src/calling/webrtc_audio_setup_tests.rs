@@ -871,7 +871,15 @@ async fn handshake(
         let id = DtlsIdentity::generate().unwrap();
         let socket = Arc::new(MediaSocket::from(ours));
         tracing::subscriber::with_default(subscriber, || {
-            dtls_handshake(socket, to.into(), rx, &id, &expected, client).map(|(keys, _)| keys)
+            dtls_handshake(
+                socket,
+                PathFollow::fixed(to.into()),
+                rx,
+                &id,
+                &expected,
+                client,
+            )
+            .map(|(keys, _)| keys)
         })
     })
     .await
@@ -962,7 +970,7 @@ async fn a_handshake_ends_with_the_call() {
         let e = tokio::task::spawn_blocking(move || {
             let id = DtlsIdentity::generate().unwrap();
             let socket = Arc::new(MediaSocket::from(socket));
-            dtls_handshake(socket, to, rx, &id, "sha-256 00", client)
+            dtls_handshake(socket, PathFollow::fixed(to), rx, &id, "sha-256 00", client)
                 .err()
                 .expect("no peer to shake hands with")
         })

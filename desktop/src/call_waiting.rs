@@ -3340,7 +3340,15 @@ mod tests {
     fn a_consent_change_reaches_its_call_when_another_is_shown() {
         use super::super::{Preheat, consent_elsewhere};
         let _server = teams_cli::test_support::MockServer::start();
-        let asks = recording_asks();
+        let numbered = |n: u64, asked: bool| {
+            let mut body = recording_asks();
+            body["sequenceNumber"] = n.into();
+            body["meetingDetails"]["recordingConsentDetails"]["consentActivelyRequired"] =
+                asked.into();
+            serde_json::json!({ "callAgentPath": "conversation/conversationUpdate/",
+                "body": body })
+        };
+        let asks = numbered(8, true);
         let call = teams_cli::calling::outgoing::test_call::call;
         let own = call().call_tag().to_string();
         let preheat = |call: Option<OutgoingCall>| Preheat {
@@ -3361,24 +3369,38 @@ mod tests {
             fill(&mut slot);
             slot
         };
-        let fills: [&dyn Fn(&mut CallSlot); 4] = [
+        let fills: [&dyn Fn(&mut CallSlot); 5] = [
             &|s| s.held_main = held(call()),
             &|s| s.lobby_return = held(call()),
             &|s| s.moved_from = Some(call()),
             &|s| s.preheat = Some(preheat(Some(call()))),
+            &|s| s.consult = Some(call()),
         ];
         for (n, fill) in fills.into_iter().enumerate() {
             let mut slot = with(fill);
             assert!(!consent_elsewhere(&mut slot, "another", &asks), "{n}");
             assert!(consent_elsewhere(&mut slot, &own, &asks), "{n}: lost");
-            let taken = [
-                slot.held_main.as_ref().map(|(c, _, _)| c),
-                slot.lobby_return.as_ref().map(|(c, _, _)| c),
-                slot.moved_from.as_ref(),
-                slot.preheat.as_ref().and_then(|p| p.call.as_ref()),
-            ];
-            let taken = taken.into_iter().flatten().next().unwrap();
-            assert!(taken.recording_consent_required(), "{n}");
+            let asked = |slot: &CallSlot| {
+                let taken = [
+                    slot.held_main.as_ref().map(|(c, _, _)| c),
+                    slot.lobby_return.as_ref().map(|(c, _, _)| c),
+                    slot.moved_from.as_ref(),
+                    slot.preheat.as_ref().and_then(|p| p.call.as_ref()),
+                    slot.consult.as_ref(),
+                ];
+                let taken = taken.into_iter().flatten().next().unwrap();
+                taken.recording_consent_required()
+            };
+            assert!(asked(&slot), "{n}: not asked");
+            // The recording ends there too: nothing is asked any more. An
+            // older change coming after that asks nothing.
+            assert!(
+                consent_elsewhere(&mut slot, &own, &numbered(9, false)),
+                "{n}"
+            );
+            assert!(!asked(&slot), "{n}: still asked");
+            assert!(!consent_elsewhere(&mut slot, &own, &asks), "{n}");
+            assert!(!asked(&slot), "{n}: asked by an older one");
         }
         // The preheated call still being placed: kept for it.
         let mut slot = with(&|s| s.preheat = Some(preheat(None)));

@@ -1319,6 +1319,7 @@ async fn start_rx_ctx(
     resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
     let mut ctx = RecvCtx {
         health: Default::default(),
+        path: PathFollow::fixed(peer.local_addr().unwrap().into()),
         reports: super::super::recv_report::shared(),
         socket: Arc::new(MediaSocket::from(socket)),
         local_pwd: local_pwd.clone(),

@@ -145,6 +145,149 @@ fn pair_priority(ours: u32, theirs: u32) -> u64 {
     (u64::from(ours.min(theirs)) << 32).saturating_add(2 * u64::from(ours.max(theirs)))
 }
 
+/// Whether the ICE-controlled side follows the peer's nomination with
+/// DTLS and media (RFC 8445 8.1.1: the controlled agent uses the pair the
+/// controlling one nominated). On; test-harness builds can turn it off with
+/// `OST_ICE_FOLLOW_NOMINATION=0`, to compare in a live call.
+fn follow_nomination() -> bool {
+    crate::dev_env_string("OST_ICE_FOLLOW_NOMINATION").is_none_or(|v| v.trim() != "0")
+}
+
+/// The ICE-controlled side's path: the pair the peer nominated (a check of
+/// its, signed with our password, carrying USE-CANDIDATE) once there is
+/// one, else the one ICE picked. DTLS and media go where it says, also
+/// when the nomination comes after our first ClientHello (the handshake's
+/// retransmits move with it).
+pub(super) struct PathFollow {
+    /// Off on the controlling side (we nominate) and when switched off:
+    /// the path ICE picked stays.
+    on: bool,
+    /// The peer's UDP candidates: address, priority and type.
+    remote: Vec<(SocketAddr, u32, ice::CandidateType)>,
+    /// Our relay candidate's priority, when we have one.
+    our_relay: Option<u32>,
+    /// The best ranked path the peer nominated so far (RFC 8445 8.1.1: of
+    /// several nominated pairs, the highest priority one).
+    nominated: std::sync::Mutex<Option<(Route, u64)>>,
+    /// Where DTLS goes: None until ICE picked a path.
+    target: std::sync::Mutex<Option<Route>>,
+    /// The handshake is done: a later nomination is logged, the path stays.
+    settled: AtomicBool,
+}
+
+impl PathFollow {
+    pub(super) fn new(on: bool, offer: &WebRtcOffer, our_relay: Option<u32>) -> Self {
+        let remote = offer
+            .candidates
+            .iter()
+            .filter(|c| c.transport == ice::Transport::Udp && c.component == 1)
+            .filter_map(|c| Some((c.socket_addr()?, c.priority, c.candidate_type.clone())))
+            .collect();
+        Self {
+            on,
+            remote,
+            our_relay,
+            nominated: std::sync::Mutex::new(None),
+            target: std::sync::Mutex::new(None),
+            settled: AtomicBool::new(false),
+        }
+    }
+
+    /// A path's pair priority (an address the peer checked us from, not
+    /// among its candidates, is peer reflexive: ranked in the middle).
+    fn rank(&self, r: &Route) -> u64 {
+        let ours = match (r.relayed, self.our_relay) {
+            (true, Some(p)) => p,
+            _ => HOST_PRIORITY,
+        };
+        let theirs = self
+            .remote
+            .iter()
+            .find(|(a, _, _)| *a == r.addr)
+            .map_or(u32::MAX / 2, |(_, p, _)| *p);
+        pair_priority(ours, theirs)
+    }
+
+    /// What kind of path it is, for the log (never its address).
+    pub(super) fn kind(&self, r: &Route) -> &'static str {
+        let theirs = self
+            .remote
+            .iter()
+            .find(|(a, _, _)| *a == r.addr)
+            .map(|(_, _, t)| t);
+        match (r.relayed, theirs) {
+            (true, _) => "our relay",
+            (false, Some(ice::CandidateType::Host)) => "host",
+            (false, Some(ice::CandidateType::ServerReflexive)) => "server-reflexive",
+            (false, Some(ice::CandidateType::Relay)) => "their relay",
+            (false, None) => "peer-reflexive",
+        }
+    }
+
+    /// The peer nominated the path `from`: it, when that is now the path
+    /// to follow (the first nomination, or one ranked above the last).
+    pub(super) fn nominate(&self, from: Route) -> Option<Route> {
+        if !self.on {
+            return None;
+        }
+        let rank = self.rank(&from);
+        let mut n = self.nominated.lock().unwrap_or_else(|e| e.into_inner());
+        match *n {
+            Some((r, _)) if r == from => None,
+            Some((_, best)) if best >= rank => None,
+            _ => {
+                *n = Some((from, rank));
+                Some(from)
+            }
+        }
+    }
+
+    /// The path the peer nominated, if it has.
+    pub(super) fn nominated(&self) -> Option<Route> {
+        self.nominated
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(|(r, _)| r)
+    }
+
+    /// A path that never moves (a handshake's own tests).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(super) fn fixed(r: Route) -> Arc<Self> {
+        let path = Self {
+            on: false,
+            remote: Vec::new(),
+            our_relay: None,
+            nominated: std::sync::Mutex::new(None),
+            target: std::sync::Mutex::new(None),
+            settled: AtomicBool::new(false),
+        };
+        path.set_target(r);
+        Arc::new(path)
+    }
+
+    /// The handshake is done: the path stays where it is from now on (what
+    /// keeps its own copy of it then sends there too). Called under the
+    /// call's `remote` lock, which the receive loop's move also holds.
+    pub(super) fn settle(&self) {
+        self.settled.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether the handshake is done and the path stays.
+    pub(super) fn settled(&self) -> bool {
+        self.settled.load(Ordering::Relaxed)
+    }
+
+    /// DTLS goes to `r` from now on.
+    pub(super) fn set_target(&self, r: Route) {
+        *self.target.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+    }
+
+    pub(super) fn target(&self) -> Option<Route> {
+        *self.target.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 /// The PRIORITY of our checks from the relay candidate: as the host
 /// one's, with the relay candidate's local preference and component
 /// (below every check from the host candidate).
@@ -4237,8 +4380,18 @@ impl WebRtcAudioSession {
         let health = super::call_health::new_session();
         // Receive and demultiplex.
         let pending = ice::PendingChecks::default();
+        // As the controlled side (we answered), DTLS and media follow the
+        // pair the peer nominates.
+        let path = Arc::new(PathFollow::new(
+            !controlling && follow_nomination(),
+            &offer,
+            socket
+                .relay()
+                .map(|r| super::relays::relay_priority(r.transport())),
+        ));
         tasks.push(tokio::spawn(recv_loop(RecvCtx {
             health: health.clone(),
+            path: path.clone(),
             socket: socket.clone(),
             local_pwd: local.pwd.clone(),
             remote_pwd: offer.ice_pwd.clone(),
@@ -4424,7 +4577,18 @@ impl WebRtcAudioSession {
         }
         drop(checks);
         drop(relay_checks);
-        *remote.lock().await = Some(peer);
+        // The pair the peer nominated, as the controlled side, wins (RFC
+        // 8445 8.1.1). Read under the path's lock in one step: a nomination
+        // the receive loop took before it is seen here, one after it finds
+        // the path set and moves it (the receive loop takes the same lock).
+        {
+            let mut r = remote.lock().await;
+            if let Some(n) = path.nominated() {
+                peer = n;
+            }
+            *r = Some(peer);
+            path.set_target(peer);
+        }
         match socket.relay().filter(|_| peer.relayed) {
             Some(relay) => tracing::info!(
                 %peer,
@@ -4452,13 +4616,25 @@ impl WebRtcAudioSession {
             let socket = socket.clone();
             let identity = local.identity;
             let expected = offer.fingerprint.clone();
+            let path = path.clone();
             tokio::task::spawn_blocking(move || {
-                dtls_handshake(socket, peer, dtls_rx, &identity, &expected, dtls_client)
+                dtls_handshake(socket, path, dtls_rx, &identity, &expected, dtls_client)
             })
             .await
             .context("DTLS task failed")??
         };
         *srtp_ctx.lock().await = Some(keys.streams()?);
+        // The path the handshake ended on is the call's: a nomination during
+        // the handshake moved it, and from here on it stays, so everything
+        // below that keeps its own copy (consent checks, RTCP feedback,
+        // receiver reports, video and share) sends where audio and DTLS go.
+        // Under the path's lock, as the receive loop's move: both see the
+        // same last path.
+        peer = {
+            let r = remote.lock().await;
+            path.settle();
+            r.unwrap_or(peer)
+        };
         tracing::info!("DTLS-SRTP established");
         // Its path works: its counts are the call's (a session that failed
         // before this never took the running one's place).
@@ -4862,6 +5038,8 @@ const MAX_ICE_PATHS: usize = 32;
 struct RecvCtx {
     /// This call's health counts (its media path's liveness).
     health: Arc<super::call_health::Media>,
+    /// The path the peer nominates (as the ICE-controlled side).
+    path: Arc<PathFollow>,
     socket: Arc<MediaSocket>,
     local_pwd: String,
     /// The peer's ICE password: responses to our checks are signed with it.
@@ -5065,6 +5243,33 @@ async fn recv_loop(ctx: RecvCtx) {
                 }
                 if checked && ice_paths.len() < MAX_ICE_PATHS {
                     ice_paths.insert(from);
+                }
+                // The peer (controlling) nominated this path: DTLS and media
+                // go there (once ICE picked one; before, the pick takes it).
+                if theirs
+                    && ice_paths.contains(&from)
+                    && ice::has_use_candidate(data)
+                    && let Some(to) = ctx.path.nominate(from)
+                {
+                    // A move onto our relay sends with Send indications: the
+                    // relay's channel is bound only for the path the pick took,
+                    // and Send indications go on as well, a little larger.
+                    let moved = {
+                        let mut remote = ctx.remote.lock().await;
+                        match *remote {
+                            Some(r) if r != to && !ctx.path.settled() => {
+                                *remote = Some(to);
+                                ctx.path.set_target(to);
+                                true
+                            }
+                            _ => false,
+                        }
+                    };
+                    tracing::info!(
+                        kind = ctx.path.kind(&to),
+                        moved,
+                        "ICE: the peer nominated a path; DTLS and media follow it"
+                    );
                 }
                 if checked && announced.len() < 8 && announced.insert(from) {
                     tracing::info!(%from, their_check = theirs, "ICE: a path answered");
@@ -6387,7 +6592,9 @@ async fn send_loop(mut ctx: SendCtx) {
 /// go straight out, reads come from the receive loop's DTLS channel.
 struct DtlsIo {
     socket: Arc<MediaSocket>,
-    peer: Route,
+    /// Where datagrams go: the call's path, which follows the peer's
+    /// nomination (a retransmit after it goes to the new path).
+    path: Arc<PathFollow>,
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     /// How long a read waits for a datagram.
     wait: Duration,
@@ -6424,7 +6631,10 @@ impl std::io::Write for DtlsIo {
         // Non-blocking send on the shared tokio socket; a full buffer drops
         // the datagram and DTLS retransmits.
         self.writes = self.writes.saturating_add(1);
-        match self.socket.try_send_to(buf, self.peer) {
+        let Some(peer) = self.path.target() else {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        };
+        match self.socket.try_send_to(buf, peer) {
             Ok(n) => Ok(n),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Ok(buf.len()),
             Err(e) => Err(e),
@@ -6440,7 +6650,7 @@ impl std::io::Write for DtlsIo {
 /// peer's), and the session (a meeting's data channel runs in it).
 fn dtls_handshake(
     socket: Arc<MediaSocket>,
-    peer: Route,
+    path: Arc<PathFollow>,
     rx: std::sync::mpsc::Receiver<Vec<u8>>,
     identity: &DtlsIdentity,
     expected_fingerprint: &str,
@@ -6462,9 +6672,10 @@ fn dtls_handshake(
     let ctx = ctx.build();
     let ssl = openssl::ssl::Ssl::new(&ctx)?;
 
+    let peer = path.target().context("DTLS before ICE found a path")?;
     let io = DtlsIo {
         socket,
-        peer,
+        path,
         rx,
         wait: Duration::from_millis(200),
         reads: 0,
@@ -6779,7 +6990,7 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(DTLS_QUEUE);
         let mut io = DtlsIo {
             socket: Arc::new(MediaSocket::from(socket)),
-            peer,
+            path: PathFollow::fixed(peer),
             rx,
             wait: Duration::from_millis(5),
             reads: 0,
@@ -6991,7 +7202,7 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         let (keys, _session) = tokio::task::spawn_blocking(move || {
             dtls_handshake(
                 Arc::new(MediaSocket::from(a)),
-                b_addr.into(),
+                PathFollow::fixed(b_addr.into()),
                 rx,
                 &client_id,
                 &server_fp,
@@ -7079,7 +7290,7 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         let (keys, _session) = tokio::task::spawn_blocking(move || {
             dtls_handshake(
                 Arc::new(MediaSocket::from(a)),
-                b_addr.into(),
+                PathFollow::fixed(b_addr.into()),
                 rx,
                 &server_id,
                 &client_fp,
@@ -8428,6 +8639,10 @@ pub(in crate::calling) mod session_tests;
 #[cfg(test)]
 #[path = "webrtc_audio_certificate_tests.rs"]
 mod certificate_tests;
+
+#[cfg(all(test, feature = "audio"))]
+#[path = "webrtc_audio_nomination_tests.rs"]
+mod nomination_tests;
 
 #[cfg(all(test, feature = "video"))]
 #[path = "webrtc_audio_share_line_tests.rs"]
