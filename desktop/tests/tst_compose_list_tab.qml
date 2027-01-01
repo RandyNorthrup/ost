@@ -29,9 +29,19 @@ Item {
 
     Ost.Theme { id: theme }
     Backend { id: backend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
+        Backends.call = callBackend
+        Backends.files = filesBackend
+        Backends.settings = settingsBackend
+        Backends.appHost = appHostBackend
+    }
     ChatBackend { id: chatBackend }
     SettingsBackend { id: settingsBackend }
     AppHostBackend { id: appHostBackend }
+    CallBackend { id: callBackend }
+    FilesBackend { id: filesBackend }
 
     // The window's section keys (Main.qml's), counted.
     Shortcut { id: f6; property int count: 0; sequences: ["Ctrl+F6", "F6"]; onActivated: count++ }
